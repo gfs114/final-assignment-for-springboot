@@ -1,0 +1,191 @@
+package com.example.backend.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.example.backend.common.PageVO;
+import com.example.backend.common.StorageUrlNormalizer;
+import com.example.backend.dto.ArticleSaveDTO;
+import com.example.backend.entity.Article;
+import com.example.backend.entity.Device;
+import com.example.backend.entity.User;
+import com.example.backend.exception.ResourceNotFoundException;
+import com.example.backend.mapper.ArticleMapper;
+import com.example.backend.mapper.DeviceMapper;
+import com.example.backend.service.ArticleService;
+import com.example.backend.service.DeviceService;
+import com.example.backend.service.UserService;
+import com.example.backend.vo.ArticleBriefVO;
+import com.example.backend.vo.ArticleDetailVO;
+import com.example.backend.vo.DeviceBriefVO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> implements ArticleService {
+
+    private final DeviceMapper deviceMapper;
+    private final DeviceService deviceService;
+    private final UserService userService;
+
+    @Override
+    public PageVO<ArticleBriefVO> pagePublicArticles(int pageNum, int pageSize, String category, String keyword) {
+        return pageArticlesInternal(pageNum, pageSize, category, 1, keyword);
+    }
+
+    @Override
+    public ArticleDetailVO getArticleDetail(Long id) {
+        Article article = getById(id);
+        if (article == null) {
+            throw new ResourceNotFoundException("文章", "id", id);
+        }
+        if ((article.getStatus() == null || article.getStatus() == 0) && !isCurrentAdmin()) {
+            throw new ResourceNotFoundException("文章", "id", id);
+        }
+        baseMapper.incrementViewCount(id);
+        int currentViews = article.getViewCount() != null ? article.getViewCount() + 1 : 1;
+        article.setViewCount(currentViews);
+        return toDetailVO(article);
+    }
+
+    @Override
+    public PageVO<ArticleBriefVO> pageAdminArticles(int pageNum, int pageSize, String category, Integer status, String keyword) {
+        return pageArticlesInternal(pageNum, pageSize, category, status, keyword);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ArticleDetailVO createArticle(ArticleSaveDTO dto) {
+        User current = userService.getCurrentUser();
+        if (dto.getRelatedDeviceId() != null && deviceMapper.selectById(dto.getRelatedDeviceId()) == null) {
+            throw new ResourceNotFoundException("关联设备", "id", dto.getRelatedDeviceId());
+        }
+        Article article = new Article();
+        applyDto(article, dto);
+        article.setAuthorId(current.getId());
+        article.setViewCount(0);
+        article.setDeleted(0);
+        save(article);
+        deviceService.evictDeviceDetailCacheById(article.getRelatedDeviceId());
+        return toDetailVO(article);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ArticleDetailVO updateArticle(Long id, ArticleSaveDTO dto) {
+        Article existing = getById(id);
+        if (existing == null) {
+            throw new ResourceNotFoundException("文章", "id", id);
+        }
+        if (dto.getRelatedDeviceId() != null && deviceMapper.selectById(dto.getRelatedDeviceId()) == null) {
+            throw new ResourceNotFoundException("关联设备", "id", dto.getRelatedDeviceId());
+        }
+        Long oldDeviceId = existing.getRelatedDeviceId();
+        applyDto(existing, dto);
+        updateById(existing);
+        deviceService.evictDeviceDetailCacheById(oldDeviceId);
+        if (existing.getRelatedDeviceId() != null && !existing.getRelatedDeviceId().equals(oldDeviceId)) {
+            deviceService.evictDeviceDetailCacheById(existing.getRelatedDeviceId());
+        }
+        return toDetailVO(getById(id));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteArticle(Long id) {
+        Article existing = getById(id);
+        if (existing == null) {
+            throw new ResourceNotFoundException("文章", "id", id);
+        }
+        removeById(id);
+        deviceService.evictDeviceDetailCacheById(existing.getRelatedDeviceId());
+    }
+
+    private PageVO<ArticleBriefVO> pageArticlesInternal(int pageNum, int pageSize, String category, Integer status, String keyword) {
+        int safePage = Math.max(1, pageNum);
+        int safeSize = Math.max(1, Math.min(100, pageSize));
+        LambdaQueryWrapper<Article> wrapper = new LambdaQueryWrapper<>();
+        if (category != null && !category.isBlank()) {
+            wrapper.eq(Article::getCategory, category.trim());
+        }
+        if (status != null) {
+            wrapper.eq(Article::getStatus, status);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String kw = keyword.trim();
+            wrapper.and(q -> q.like(Article::getTitle, kw).or().like(Article::getSummary, kw));
+        }
+        wrapper.orderByDesc(Article::getCreatedAt).orderByDesc(Article::getId);
+        Page<Article> page = page(new Page<>(safePage, safeSize), wrapper);
+        List<ArticleBriefVO> records = page.getRecords().stream().map(this::toBriefVO).toList();
+        return PageVO.of(page, records);
+    }
+
+    private void applyDto(Article article, ArticleSaveDTO dto) {
+        article.setTitle(dto.getTitle().trim());
+        article.setCategory(dto.getCategory().trim());
+        article.setSummary(dto.getSummary() != null ? dto.getSummary().trim() : null);
+        article.setCoverImage(dto.getCoverImage() != null && !dto.getCoverImage().isBlank()
+                ? dto.getCoverImage().trim() : null);
+        article.setContent(dto.getContent());
+        article.setRelatedDeviceId(dto.getRelatedDeviceId());
+        article.setStatus(dto.getStatus() != null ? dto.getStatus() : 1);
+    }
+
+    private ArticleBriefVO toBriefVO(Article article) {
+        return new ArticleBriefVO(
+                article.getId(),
+                article.getTitle(),
+                article.getCategory(),
+                article.getSummary(),
+                StorageUrlNormalizer.normalize(article.getCoverImage()),
+                article.getRelatedDeviceId(),
+                article.getAuthorId(),
+                article.getViewCount(),
+                article.getStatus(),
+                article.getCreatedAt()
+        );
+    }
+
+    private ArticleDetailVO toDetailVO(Article article) {
+        ArticleDetailVO vo = new ArticleDetailVO();
+        vo.setId(article.getId());
+        vo.setTitle(article.getTitle());
+        vo.setCategory(article.getCategory());
+        vo.setSummary(article.getSummary());
+        vo.setCoverImage(StorageUrlNormalizer.normalize(article.getCoverImage()));
+        vo.setRelatedDeviceId(article.getRelatedDeviceId());
+        vo.setAuthorId(article.getAuthorId());
+        vo.setViewCount(article.getViewCount());
+        vo.setStatus(article.getStatus());
+        vo.setCreatedAt(article.getCreatedAt());
+        vo.setContent(article.getContent());
+        vo.setUpdatedAt(article.getUpdatedAt());
+        if (article.getRelatedDeviceId() != null) {
+            Device device = deviceMapper.selectById(article.getRelatedDeviceId());
+            if (device != null) {
+                DeviceBriefVO brief = deviceService.toBriefVO(device);
+                vo.setRelatedDevice(brief);
+            }
+        }
+        return vo;
+    }
+
+    private boolean isCurrentAdmin() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated()) {
+            return false;
+        }
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch("ROLE_ADMIN"::equals);
+    }
+
+}

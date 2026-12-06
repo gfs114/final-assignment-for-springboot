@@ -1,0 +1,39 @@
+package com.example.backend.controller;
+
+import com.example.backend.common.JsonResult;
+import com.example.backend.dto.PasswordUpdateDTO;
+import com.example.backend.service.UserService;
+import com.example.backend.vo.UserProfileVO;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/user")
+@RequiredArgsConstructor
+public class UserController {
+
+    private final UserService userService;
+
+    @GetMapping("/profile")
+    public JsonResult<UserProfileVO> getProfile() {
+        return JsonResult.success("查询成功", userService.getProfile());
+    }
+
+    @PutMapping("/password")
+    public JsonResult<Void> updatePassword(@Valid @RequestBody PasswordUpdateDTO dto) {
+        userService.updatePassword(dto);
+        return JsonResult.success("密码修改成功");
+    }
+
+    @PostMapping("/logout")
+    public JsonResult<Void> logout() {
+        return JsonResult.success("退出成功");
+    }
+
+}

@@ -3,15 +3,19 @@ server:
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/redis_demo_db?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8
-    username: root
-    password: 123456
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:device_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
   data:
     redis:
-      host: localhost
-      port: 6379
-      password:
-      database: 0
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
       timeout: 5000ms
       lettuce:
         pool:
@@ -29,14 +33,13 @@ mybatis-plus:
       logic-delete-value: 1
       logic-not-delete-value: 0
   mapper-locations: classpath*:/mapper/**/*.xml
-redis:
-  cache:
-    course:
-      key-prefix: "course:"
-      timeout: 3600
+jwt:
+  secret: ${JWT_SECRET:DigitalCatalogSpringBoot4JwtSecretKeyForHS256Auth2026!}
+  expiration: ${JWT_EXPIRATION:86400000}
+app:
+  storage:
+    images-path: ${STORAGE_IMAGES_PATH:storage/images}
+    uploads-path: ${STORAGE_UPLOADS_PATH:storage/uploads}
 logging:
   level:
-    org.example.redis_demo: DEBUG
-jwt:
-  secret: test123456
-  expiration: 600000
+    com.example.backend: DEBUG

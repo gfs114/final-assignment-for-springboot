@@ -1,15 +1,23 @@
 package com.example.backend.exception;
 
-import lombok.Data;
+import lombok.Getter;
 
-@Data
+@Getter
 public class ResourceNotFoundException extends RuntimeException {
 
-    private String resourceName;
-    private String fieldName;
-    private Object fieldValue;
+    private final String resourceName;
+    private final String fieldName;
+    private final Object fieldValue;
+
+    public ResourceNotFoundException(String message) {
+        super(message);
+        this.resourceName = null;
+        this.fieldName = null;
+        this.fieldValue = null;
+    }
 
     public ResourceNotFoundException(String resourceName, String fieldName, Object fieldValue) {
+        super(String.format("%s不存在 (%s: %s)", resourceName, fieldName, fieldValue));
         this.resourceName = resourceName;
         this.fieldName = fieldName;
         this.fieldValue = fieldValue;

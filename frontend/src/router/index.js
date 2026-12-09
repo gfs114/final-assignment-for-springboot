@@ -1,6 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getUserInfo, isLoggedIn } from '../utils/auth.js'
 
+const whitePass = ['/', '/devices', '/category', '/device', '/compare', '/articles', '/article', '/login', '/register', '/403']
+
+function isWhitePass(path) {
+  return whitePass.some((item) => (item === '/' ? path === '/' : path === item || path.startsWith(`${item}/`)))
+}
+
 const routes = [
   {
     path: '/',
@@ -50,12 +56,12 @@ const routes = [
   {
     path: '/mine',
     component: () => import('../views/user/MineView.vue'),
-    meta: { title: '我的', requiresAuth: true }
+    meta: { title: '我的' }
   },
   {
     path: '/admin',
     component: () => import('../components/layout/AdminLayout.vue'),
-    meta: { title: '后台管理', requiresAuth: true, roles: ['ADMIN'] },
+    meta: { title: '后台管理', roles: ['ADMIN'] },
     children: [
       {
         path: '',
@@ -91,6 +97,7 @@ const routes = [
   },
   {
     path: '/:pathMatch(.*)*',
+    name: 'not-found',
     component: () => import('../views/auth/NotFoundView.vue'),
     meta: { title: '页面不存在' }
   }
@@ -108,7 +115,7 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   if (to.meta.guestOnly && isLoggedIn.value) return '/'
-  if (to.meta.requiresAuth && !isLoggedIn.value) {
+  if (!isWhitePass(to.path) && !isLoggedIn.value && to.name !== 'not-found') {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
   if (to.meta.roles && !to.meta.roles.includes(getUserInfo()?.role)) return '/403'

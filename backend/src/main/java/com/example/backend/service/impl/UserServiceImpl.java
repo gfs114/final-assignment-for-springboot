@@ -1,10 +1,12 @@
 package com.example.backend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
 import com.example.backend.dto.PasswordUpdateDTO;
+import com.example.backend.dto.UpdateProfileDTO;
 import com.example.backend.entity.SysRole;
 import com.example.backend.entity.SysUserRole;
 import com.example.backend.entity.User;
@@ -52,6 +54,24 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     public UserProfileVO getProfile() {
         User user = getCurrentUser();
         return toProfileVO(user);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public UserProfileVO updateProfile(UpdateProfileDTO dto) {
+        User current = getCurrentUser();
+        String trimmedNickname = dto.getNickname().trim();
+        String normalizedEmail = (dto.getEmail() == null || dto.getEmail().isBlank())
+                ? null
+                : dto.getEmail().trim();
+        update(
+                new User(),
+                new LambdaUpdateWrapper<User>()
+                        .eq(User::getId, current.getId())
+                        .set(User::getNickname, trimmedNickname)
+                        .set(User::getEmail, normalizedEmail)
+        );
+        return toProfileVO(getById(current.getId()));
     }
 
     @Override

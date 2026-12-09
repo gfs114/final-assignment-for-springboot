@@ -24,8 +24,9 @@ public class ArticleController {
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize,
             @RequestParam(required = false) String category,
-            @RequestParam(required = false) String keyword) {
-        return JsonResult.success("查询成功", articleService.pagePublicArticles(pageNum, pageSize, category, keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String orderBy) {
+        return JsonResult.success("查询成功", articleService.pagePublicArticles(pageNum, pageSize, category, keyword, orderBy));
     }
 
     @GetMapping("/{id}")

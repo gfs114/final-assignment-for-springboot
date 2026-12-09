@@ -12,4 +12,6 @@ public interface AuthService {
 
     LoginVO login(LoginDTO dto);
 
+    boolean usernameExists(String username);
+
 }

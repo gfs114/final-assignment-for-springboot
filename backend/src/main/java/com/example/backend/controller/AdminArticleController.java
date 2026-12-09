@@ -2,7 +2,9 @@ package com.example.backend.controller;
 
 import com.example.backend.common.JsonResult;
 import com.example.backend.common.PageVO;
+import com.example.backend.dto.ArticleBatchStatusDTO;
 import com.example.backend.dto.ArticleSaveDTO;
+import com.example.backend.dto.BatchIdsDTO;
 import com.example.backend.service.ArticleService;
 import com.example.backend.vo.ArticleBriefVO;
 import com.example.backend.vo.ArticleDetailVO;
@@ -18,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin/articles")
@@ -51,6 +55,18 @@ public class AdminArticleController {
     public JsonResult<Void> deleteArticle(@PathVariable Long id) {
         articleService.deleteArticle(id);
         return JsonResult.success("删除成功");
+    }
+
+    @DeleteMapping("/batch")
+    public JsonResult<Map<String, Integer>> batchDeleteArticles(@Valid @RequestBody BatchIdsDTO dto) {
+        int deletedCount = articleService.batchDeleteArticles(dto.getIds());
+        return JsonResult.success("批量删除成功", Map.of("deletedCount", deletedCount));
+    }
+
+    @PutMapping("/batch/status")
+    public JsonResult<Map<String, Integer>> batchUpdateArticleStatus(@Valid @RequestBody ArticleBatchStatusDTO dto) {
+        int updatedCount = articleService.batchUpdateArticleStatus(dto.getIds(), dto.getStatus());
+        return JsonResult.success("批量更新成功", Map.of("updatedCount", updatedCount));
     }
 
 }

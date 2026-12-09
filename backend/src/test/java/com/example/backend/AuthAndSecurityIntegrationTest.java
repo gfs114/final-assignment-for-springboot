@@ -37,6 +37,28 @@ class AuthAndSecurityIntegrationTest {
 
     @Test
     void wrongPasswordReturns401AndValidLoginReturnsLoginVO() throws Exception {
+        mockMvc.perform(post("/api/auth/check-username")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"  admin  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.message").value("ok"))
+                .andExpect(jsonPath("$.data.exists").value(true));
+
+        mockMvc.perform(post("/api/auth/check-username")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"nonexistent_user_99999\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.exists").value(false));
+
+        mockMvc.perform(post("/api/auth/check-username")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"   \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.exists").value(false));
+
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"admin\",\"password\":\"wrongpass\"}"))

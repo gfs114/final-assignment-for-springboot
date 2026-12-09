@@ -17,5 +17,7 @@ public class DashboardVO {
     private Long totalArticles;
     private List<CategoryStatVO> categoryStats;
     private CacheStatsVO cacheStats;
+    private List<RecentDeviceVO> recentDevices;
+    private List<RecentArticleVO> recentArticles;
 
 }

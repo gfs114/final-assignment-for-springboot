@@ -1,0 +1,942 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowDown, Menu, Moon, Search as SearchIcon, Sunny, User } from '@element-plus/icons-vue'
+import { authState, isAdmin, isLoggedIn } from '../../utils/auth.js'
+import { theme, toggleTheme } from '../../utils/theme.js'
+import { signOut as signOutSession } from '../../api/auth.js'
+import { pageDevices } from '../../api/device.js'
+import { normalizeAssetUrl } from '../../utils/format.js'
+
+const RECENT_SEARCH_KEY = 'recentSearches'
+const MAX_RECENT_SEARCHES = 8
+const SUGGEST_DEBOUNCE_MS = 300
+
+const route = useRoute()
+const router = useRouter()
+const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+const scrolled = ref(false)
+const searchWrapRef = ref(null)
+const searchInputRef = ref(null)
+const dropdownOpen = ref(false)
+const suggestions = ref([])
+const suggestLoading = ref(false)
+const suggestError = ref(false)
+const failedSuggestImages = ref(new Set())
+const recentSearches = ref(readRecentSearches())
+const activeIndex = ref(-1)
+
+let suggestTimer = null
+let focusShortcutTimer = null
+let enterSelectTimer = null
+let suppressShortcutSlash = false
+let justSelectedOnEnter = false
+let suggestSeq = 0
+
+const isHeroRoute = computed(() => route.path === '/')
+const isOverlay = computed(() => isHeroRoute.value && !scrolled.value)
+const trimmedKeyword = computed(() => keyword.value.trim())
+const isRecentMode = computed(() => !trimmedKeyword.value)
+const showDropdown = computed(() => (
+  dropdownOpen.value && (Boolean(trimmedKeyword.value) || recentSearches.value.length > 0)
+))
+
+const selectableOptions = computed(() => {
+  if (isRecentMode.value) {
+    return recentSearches.value.map((text, index) => ({
+      id: `search-opt-recent-${index}`,
+      type: 'recent',
+      text
+    }))
+  }
+  const items = suggestions.value.map((device, index) => ({
+    id: `search-opt-device-${device.id ?? index}`,
+    type: 'device',
+    device
+  }))
+  if (trimmedKeyword.value) {
+    items.push({
+      id: 'search-opt-all',
+      type: 'all',
+      text: trimmedKeyword.value
+    })
+  }
+  return items
+})
+
+const activeOptionId = computed(() => {
+  if (!showDropdown.value || activeIndex.value < 0) return ''
+  return selectableOptions.value[activeIndex.value]?.id || ''
+})
+
+function readRecentSearches() {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) {
+      localStorage.removeItem(RECENT_SEARCH_KEY)
+      return []
+    }
+    return parsed
+      .filter((item) => typeof item === 'string' && item.trim())
+      .map((item) => item.trim())
+      .slice(0, MAX_RECENT_SEARCHES)
+  } catch {
+    try {
+      localStorage.removeItem(RECENT_SEARCH_KEY)
+    } catch {
+    }
+    return []
+  }
+}
+
+function saveRecentSearches(list) {
+  try {
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(list))
+  } catch {
+  }
+}
+
+function recordRecentSearch(term) {
+  const cleaned = term.trim()
+  if (!cleaned) return
+  const next = [cleaned, ...recentSearches.value.filter((item) => item !== cleaned)].slice(0, MAX_RECENT_SEARCHES)
+  recentSearches.value = next
+  saveRecentSearches(next)
+}
+
+function clearRecentSearches() {
+  recentSearches.value = []
+  activeIndex.value = -1
+  try {
+    localStorage.removeItem(RECENT_SEARCH_KEY)
+  } catch {
+  }
+}
+
+function clearSuggestTimer() {
+  if (suggestTimer !== null) {
+    window.clearTimeout(suggestTimer)
+    suggestTimer = null
+  }
+}
+
+function closeDropdown() {
+  dropdownOpen.value = false
+  activeIndex.value = -1
+}
+
+async function fetchSuggestions(queryText) {
+  const seq = ++suggestSeq
+  suggestions.value = []
+  suggestLoading.value = true
+  suggestError.value = false
+  try {
+    const data = await pageDevices(
+      { keyword: queryText, pageNum: 1, pageSize: 5 },
+      { silentError: true }
+    )
+    if (seq !== suggestSeq || trimmedKeyword.value !== queryText) return
+    suggestions.value = data?.records || []
+    failedSuggestImages.value = new Set()
+  } catch {
+    if (seq !== suggestSeq || trimmedKeyword.value !== queryText) return
+    suggestions.value = []
+    suggestError.value = true
+  } finally {
+    if (seq === suggestSeq) suggestLoading.value = false
+  }
+}
+
+function scheduleSuggestions() {
+  clearSuggestTimer()
+  activeIndex.value = -1
+  const q = trimmedKeyword.value
+  if (!q) {
+    suggestSeq += 1
+    suggestions.value = []
+    suggestLoading.value = false
+    suggestError.value = false
+    return
+  }
+  suggestions.value = []
+  suggestLoading.value = true
+  suggestError.value = false
+  suggestTimer = window.setTimeout(() => {
+    suggestTimer = null
+    fetchSuggestions(q)
+  }, SUGGEST_DEBOUNCE_MS)
+}
+
+function onSearchFocus() {
+  dropdownOpen.value = true
+  activeIndex.value = -1
+  if (trimmedKeyword.value && !suggestions.value.length && !suggestLoading.value) {
+    scheduleSuggestions()
+  }
+}
+
+function onSearchBeforeInput(event) {
+  if (suppressShortcutSlash && event.data === '/') {
+    event.preventDefault()
+    suppressShortcutSlash = false
+  }
+}
+
+function onSearchInput() {
+  if (suppressShortcutSlash && keyword.value === '/') {
+    keyword.value = ''
+    suppressShortcutSlash = false
+    return
+  }
+  suppressShortcutSlash = false
+  dropdownOpen.value = true
+  scheduleSuggestions()
+}
+
+function onSearchBlur() {
+  closeDropdown()
+}
+
+function onSuggestImageError(id) {
+  const next = new Set(failedSuggestImages.value)
+  next.add(id)
+  failedSuggestImages.value = next
+}
+
+function selectOption(option) {
+  if (!option) return
+  if (option.type === 'recent') {
+    keyword.value = option.text
+    submitSearch()
+    return
+  }
+  if (option.type === 'device') {
+    const slug = option.device?.slug
+    closeDropdown()
+    if (slug) {
+      router.push(`/device/${encodeURIComponent(slug)}`)
+    }
+    return
+  }
+  if (option.type === 'all') {
+    submitSearch()
+  }
+}
+
+function onSearchKeydown(event) {
+  suppressShortcutSlash = false
+  if (event.key === 'Escape') {
+    if (showDropdown.value) {
+      event.preventDefault()
+      closeDropdown()
+    }
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (!showDropdown.value) {
+      dropdownOpen.value = true
+      return
+    }
+    const list = selectableOptions.value
+    if (!list.length) return
+    event.preventDefault()
+    if (event.key === 'ArrowDown') {
+      activeIndex.value = activeIndex.value < list.length - 1 ? activeIndex.value + 1 : 0
+    } else {
+      activeIndex.value = activeIndex.value > 0 ? activeIndex.value - 1 : list.length - 1
+    }
+    return
+  }
+  if (event.key === 'Enter' && showDropdown.value && activeIndex.value >= 0) {
+    const option = selectableOptions.value[activeIndex.value]
+    if (option) {
+      event.preventDefault()
+      event.stopPropagation()
+      justSelectedOnEnter = true
+      if (enterSelectTimer !== null) window.clearTimeout(enterSelectTimer)
+      enterSelectTimer = window.setTimeout(() => {
+        justSelectedOnEnter = false
+        enterSelectTimer = null
+      }, 0)
+      selectOption(option)
+    }
+  }
+}
+
+function isEditableTarget(target) {
+  if (!(target instanceof Element)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  return Boolean(target.closest('[contenteditable="true"], [contenteditable=""]'))
+}
+
+function onDocumentKeydown(event) {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+  if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
+  const input = searchInputRef.value
+  if (!input || input.offsetParent === null) return
+  event.preventDefault()
+  suppressShortcutSlash = true
+  input.focus()
+  onSearchFocus()
+  if (focusShortcutTimer !== null) window.clearTimeout(focusShortcutTimer)
+  focusShortcutTimer = window.setTimeout(() => {
+    suppressShortcutSlash = false
+    focusShortcutTimer = null
+  }, 100)
+}
+
+function onDocumentPointerdown(event) {
+  if (!dropdownOpen.value) return
+  if (searchWrapRef.value && !searchWrapRef.value.contains(event.target)) {
+    closeDropdown()
+  }
+}
+
+watch(() => route.query.keyword, (value) => {
+  keyword.value = typeof value === 'string' ? value : ''
+})
+
+watch(() => route.fullPath, () => {
+  closeDropdown()
+})
+
+function onScroll() {
+  scrolled.value = window.scrollY > 24
+}
+
+onMounted(() => {
+  onScroll()
+  window.addEventListener('scroll', onScroll, { passive: true })
+  document.addEventListener('keydown', onDocumentKeydown)
+  document.addEventListener('pointerdown', onDocumentPointerdown)
+})
+
+onBeforeUnmount(() => {
+  clearSuggestTimer()
+  if (focusShortcutTimer !== null) {
+    window.clearTimeout(focusShortcutTimer)
+    focusShortcutTimer = null
+  }
+  if (enterSelectTimer !== null) {
+    window.clearTimeout(enterSelectTimer)
+    enterSelectTimer = null
+  }
+  suggestSeq += 1
+  window.removeEventListener('scroll', onScroll)
+  document.removeEventListener('keydown', onDocumentKeydown)
+  document.removeEventListener('pointerdown', onDocumentPointerdown)
+})
+
+const links = [
+  { path: '/', label: '首页', match: (path) => path === '/' },
+  {
+    path: '/devices',
+    label: '全部机型',
+    match: (path) => path.startsWith('/devices')
+      || path.startsWith('/device/')
+      || path.startsWith('/category/')
+  },
+  { path: '/compare', label: '参数对比', match: (path) => path === '/compare' },
+  { path: '/articles', label: '评测资讯', match: (path) => path.startsWith('/articles') || path.startsWith('/article/') },
+  { path: '/mine', label: '我的', match: (path) => path === '/mine' }
+]
+
+function handleFormSubmit() {
+  if (justSelectedOnEnter) {
+    justSelectedOnEnter = false
+    return
+  }
+  if (showDropdown.value && activeIndex.value >= 0) {
+    const option = selectableOptions.value[activeIndex.value]
+    if (option) {
+      selectOption(option)
+      return
+    }
+  }
+  submitSearch()
+}
+
+function submitSearch() {
+  const value = keyword.value.trim()
+  if (value) recordRecentSearch(value)
+  closeDropdown()
+  router.push({ path: '/devices', query: value ? { keyword: value } : {} })
+}
+
+function signOut() {
+  return signOutSession(router)
+}
+</script>
+
+<template>
+  <header class="app-header" :class="{ overlay: isOverlay }">
+    <a href="#main-content" class="skip-link visually-hidden">跳至主内容</a>
+    <div class="header-inner">
+      <nav class="desktop-nav" aria-label="主导航">
+        <router-link
+          v-for="link in links"
+          :key="link.path"
+          :to="link.path"
+          :class="{ active: link.match(route.path) }"
+          :aria-current="link.match(route.path) ? 'page' : undefined"
+        >{{ link.label }}</router-link>
+      </nav>
+      <el-dropdown class="mobile-nav" trigger="click">
+        <button type="button" class="icon-button" aria-label="打开导航菜单">
+          <el-icon aria-hidden="true"><Menu /></el-icon>
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="link in links" :key="link.path" @click="router.push(link.path)">
+              {{ link.label }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <search ref="searchWrapRef" class="global-search">
+        <form class="global-search-form" @submit.prevent="handleFormSubmit">
+          <label for="header-search" class="visually-hidden">搜索设备</label>
+          <input
+            id="header-search"
+            ref="searchInputRef"
+            v-model="keyword"
+            type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            :aria-expanded="String(showDropdown)"
+            aria-controls="header-search-listbox"
+            :aria-activedescendant="activeOptionId || undefined"
+            autocomplete="off"
+            maxlength="50"
+            placeholder="搜索设备"
+            @focus="onSearchFocus"
+            @beforeinput="onSearchBeforeInput"
+            @input="onSearchInput"
+            @blur="onSearchBlur"
+            @keydown="onSearchKeydown"
+          >
+          <button type="submit" class="search-button" aria-label="搜索">
+            <el-icon aria-hidden="true"><SearchIcon /></el-icon>
+          </button>
+        </form>
+        <div
+          v-if="showDropdown"
+          id="header-search-listbox"
+          class="search-dropdown"
+          role="listbox"
+          :aria-label="isRecentMode ? '最近搜索' : '搜索建议'"
+        >
+          <template v-if="isRecentMode">
+            <div class="dropdown-header">
+              <span class="dropdown-title">最近搜索</span>
+              <button
+                type="button"
+                class="dropdown-clear"
+                @mousedown.prevent
+                @click="clearRecentSearches"
+              >清空</button>
+            </div>
+            <div
+              v-for="(option, index) in selectableOptions"
+              :id="option.id"
+              :key="option.id"
+              class="dropdown-option recent-option"
+              :class="{ active: index === activeIndex }"
+              role="option"
+              :aria-selected="index === activeIndex ? 'true' : 'false'"
+              @mousedown.prevent
+              @click="selectOption(option)"
+            >
+              <el-icon class="recent-icon" aria-hidden="true"><SearchIcon /></el-icon>
+              <span class="option-text">{{ option.text }}</span>
+            </div>
+          </template>
+          <template v-else>
+            <p v-if="suggestLoading" class="dropdown-status">正在搜索</p>
+            <p v-else-if="suggestError" class="dropdown-status">搜索建议暂不可用</p>
+            <p v-else-if="!suggestions.length" class="dropdown-status">没有找到相关机型</p>
+            <div
+              v-for="(option, index) in selectableOptions"
+              :id="option.id"
+              :key="option.id"
+              class="dropdown-option"
+              :class="{
+                'device-option': option.type === 'device',
+                'all-option': option.type === 'all',
+                active: index === activeIndex
+              }"
+              role="option"
+              :aria-selected="index === activeIndex ? 'true' : 'false'"
+              @mousedown.prevent
+              @click="selectOption(option)"
+            >
+              <template v-if="option.type === 'device'">
+                <img
+                  v-if="option.device.image && !failedSuggestImages.has(option.device.id)"
+                  class="suggest-thumb"
+                  :src="normalizeAssetUrl(option.device.image)"
+                  :alt="option.device.name"
+                  @error="onSuggestImageError(option.device.id)"
+                >
+                <span class="suggest-info">
+                  <span class="suggest-name">{{ option.device.name }}</span>
+                  <span v-if="option.device.brand" class="suggest-brand">{{ option.device.brand }}</span>
+                </span>
+              </template>
+              <template v-else>
+                <span class="option-text">查看全部「{{ option.text }}」的结果</span>
+              </template>
+            </div>
+          </template>
+        </div>
+      </search>
+      <div class="header-actions">
+        <button
+          type="button"
+          class="icon-button"
+          :aria-label="theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'"
+          @click="toggleTheme"
+        >
+          <el-icon aria-hidden="true"><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
+        </button>
+        <template v-if="isLoggedIn">
+          <el-dropdown trigger="click">
+            <button type="button" class="user-trigger" aria-label="打开账号菜单">
+              <el-icon aria-hidden="true"><User /></el-icon>
+              <span>{{ authState.userInfo?.nickname || authState.userInfo?.username }}</span>
+              <el-icon aria-hidden="true"><ArrowDown /></el-icon>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="isAdmin" @click="router.push('/admin')">后台管理</el-dropdown-item>
+                <el-dropdown-item :divided="isAdmin" @click="signOut">退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </template>
+        <div v-else class="guest-links">
+          <router-link to="/login" class="login-link">登录</router-link>
+          <router-link to="/register" class="register-link" aria-label="注册账号">注册</router-link>
+        </div>
+      </div>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.app-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 100;
+  min-block-size: var(--header-height);
+  border-block-end: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-page) 92%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  transition: background-color var(--dur-normal) ease, border-color var(--dur-normal) ease;
+}
+
+.app-header.overlay {
+  border-block-end-color: transparent;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-page) 86%, transparent),
+    transparent
+  );
+  backdrop-filter: none;
+}
+
+.header-inner {
+  display: flex;
+  align-items: safe center;
+  gap: 1.125rem;
+  max-inline-size: var(--container-max);
+  min-block-size: var(--header-height);
+  margin-inline: auto;
+  padding-inline: 1.75rem;
+  box-sizing: border-box;
+}
+
+.desktop-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+
+.desktop-nav a {
+  position: relative;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--dur-fast) ease;
+}
+
+.desktop-nav a.active {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.desktop-nav a.active::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.7rem;
+  inset-block-end: 0.125rem;
+  block-size: 2px;
+  border-radius: 1px;
+  background: var(--color-primary);
+}
+
+.global-search {
+  position: relative;
+  display: block;
+  flex: 1 1 15rem;
+  min-inline-size: 0;
+  max-inline-size: 21rem;
+  margin-inline-start: auto;
+}
+
+.search-dropdown {
+  position: absolute;
+  inset-block-start: calc(100% + 0.375rem);
+  inset-inline: 0;
+  z-index: 120;
+  padding: 0.375rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  box-sizing: border-box;
+}
+
+.dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.375rem;
+}
+
+.dropdown-title {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.dropdown-clear {
+  padding: 0.125rem 0.375rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: color var(--dur-fast) ease;
+}
+
+.dropdown-clear:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.dropdown-status {
+  margin: 0;
+  padding: 0.625rem 0.5rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.dropdown-option {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.dropdown-option.active {
+  background: var(--bg-surface-muted);
+}
+
+.recent-icon {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.option-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-thumb {
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  flex: none;
+  padding: 0.125rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-image-stage);
+  object-fit: contain;
+  box-sizing: border-box;
+}
+
+.suggest-info {
+  display: grid;
+  gap: 0.1rem;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.suggest-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggest-brand {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.all-option {
+  margin-block-start: 0.25rem;
+  padding-block-start: 0.625rem;
+  border-block-start: 1px solid var(--border-subtle);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  color: var(--color-primary-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.global-search-form {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-surface) 84%, transparent);
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+
+.global-search-form:focus-within {
+  border-color: var(--color-primary);
+  background: var(--bg-surface);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.global-search-form input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 2.25rem;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  box-sizing: border-box;
+}
+
+.global-search-form input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.search-button,
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: 2.25rem;
+  min-block-size: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+
+.search-button:active,
+.icon-button:active,
+.user-trigger:active {
+  transform: scale(0.97);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: none;
+}
+
+.user-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-inline-size: 10rem;
+  min-block-size: 2.25rem;
+  padding: 0.35rem 0.55rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-fast) ease;
+}
+
+.user-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.guest-links {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex: none;
+}
+
+.guest-links a {
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform var(--dur-press) var(--ease-out),
+    color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+}
+
+.guest-links .register-link {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.guest-links a:active {
+  transform: scale(0.97);
+}
+
+.mobile-nav {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-nav a:hover {
+    color: var(--text-primary);
+  }
+
+  .search-button:hover,
+  .icon-button:hover,
+  .user-trigger:hover,
+  .guest-links .login-link:hover {
+    background: var(--bg-surface-muted);
+    color: var(--text-primary);
+  }
+
+  .guest-links .register-link:hover {
+    background: var(--color-primary-hover);
+    color: var(--color-on-primary);
+  }
+
+  .dropdown-option:hover {
+    background: var(--bg-surface-muted);
+  }
+
+  .dropdown-clear:hover {
+    color: var(--color-primary-ink);
+  }
+}
+
+@media (max-width: 68rem) {
+  .desktop-nav {
+    display: none;
+  }
+
+  .mobile-nav {
+    display: block;
+  }
+}
+
+@media (max-width: 40rem) {
+  .header-inner {
+    gap: 0.375rem;
+    padding-inline: 0.75rem;
+  }
+
+  .header-actions {
+    gap: 0.25rem;
+  }
+
+  .guest-links {
+    gap: 0.25rem;
+  }
+
+  .guest-links a {
+    padding: 0.35rem 0.5rem;
+    font-size: var(--text-xs);
+  }
+
+  .user-trigger span,
+  .user-trigger .el-icon:last-child {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-header,
+  .search-button,
+  .icon-button,
+  .user-trigger,
+  .guest-links a {
+    transition-property: opacity;
+  }
+
+  .search-button:active,
+  .icon-button:active,
+  .user-trigger:active,
+  .guest-links a:active {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .app-header,
+  .app-header.overlay {
+    background: var(--bg-page);
+    backdrop-filter: none;
+  }
+}
+</style>

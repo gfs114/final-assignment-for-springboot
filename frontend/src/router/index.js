@@ -1,58 +1,122 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import Login from '../views/Login.vue'
-import Register from '../views/Register.vue'
-import Teacher from '../views/Teacher.vue'
-import Student from '../views/Students.vue'
-import Admin from '../views/Admin.vue'
+import { getUserInfo, isLoggedIn } from '../utils/auth.js'
 
 const routes = [
   {
     path: '/',
-    redirect: '/Login'
+    component: () => import('../views/showcase/HomeView.vue'),
+    meta: { title: '首页' }
   },
   {
-    path: '/Login',
-    name: 'Login',
-    component: Login
+    path: '/devices',
+    component: () => import('../views/showcase/DeviceListView.vue'),
+    meta: { title: '全部机型' }
   },
   {
-    path: '/Register',
-    name: 'Register',
-    component: Register
+    path: '/category/:category',
+    component: () => import('../views/showcase/DeviceListView.vue'),
+    meta: { title: '分类设备' }
   },
   {
-    path: '/Teacher',
-    name: 'Teacher',
-    component: Teacher
+    path: '/device/:slug',
+    component: () => import('../views/showcase/DeviceDetailView.vue'),
+    meta: { title: '设备详情' }
   },
   {
-    path: '/Student',
-    name: 'Student',
-    component: Student
+    path: '/compare',
+    component: () => import('../views/showcase/CompareView.vue'),
+    meta: { title: '参数对比' }
   },
   {
-    path: '/Admin',
-    name: 'Admin',
-    component: Admin
+    path: '/articles',
+    component: () => import('../views/showcase/ArticleListView.vue'),
+    meta: { title: '评测资讯' }
+  },
+  {
+    path: '/article/:id',
+    component: () => import('../views/showcase/ArticleDetailView.vue'),
+    meta: { title: '文章详情' }
+  },
+  {
+    path: '/login',
+    component: () => import('../views/auth/LoginView.vue'),
+    meta: { title: '登录', guestOnly: true }
+  },
+  {
+    path: '/register',
+    component: () => import('../views/auth/RegisterView.vue'),
+    meta: { title: '注册', guestOnly: true }
+  },
+  {
+    path: '/mine',
+    component: () => import('../views/user/MineView.vue'),
+    meta: { title: '我的', requiresAuth: true }
+  },
+  {
+    path: '/admin',
+    component: () => import('../components/layout/AdminLayout.vue'),
+    meta: { title: '后台管理', requiresAuth: true, roles: ['ADMIN'] },
+    children: [
+      {
+        path: '',
+        component: () => import('../views/admin/AdminDashboardView.vue'),
+        meta: { title: '管理概览' }
+      },
+      {
+        path: 'devices',
+        component: () => import('../views/admin/AdminDevicesView.vue'),
+        meta: { title: '设备管理' }
+      },
+      {
+        path: 'brands',
+        component: () => import('../views/admin/AdminBrandsView.vue'),
+        meta: { title: '品牌管理' }
+      },
+      {
+        path: 'articles',
+        component: () => import('../views/admin/AdminArticlesView.vue'),
+        meta: { title: '资讯管理' }
+      },
+      {
+        path: 'users',
+        component: () => import('../views/admin/AdminUsersView.vue'),
+        meta: { title: '用户管理' }
+      }
+    ]
+  },
+  {
+    path: '/403',
+    component: () => import('../views/auth/ForbiddenView.vue'),
+    meta: { title: '无权限' }
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    component: () => import('../views/auth/NotFoundView.vue'),
+    meta: { title: '页面不存在' }
   }
 ]
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  routes
+  routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash }
+    return { top: 0 }
+  }
 })
 
-const whitePass = ['/Login', '/Register']
-
-router.beforeEach((to, from, next) => {
-  if (!whitePass.includes(to.path)) {
-    if (!sessionStorage.getItem('Authorization')) {
-      alert('请先登录!')
-      next('/Login')
-      return
-    }
+router.beforeEach((to) => {
+  if (to.meta.guestOnly && isLoggedIn.value) return '/'
+  if (to.meta.requiresAuth && !isLoggedIn.value) {
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
-  next()
+  if (to.meta.roles && !to.meta.roles.includes(getUserInfo()?.role)) return '/403'
+  return true
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title || '首页'
 })
 
 export default router

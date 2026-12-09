@@ -47,7 +47,7 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/login", "/api/auth/register", "/error").permitAll()
+                        .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/check-username", "/error").permitAll()
                         .requestMatchers("/images/**", "/uploads/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/brands/**", "/api/devices/**", "/api/articles/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/devices/page").permitAll()

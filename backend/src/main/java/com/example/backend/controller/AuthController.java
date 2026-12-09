@@ -31,4 +31,10 @@ public class AuthController {
         return JsonResult.success("登录成功", authService.login(dto));
     }
 
+    @PostMapping("/check-username")
+    public JsonResult<Map<String, Boolean>> checkUsername(@RequestBody(required = false) Map<String, String> body) {
+        String username = body != null ? body.get("username") : null;
+        return JsonResult.success("ok", Map.of("exists", authService.usernameExists(username)));
+    }
+
 }

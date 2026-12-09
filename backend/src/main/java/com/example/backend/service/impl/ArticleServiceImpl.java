@@ -1,6 +1,7 @@
 package com.example.backend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
@@ -15,6 +16,7 @@ import com.example.backend.mapper.DeviceMapper;
 import com.example.backend.service.ArticleService;
 import com.example.backend.service.DeviceService;
 import com.example.backend.service.UserService;
+import com.example.backend.vo.ArticleAdjacentVO;
 import com.example.backend.vo.ArticleBriefVO;
 import com.example.backend.vo.ArticleDetailVO;
 import com.example.backend.vo.DeviceBriefVO;
@@ -25,7 +27,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -37,7 +41,12 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
 
     @Override
     public PageVO<ArticleBriefVO> pagePublicArticles(int pageNum, int pageSize, String category, String keyword) {
-        return pageArticlesInternal(pageNum, pageSize, category, 1, keyword);
+        return pagePublicArticles(pageNum, pageSize, category, keyword, null);
+    }
+
+    @Override
+    public PageVO<ArticleBriefVO> pagePublicArticles(int pageNum, int pageSize, String category, String keyword, String orderBy) {
+        return pageArticlesInternal(pageNum, pageSize, category, 1, keyword, orderBy);
     }
 
     @Override
@@ -52,12 +61,15 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         baseMapper.incrementViewCount(id);
         int currentViews = article.getViewCount() != null ? article.getViewCount() + 1 : 1;
         article.setViewCount(currentViews);
-        return toDetailVO(article);
+        ArticleDetailVO vo = toDetailVO(article);
+        vo.setPrev(findAdjacentArticle(article, false));
+        vo.setNext(findAdjacentArticle(article, true));
+        return vo;
     }
 
     @Override
     public PageVO<ArticleBriefVO> pageAdminArticles(int pageNum, int pageSize, String category, Integer status, String keyword) {
-        return pageArticlesInternal(pageNum, pageSize, category, status, keyword);
+        return pageArticlesInternal(pageNum, pageSize, category, status, keyword, null);
     }
 
     @Override
@@ -108,7 +120,58 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         deviceService.evictDeviceDetailCacheById(existing.getRelatedDeviceId());
     }
 
-    private PageVO<ArticleBriefVO> pageArticlesInternal(int pageNum, int pageSize, String category, Integer status, String keyword) {
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int batchDeleteArticles(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>(ids);
+        List<Article> existing = listByIds(uniqueIds);
+        if (existing.isEmpty()) {
+            return 0;
+        }
+        List<Long> targetIds = existing.stream().map(Article::getId).toList();
+        removeByIds(targetIds);
+        evictRelatedDeviceCaches(existing);
+        return existing.size();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int batchUpdateArticleStatus(List<Long> ids, Integer status) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>(ids);
+        List<Article> existing = listByIds(uniqueIds);
+        if (existing.isEmpty()) {
+            return 0;
+        }
+        List<Long> targetIds = existing.stream().map(Article::getId).toList();
+        update(
+                new Article(),
+                new LambdaUpdateWrapper<Article>()
+                        .in(Article::getId, targetIds)
+                        .set(Article::getStatus, status)
+        );
+        evictRelatedDeviceCaches(existing);
+        return existing.size();
+    }
+
+    private void evictRelatedDeviceCaches(List<Article> articles) {
+        Set<Long> deviceIds = new LinkedHashSet<>();
+        for (Article article : articles) {
+            if (article.getRelatedDeviceId() != null) {
+                deviceIds.add(article.getRelatedDeviceId());
+            }
+        }
+        for (Long deviceId : deviceIds) {
+            deviceService.evictDeviceDetailCacheById(deviceId);
+        }
+    }
+
+    private PageVO<ArticleBriefVO> pageArticlesInternal(int pageNum, int pageSize, String category, Integer status, String keyword, String orderBy) {
         int safePage = Math.max(1, pageNum);
         int safeSize = Math.max(1, Math.min(100, pageSize));
         LambdaQueryWrapper<Article> wrapper = new LambdaQueryWrapper<>();
@@ -122,10 +185,43 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
             String kw = keyword.trim();
             wrapper.and(q -> q.like(Article::getTitle, kw).or().like(Article::getSummary, kw));
         }
-        wrapper.orderByDesc(Article::getCreatedAt).orderByDesc(Article::getId);
+        if ("viewCount".equals(orderBy)) {
+            wrapper.orderByDesc(Article::getViewCount).orderByDesc(Article::getCreatedAt).orderByDesc(Article::getId);
+        } else {
+            wrapper.orderByDesc(Article::getCreatedAt).orderByDesc(Article::getId);
+        }
         Page<Article> page = page(new Page<>(safePage, safeSize), wrapper);
         List<ArticleBriefVO> records = page.getRecords().stream().map(this::toBriefVO).toList();
         return PageVO.of(page, records);
+    }
+
+    private ArticleAdjacentVO findAdjacentArticle(Article current, boolean isNext) {
+        if (current == null || current.getStatus() == null || current.getStatus() != 1
+                || current.getCreatedAt() == null || current.getId() == null) {
+            return null;
+        }
+        LambdaQueryWrapper<Article> wrapper = new LambdaQueryWrapper<>();
+        wrapper.select(Article::getId, Article::getTitle)
+                .eq(Article::getStatus, 1);
+        if (isNext) {
+            wrapper.and(q -> q.gt(Article::getCreatedAt, current.getCreatedAt())
+                            .or(same -> same.eq(Article::getCreatedAt, current.getCreatedAt())
+                                    .gt(Article::getId, current.getId())))
+                    .orderByAsc(Article::getCreatedAt)
+                    .orderByAsc(Article::getId);
+        } else {
+            wrapper.and(q -> q.lt(Article::getCreatedAt, current.getCreatedAt())
+                            .or(same -> same.eq(Article::getCreatedAt, current.getCreatedAt())
+                                    .lt(Article::getId, current.getId())))
+                    .orderByDesc(Article::getCreatedAt)
+                    .orderByDesc(Article::getId);
+        }
+        Page<Article> page = page(new Page<>(1, 1, false), wrapper);
+        if (page.getRecords().isEmpty()) {
+            return null;
+        }
+        Article target = page.getRecords().get(0);
+        return new ArticleAdjacentVO(target.getId(), target.getTitle());
     }
 
     private void applyDto(Article article, ArticleSaveDTO dto) {

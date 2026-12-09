@@ -59,33 +59,33 @@ class DeviceBrandCacheAndAdminIntegrationTest {
         for (JsonNode item : statsData) {
             total += item.path("count").asLong();
         }
-        assertEquals(2469L, total);
+        assertEquals(2590L, total);
         assertNotNull(redisUtils.get("device:stats:category"));
 
         mockMvc.perform(get("/api/brands/tree"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data[0].name").value("华为"))
-                .andExpect(jsonPath("$.data[0].deviceCount").value(227))
+                .andExpect(jsonPath("$.data[0].deviceCount").value(234))
                 .andExpect(jsonPath("$.data[0].logo").value("/images/brands/huawei.png"));
 
         mockMvc.perform(post("/api/devices/page")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNum\":1,\"pageSize\":10,\"brand\":\"华为\",\"includeSubBrands\":true}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(227));
+                .andExpect(jsonPath("$.data.total").value(234));
 
         mockMvc.perform(post("/api/devices/page")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNum\":1,\"pageSize\":10,\"brand\":\"华为\",\"includeSubBrands\":false}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(216));
+                .andExpect(jsonPath("$.data.total").value(221));
 
         mockMvc.perform(post("/api/devices/page")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pageNum\":1,\"pageSize\":10,\"brand\":\"OPPO\",\"includeSubBrands\":true}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(161));
+                .andExpect(jsonPath("$.data.total").value(177));
 
         mockMvc.perform(post("/api/devices/page")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -108,6 +108,10 @@ class DeviceBrandCacheAndAdminIntegrationTest {
                 .andExpect(jsonPath("$.data.slug").value("apple-iphone-16"))
                 .andExpect(jsonPath("$.data.image").value("/images/phones/apple-iphone-16.jpg"))
                 .andExpect(jsonPath("$.data.specs").isMap())
+                .andExpect(jsonPath("$.data.skus").isArray())
+                .andExpect(jsonPath("$.data.skus.length()").value(3))
+                .andExpect(jsonPath("$.data.skus[0].label").value("8GB+128GB"))
+                .andExpect(jsonPath("$.data.skus[0].priceValue").value(5999))
                 .andReturn();
         Long phone1Id = objectMapper.readTree(detailRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
@@ -139,6 +143,7 @@ class DeviceBrandCacheAndAdminIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.category").value("phones"))
                 .andExpect(jsonPath("$.data.devices.length()").value(2))
+                .andExpect(jsonPath("$.data.devices[0].skus.length()").value(3))
                 .andExpect(jsonPath("$.data.specKeys").isArray());
 
         String userToken = loginAndGetToken("user01", "user123456");
@@ -200,26 +205,32 @@ class DeviceBrandCacheAndAdminIntegrationTest {
             MvcResult createRes = mockMvc.perform(post("/api/admin/devices")
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"slug\":\"" + slug1 + "\",\"category\":\"phones\",\"brand\":\"Redmi\",\"name\":\"IT Test Phone " + suffix + "\",\"released\":\"2026-11\",\"price\":\"¥2999 起\",\"priceValue\":2999,\"summary\":\"集成测试机型\",\"specs\":{\"处理器\":\"高通 骁龙 8 Gen 3\"},\"image\":\"images/phones/apple-iphone-16.jpg\"}"))
+                            .content("{\"slug\":\"" + slug1 + "\",\"category\":\"phones\",\"brand\":\"Redmi\",\"name\":\"IT Test Phone " + suffix + "\",\"released\":\"2026-11\",\"summary\":\"集成测试机型\",\"specs\":{\"处理器\":\"高通 骁龙 8 Gen 3\"},\"skus\":[{\"ram\":\"12GB\",\"rom\":\"256GB\",\"priceValue\":2999},{\"ram\":\"16GB\",\"rom\":\"512GB\",\"priceValue\":3499}],\"image\":\"images/phones/apple-iphone-16.jpg\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.parentBrand").value("小米"))
                     .andExpect(jsonPath("$.data.rootBrand").value("小米"))
+                    .andExpect(jsonPath("$.data.priceValue").value(2999))
+                    .andExpect(jsonPath("$.data.price").value("¥2999 起"))
+                    .andExpect(jsonPath("$.data.skus.length()").value(2))
+                    .andExpect(jsonPath("$.data.skus[0].label").value("12GB+256GB"))
                     .andReturn();
             createdDeviceId = objectMapper.readTree(createRes.getResponse().getContentAsString())
                     .path("data").path("id").asLong();
 
             mockMvc.perform(get("/api/devices/" + slug1))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.priceValue").value(2999));
+                    .andExpect(jsonPath("$.data.priceValue").value(2999))
+                    .andExpect(jsonPath("$.data.skus.length()").value(2));
             assertNotNull(redisUtils.get("device:slug:" + slug1));
 
             mockMvc.perform(put("/api/admin/devices/" + createdDeviceId)
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"slug\":\"" + slug2 + "\",\"category\":\"phones\",\"brand\":\"Redmi\",\"name\":\"IT Test Phone Updated " + suffix + "\",\"released\":\"2026-12\",\"price\":\"¥2799 起\",\"priceValue\":2799,\"summary\":\"已调价\",\"specs\":{\"处理器\":\"高通 骁龙 8 Gen 3\",\"屏幕\":\"6.7英寸\"},\"image\":\"/images/phones/apple-iphone-16.jpg\"}"))
+                            .content("{\"slug\":\"" + slug2 + "\",\"category\":\"phones\",\"brand\":\"Redmi\",\"name\":\"IT Test Phone Updated " + suffix + "\",\"released\":\"2026-12\",\"price\":\"¥2799 起\",\"priceValue\":2799,\"summary\":\"已调价\",\"specs\":{\"处理器\":\"高通 骁龙 8 Gen 3\",\"屏幕\":\"6.7英寸\"},\"skus\":[{\"ram\":\"12GB\",\"rom\":\"256GB\",\"price\":\"¥2799\",\"priceValue\":2799}],\"image\":\"/images/phones/apple-iphone-16.jpg\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.slug").value(slug2))
-                    .andExpect(jsonPath("$.data.priceValue").value(2799));
+                    .andExpect(jsonPath("$.data.priceValue").value(2799))
+                    .andExpect(jsonPath("$.data.skus.length()").value(1));
 
             assertNull(redisUtils.get("device:slug:" + slug1));
             mockMvc.perform(get("/api/devices/" + slug1))
@@ -286,7 +297,7 @@ class DeviceBrandCacheAndAdminIntegrationTest {
             mockMvc.perform(get("/api/admin/dashboard")
                             .header("Authorization", "Bearer " + adminToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.totalDevices").value(2469));
+                    .andExpect(jsonPath("$.data.totalDevices").value(2590));
 
             mockMvc.perform(delete("/api/admin/cache/flush")
                             .header("Authorization", "Bearer " + adminToken))
@@ -297,6 +308,7 @@ class DeviceBrandCacheAndAdminIntegrationTest {
             redisUtils.delete(sentinelKey);
         } finally {
             if (createdDeviceId != null) {
+                jdbcTemplate.update("DELETE FROM device_skus WHERE device_id = ?", createdDeviceId);
                 jdbcTemplate.update("DELETE FROM devices WHERE id = ?", createdDeviceId);
             }
             if (createdArticleId != null) {

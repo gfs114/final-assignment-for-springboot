@@ -32,6 +32,8 @@ public interface DeviceService extends IService<Device> {
 
     void deleteDevice(Long id);
 
+    int batchDeleteDevices(List<Long> ids);
+
     DeviceBriefVO toBriefVO(Device device);
 
     void evictDeviceDetailCacheById(Long id);

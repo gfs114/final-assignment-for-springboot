@@ -1,5 +1,6 @@
 package com.example.backend.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -7,6 +8,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 @Data
@@ -53,5 +55,8 @@ public class DeviceSaveDTO {
 
     @Size(max = 32, message = "来源长度不能超过 32")
     private String source;
+
+    @Valid
+    private List<DeviceSkuSaveDTO> skus;
 
 }

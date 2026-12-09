@@ -113,4 +113,17 @@ public class AuthServiceImpl implements AuthService {
         );
     }
 
+    @Override
+    public boolean usernameExists(String username) {
+        if (username == null) {
+            return false;
+        }
+        String trimmed = username.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        return userMapper.selectCount(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, trimmed)) > 0;
+    }
+
 }

@@ -9,14 +9,19 @@ import com.example.backend.common.SlugValidator;
 import com.example.backend.common.StorageUrlNormalizer;
 import com.example.backend.dto.DevicePageQueryDTO;
 import com.example.backend.dto.DeviceSaveDTO;
+import com.example.backend.dto.DeviceSkuSaveDTO;
 import com.example.backend.entity.Article;
 import com.example.backend.entity.Brand;
 import com.example.backend.entity.Device;
+import com.example.backend.entity.DeviceSku;
+import com.example.backend.entity.UserFavorite;
 import com.example.backend.exception.BusinessException;
 import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.mapper.ArticleMapper;
 import com.example.backend.mapper.BrandMapper;
 import com.example.backend.mapper.DeviceMapper;
+import com.example.backend.mapper.DeviceSkuMapper;
+import com.example.backend.mapper.UserFavoriteMapper;
 import com.example.backend.service.BrandService;
 import com.example.backend.service.DeviceService;
 import com.example.backend.util.RedisUtils;
@@ -25,11 +30,13 @@ import com.example.backend.vo.CategoryStatVO;
 import com.example.backend.vo.CompareVO;
 import com.example.backend.vo.DeviceBriefVO;
 import com.example.backend.vo.DeviceDetailVO;
+import com.example.backend.vo.DeviceSkuVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -55,6 +62,8 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
 
     private final BrandMapper brandMapper;
     private final ArticleMapper articleMapper;
+    private final DeviceSkuMapper deviceSkuMapper;
+    private final UserFavoriteMapper userFavoriteMapper;
     private final BrandService brandService;
     private final RedisUtils redisUtils;
 
@@ -311,6 +320,9 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         applySaveDto(device, dto, slug, category, name);
         device.setDeleted(0);
         save(device);
+        if (dto.getSkus() != null) {
+            replaceDeviceSkus(device.getId(), dto.getSkus());
+        }
 
         evictSummaryCaches();
         DeviceDetailVO detail = buildDetailVO(device);
@@ -341,6 +353,9 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
 
         applySaveDto(existing, dto, slug, category, name);
         updateById(existing);
+        if (dto.getSkus() != null) {
+            replaceDeviceSkus(id, dto.getSkus());
+        }
 
         evictSingleDeviceCache(id, oldSlug);
         if (!oldSlug.equals(slug)) {
@@ -359,14 +374,40 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         if (existing == null) {
             throw new ResourceNotFoundException("设备", "id", id);
         }
-        removeById(id);
-        evictSingleDeviceCache(id, existing.getSlug());
+        deleteDeviceRecords(List.of(existing));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int batchDeleteDevices(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>(ids);
+        List<Device> existing = listByIds(uniqueIds);
+        if (existing.isEmpty()) {
+            return 0;
+        }
+        deleteDeviceRecords(existing);
+        return existing.size();
+    }
+
+    private void deleteDeviceRecords(List<Device> targets) {
+        List<Long> targetIds = targets.stream().map(Device::getId).toList();
+        deviceSkuMapper.delete(new LambdaQueryWrapper<DeviceSku>().in(DeviceSku::getDeviceId, targetIds));
+        userFavoriteMapper.delete(new LambdaQueryWrapper<UserFavorite>().in(UserFavorite::getDeviceId, targetIds));
+        removeByIds(targetIds);
+        for (Device item : targets) {
+            evictSingleDeviceCache(item.getId(), item.getSlug());
+        }
         evictSummaryCaches();
         try {
-            String member = String.valueOf(id);
-            redisUtils.zRemove(DEVICE_HOT_PREFIX + "all", member);
-            if (existing.getCategory() != null) {
-                redisUtils.zRemove(DEVICE_HOT_PREFIX + existing.getCategory(), member);
+            for (Device item : targets) {
+                String member = String.valueOf(item.getId());
+                redisUtils.zRemove(DEVICE_HOT_PREFIX + "all", member);
+                if (item.getCategory() != null) {
+                    redisUtils.zRemove(DEVICE_HOT_PREFIX + item.getCategory(), member);
+                }
             }
         } catch (Exception ex) {
             log.warn("移出热门榜失败: {}", ex.getMessage());
@@ -433,8 +474,30 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         device.setRootBrand(rootBrand);
         device.setName(name);
         device.setReleased(dto.getReleased() != null ? dto.getReleased().trim() : "");
-        device.setPrice(dto.getPrice() != null && !dto.getPrice().isBlank() ? dto.getPrice().trim() : "暂无报价");
-        device.setPriceValue(dto.getPriceValue());
+        BigDecimal resolvedPriceValue = dto.getPriceValue();
+        String resolvedPrice = dto.getPrice() != null && !dto.getPrice().isBlank() ? dto.getPrice().trim() : null;
+        if ((resolvedPriceValue == null || resolvedPrice == null) && dto.getSkus() != null && !dto.getSkus().isEmpty()) {
+            BigDecimal minSkuPrice = null;
+            int pricedCount = 0;
+            for (DeviceSkuSaveDTO sku : dto.getSkus()) {
+                if (sku != null && sku.getPriceValue() != null) {
+                    pricedCount++;
+                    if (minSkuPrice == null || sku.getPriceValue().compareTo(minSkuPrice) < 0) {
+                        minSkuPrice = sku.getPriceValue();
+                    }
+                }
+            }
+            if (minSkuPrice != null) {
+                if (resolvedPriceValue == null) {
+                    resolvedPriceValue = minSkuPrice;
+                }
+                if (resolvedPrice == null) {
+                    resolvedPrice = "¥" + formatPriceDecimal(minSkuPrice) + (pricedCount > 1 ? " 起" : "");
+                }
+            }
+        }
+        device.setPrice(resolvedPrice != null ? resolvedPrice : "暂无报价");
+        device.setPriceValue(resolvedPriceValue);
         device.setSummary(dto.getSummary() != null ? dto.getSummary().trim() : "");
         device.setSpecs(dto.getSpecs() != null ? new LinkedHashMap<>(dto.getSpecs()) : new LinkedHashMap<>());
         device.setImage(dto.getImage() != null ? dto.getImage().trim() : "");
@@ -456,6 +519,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         vo.setSummary(device.getSummary());
         vo.setImage(StorageUrlNormalizer.normalize(device.getImage()));
         vo.setSpecs(device.getSpecs() != null ? new LinkedHashMap<>(device.getSpecs()) : new LinkedHashMap<>());
+        vo.setSkus(findDeviceSkus(device.getId()));
         vo.setSource(device.getSource());
         vo.setCreatedAt(device.getCreatedAt());
         vo.setUpdatedAt(device.getUpdatedAt());
@@ -465,6 +529,99 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         vo.setRelatedArticles(findRelatedArticles(device.getId()));
         vo.setSimilarDevices(findSimilarDevices(device));
         return vo;
+    }
+
+    private List<DeviceSkuVO> findDeviceSkus(Long deviceId) {
+        if (deviceId == null) {
+            return new ArrayList<>();
+        }
+        List<DeviceSku> rows = deviceSkuMapper.selectList(new LambdaQueryWrapper<DeviceSku>()
+                .eq(DeviceSku::getDeviceId, deviceId)
+                .orderByAsc(DeviceSku::getSortOrder)
+                .orderByAsc(DeviceSku::getId));
+        List<DeviceSkuVO> result = new ArrayList<>(rows.size());
+        for (DeviceSku row : rows) {
+            result.add(new DeviceSkuVO(
+                    row.getId(),
+                    row.getRam(),
+                    row.getRom(),
+                    row.getEdition(),
+                    row.getLabel(),
+                    row.getPrice(),
+                    row.getPriceValue(),
+                    row.getZolId(),
+                    row.getSortOrder()
+            ));
+        }
+        return result;
+    }
+
+    private void replaceDeviceSkus(Long deviceId, List<DeviceSkuSaveDTO> skus) {
+        List<DeviceSku> prepared = new ArrayList<>();
+        Set<String> seenLabels = new LinkedHashSet<>();
+        int order = 0;
+        for (DeviceSkuSaveDTO item : skus) {
+            if (item == null) {
+                continue;
+            }
+            String ram = trimOrEmpty(item.getRam());
+            String rom = trimOrEmpty(item.getRom());
+            String edition = trimOrEmpty(item.getEdition());
+            String label = trimOrEmpty(item.getLabel());
+            if (label.isEmpty()) {
+                label = buildSkuLabel(ram, rom, edition);
+            }
+            if (label.isEmpty()) {
+                throw new BusinessException(400, "配置标签或 RAM/ROM 不能同时为空");
+            }
+            if (!seenLabels.add(label)) {
+                throw new BusinessException(400, "同一设备存在重复配置标签: " + label);
+            }
+            BigDecimal pv = item.getPriceValue();
+            String priceText = trimOrEmpty(item.getPrice());
+            if (priceText.isEmpty()) {
+                priceText = pv != null ? "¥" + formatPriceDecimal(pv) : "暂无报价";
+            }
+            DeviceSku entity = new DeviceSku();
+            entity.setDeviceId(deviceId);
+            entity.setRam(ram);
+            entity.setRom(rom);
+            entity.setEdition(edition);
+            entity.setLabel(label);
+            entity.setPrice(priceText);
+            entity.setPriceValue(pv);
+            entity.setZolId(item.getZolId());
+            entity.setSortOrder(item.getSortOrder() != null ? item.getSortOrder() : order);
+            prepared.add(entity);
+            order++;
+        }
+        deviceSkuMapper.delete(new LambdaQueryWrapper<DeviceSku>().eq(DeviceSku::getDeviceId, deviceId));
+        for (DeviceSku entity : prepared) {
+            deviceSkuMapper.insert(entity);
+        }
+    }
+
+    private String buildSkuLabel(String ram, String rom, String edition) {
+        String memPart = "";
+        if (!ram.isEmpty() && !rom.isEmpty()) {
+            memPart = ram + "+" + rom;
+        } else if (!ram.isEmpty()) {
+            memPart = ram;
+        } else if (!rom.isEmpty()) {
+            memPart = rom;
+        }
+        if (!edition.isEmpty() && !memPart.isEmpty()) {
+            return edition + " / " + memPart;
+        }
+        return !memPart.isEmpty() ? memPart : edition;
+    }
+
+    private String trimOrEmpty(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private String formatPriceDecimal(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
     }
 
     private List<DeviceBriefVO> findRelatedChips(Device device) {

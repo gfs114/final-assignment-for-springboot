@@ -1,0 +1,3515 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "数码设备图鉴与管理平台 API",
+    "version": "1.0.0",
+    "description": "Spring Boot 4 + MyBatis-Plus + Spring Security JWT + Redis 后端全量接口文档，可直接导入 Apifox 使用。\n\n### 使用说明\n1. 默认开发服务地址：`http://localhost:8080`。\n2. 预置管理员账号：`admin` / `admin123`；预置普通用户账号：`user01` / `user123456`。\n3. 调用 `POST /api/auth/login` 获取 `data.token` 后，在 Apifox 鉴权（Bearer Token）中填入裸 Token，即可调用 `/api/user/**` 与 `/api/admin/**` 接口。\n4. 所有接口统一返回 `JsonResult` 结构 `{ code, message, data }`，错误时 HTTP 状态码与 `code` 严格一致（400 / 401 / 403 / 404 / 500）。"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "本地后端服务（Spring Boot）"
+    },
+    {
+      "url": "http://localhost:5173",
+      "description": "前端开发代理（Vite Proxy）"
+    }
+  ],
+  "tags": [
+    {
+      "name": "01-认证接口",
+      "description": "用户注册、登录与用户名查重（AuthController）"
+    },
+    {
+      "name": "02-个人中心",
+      "description": "当前用户资料、修改密码与退出登录（UserController）"
+    },
+    {
+      "name": "03-用户收藏",
+      "description": "用户设备收藏夹管理（FavoriteController）"
+    },
+    {
+      "name": "04-品牌展示",
+      "description": "品牌父子层级树查询（BrandController）"
+    },
+    {
+      "name": "05-设备展示与对比",
+      "description": "品类统计、多维筛选分页、热门榜、多机对比与设备详情（DeviceController）"
+    },
+    {
+      "name": "06-评测与资讯",
+      "description": "公开评测与资讯分页和正文（ArticleController）"
+    },
+    {
+      "name": "07-后台-仪表盘",
+      "description": "管理员全站数据概览（AdminDashboardController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "08-后台-设备管理",
+      "description": "管理员设备及 SKU 增删改（AdminDeviceController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "09-后台-品牌管理",
+      "description": "管理员品牌分页与增删改（AdminBrandController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "10-后台-资讯管理",
+      "description": "管理员文章分页与增删改（AdminArticleController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "11-后台-用户管理",
+      "description": "管理员用户分页、角色与状态管理（AdminUserController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "12-后台-文件上传",
+      "description": "管理员图片上传与元数据入库（AdminFileController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "13-后台-缓存管理",
+      "description": "Redis 业务缓存统计与按前缀清理（AdminCacheController，需 ROLE_ADMIN）"
+    },
+    {
+      "name": "14-静态资源",
+      "description": "本地图片与上传文件静态映射路径（WebMvcConfig）"
+    }
+  ],
+  "paths": {
+    "/api/auth/register": {
+      "post": {
+        "tags": ["01-认证接口"],
+        "summary": "用户注册",
+        "description": "公开接口。校验用户名唯一性与格式，加密存储密码并默认分配 ROLE_USER 角色。",
+        "operationId": "authRegister",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDTO"
+              },
+              "example": {
+                "username": "user02",
+                "password": "user123456",
+                "nickname": "数码爱好者",
+                "email": "user02@example.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "注册成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultRegisterData"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "注册成功",
+                  "data": {
+                    "userId": 3,
+                    "username": "user02",
+                    "nickname": "数码爱好者",
+                    "role": "USER"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["01-认证接口"],
+        "summary": "用户登录",
+        "description": "公开接口。校验账号密码及启用状态，返回 JWT Token 与角色权限。预置管理员 `admin`/`admin123`，普通用户 `user01`/`user123456`。",
+        "operationId": "authLogin",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDTO"
+              },
+              "example": {
+                "username": "admin",
+                "password": "admin123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultLoginVO"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "登录成功",
+                  "data": {
+                    "token": "eyJhbGciOiJIUzI1NiJ9.example.signature",
+                    "userId": 1,
+                    "username": "admin",
+                    "nickname": "系统管理员",
+                    "role": "ADMIN",
+                    "authorities": ["ROLE_ADMIN"]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/auth/check-username": {
+      "post": {
+        "tags": ["01-认证接口"],
+        "summary": "检查用户名是否存在",
+        "description": "公开接口。查询指定用户名是否已注册。",
+        "operationId": "authCheckUsername",
+        "security": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckUsernameRequest"
+              },
+              "example": {
+                "username": "admin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultUsernameExists"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "ok",
+                  "data": {
+                    "exists": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/user/profile": {
+      "get": {
+        "tags": ["02-个人中心"],
+        "summary": "获取当前用户信息",
+        "description": "需登录。根据请求头 JWT 返回当前登录用户的个人资料（密码脱敏）。",
+        "operationId": "userGetProfile",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultUserProfileVO"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "查询成功",
+                  "data": {
+                    "userId": 1,
+                    "username": "admin",
+                    "nickname": "系统管理员",
+                    "email": "admin@digitalcatalog.local",
+                    "role": "ADMIN",
+                    "status": 1,
+                    "createdAt": "2026-12-01T10:00:00"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/user/password": {
+      "put": {
+        "tags": ["02-个人中心"],
+        "summary": "修改当前用户密码",
+        "description": "需登录。校验旧密码与新密码确认一致性后更新当前用户密码。",
+        "operationId": "userUpdatePassword",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordUpdateDTO"
+              },
+              "example": {
+                "oldPassword": "user123456",
+                "newPassword": "newPassword123",
+                "confirmPassword": "newPassword123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "密码修改成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "密码修改成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/user/logout": {
+      "post": {
+        "tags": ["02-个人中心"],
+        "summary": "退出登录",
+        "description": "需登录。无状态 JWT 退出确认，客户端收到后清理本地 Token。",
+        "operationId": "userLogout",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "退出成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "退出成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/user/favorites": {
+      "get": {
+        "tags": ["03-用户收藏"],
+        "summary": "分页获取我的收藏列表",
+        "description": "需登录。分页返回当前登录用户收藏的设备简要列表。",
+        "operationId": "favoritePage",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "description": "页码",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageDeviceBriefVO"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/user/favorites/check/{deviceId}": {
+      "get": {
+        "tags": ["03-用户收藏"],
+        "summary": "检查设备是否已收藏",
+        "description": "需登录。判断当前用户是否已收藏指定设备。",
+        "operationId": "favoriteCheck",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "description": "设备 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultFavoriteState"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "查询成功",
+                  "data": {
+                    "favorited": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/user/favorites/{deviceId}": {
+      "post": {
+        "tags": ["03-用户收藏"],
+        "summary": "收藏设备",
+        "description": "需登录。将指定设备加入当前用户收藏夹（幂等防重）。",
+        "operationId": "favoriteAdd",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "description": "设备 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "收藏成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultFavoriteState"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "收藏成功",
+                  "data": {
+                    "favorited": true
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["03-用户收藏"],
+        "summary": "取消收藏设备",
+        "description": "需登录。将指定设备从当前用户收藏夹移除。",
+        "operationId": "favoriteRemove",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "description": "设备 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已取消收藏",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultFavoriteState"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "已取消收藏",
+                  "data": {
+                    "favorited": false
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          }
+        }
+      }
+    },
+    "/api/brands/tree": {
+      "get": {
+        "tags": ["04-品牌展示"],
+        "summary": "获取父子层级品牌树",
+        "description": "公开接口。可按品类筛选存在设备的品牌节点，结果走 Redis 缓存 `brand:tree:{category}`。",
+        "operationId": "brandGetTree",
+        "security": [],
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "description": "可选，按设备品类过滤",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DeviceCategory"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultBrandTreeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          }
+        }
+      }
+    },
+    "/api/devices/stats/categories": {
+      "get": {
+        "tags": ["05-设备展示与对比"],
+        "summary": "获取 7 大品类设备数量统计",
+        "description": "公开接口。返回全部 7 个品类的英文标识、中文名称与设备总数，走 Redis 缓存 `device:stats:category`。",
+        "operationId": "deviceGetCategoryStats",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultCategoryStatList"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "查询成功",
+                  "data": [
+                    { "category": "phones", "label": "手机", "count": 900 },
+                    { "category": "tablets", "label": "平板电脑", "count": 210 },
+                    { "category": "laptops", "label": "电脑", "count": 560 },
+                    { "category": "headphones", "label": "耳机", "count": 180 },
+                    { "category": "mobile-socs", "label": "手机处理器", "count": 120 },
+                    { "category": "cpus", "label": "电脑处理器", "count": 260 },
+                    { "category": "gpus", "label": "显卡", "count": 239 }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/page": {
+      "post": {
+        "tags": ["05-设备展示与对比"],
+        "summary": "多维条件分页筛选设备",
+        "description": "公开接口。支持按品类、父子品牌联动、关键词、年份区间、价格区间与白名单排序字段分页查询；后台设备管理列表也复用该接口。",
+        "operationId": "devicePage",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePageQueryDTO"
+              },
+              "example": {
+                "pageNum": 1,
+                "pageSize": 20,
+                "category": "phones",
+                "brand": "Apple",
+                "includeSubBrands": true,
+                "keyword": "iPhone",
+                "yearFrom": 2023,
+                "yearTo": 2026,
+                "minPrice": 3000,
+                "maxPrice": 12000,
+                "orderBy": "released",
+                "isAsc": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageDeviceBriefVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          }
+        }
+      }
+    },
+    "/api/devices/hot": {
+      "get": {
+        "tags": ["05-设备展示与对比"],
+        "summary": "获取热门关注设备榜",
+        "description": "公开接口。从 Redis ZSet `device:hot:{category|all}` 读取热门设备，冷启动不足时自动按最新机型补足。",
+        "operationId": "deviceGetHot",
+        "security": [],
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "description": "可选，设备品类（不传则返回全站热门榜）",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DeviceCategory"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回数量（1 至 20）",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 8
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultDeviceBriefList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          }
+        }
+      }
+    },
+    "/api/devices/compare": {
+      "get": {
+        "tags": ["05-设备展示与对比"],
+        "summary": "多台同品类设备参数对比",
+        "description": "公开接口。传入 2 至 4 个同品类设备 ID（英文逗号分隔），返回设备详情列表与合并去重后的参数键顺序。",
+        "operationId": "deviceCompare",
+        "security": [],
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "2 至 4 个同品类设备 ID，逗号分隔",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "1,2"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultCompareVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/devices/id/{id}": {
+      "get": {
+        "tags": ["05-设备展示与对比"],
+        "summary": "按 ID 获取设备详情",
+        "description": "公开接口。根据主键 ID 获取完整设备详情（含 specs、skus、品牌树、双向芯片/机型关联、关联文章、相似设备），走 Redis 缓存 `device:id:{id}`。",
+        "operationId": "deviceGetById",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultDeviceDetailVO"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/devices/{slug}": {
+      "get": {
+        "tags": ["05-设备展示与对比"],
+        "summary": "按 Slug 获取设备详情",
+        "description": "公开接口。根据设备 slug 获取详情，读 Redis 缓存 `device:slug:{slug}` 并累加 Redis 热度榜分值。",
+        "operationId": "deviceGetBySlug",
+        "security": [],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "设备唯一 slug",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+$",
+              "example": "apple-iphone-16-pro"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultDeviceDetailVO"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/articles": {
+      "get": {
+        "tags": ["06-评测与资讯"],
+        "summary": "分页获取已发布评测与资讯",
+        "description": "公开接口。仅返回已发布状态（status = 1）的文章列表。",
+        "operationId": "articlePagePublic",
+        "security": [],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "description": "页码",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "文章分类",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ArticleCategory"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "搜索关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageArticleBriefVO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/articles/{id}": {
+      "get": {
+        "tags": ["06-评测与资讯"],
+        "summary": "获取评测与资讯正文详情",
+        "description": "公开接口。返回文章正文、关联设备简要信息并递增阅读量；若文章为草稿（status = 0），仅管理员可查看，非管理员返回 404。",
+        "operationId": "articleGetDetail",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "文章主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultArticleDetailVO"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard": {
+      "get": {
+        "tags": ["07-后台-仪表盘"],
+        "summary": "获取后台概览统计",
+        "description": "需管理员权限（ROLE_ADMIN）。返回设备/品牌/用户/文章总数、7 品类分布与 Redis 缓存 Key 概况。",
+        "operationId": "adminGetDashboard",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultDashboardVO"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/devices": {
+      "post": {
+        "tags": ["08-后台-设备管理"],
+        "summary": "新增设备（含 SKU 配置）",
+        "description": "需管理员权限（ROLE_ADMIN）。创建设备及关联 SKU 配置列表，完成后清理统计和品牌树缓存。",
+        "operationId": "adminCreateDevice",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSaveDTO"
+              },
+              "example": {
+                "slug": "demo-phone-2026-pro",
+                "category": "phones",
+                "brand": "Xiaomi",
+                "parentBrand": null,
+                "rootBrand": "Xiaomi",
+                "name": "Demo Phone 2026 Pro",
+                "released": "2026-10",
+                "price": "¥4999 起",
+                "priceValue": 4999,
+                "summary": "示例旗舰手机，搭载新一代处理器与高刷屏幕。",
+                "specs": {
+                  "处理器": "Snapdragon 8 Elite",
+                  "屏幕": "6.73 英寸 120Hz OLED",
+                  "电池容量": "6000mAh / 90W 有线"
+                },
+                "image": "/images/phones/apple-iphone-16-pro.jpg",
+                "source": "admin",
+                "skus": [
+                  {
+                    "ram": "12GB",
+                    "rom": "256GB",
+                    "edition": "标准版",
+                    "label": "12GB+256GB 标准版",
+                    "price": "¥4999",
+                    "priceValue": 4999,
+                    "sortOrder": 1
+                  },
+                  {
+                    "ram": "16GB",
+                    "rom": "512GB",
+                    "edition": "标准版",
+                    "label": "16GB+512GB 标准版",
+                    "price": "¥5699",
+                    "priceValue": 5699,
+                    "sortOrder": 2
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultDeviceDetailVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/devices/{id}": {
+      "put": {
+        "tags": ["08-后台-设备管理"],
+        "summary": "修改设备（含 SKU 配置）",
+        "description": "需管理员权限（ROLE_ADMIN）。全量更新设备字段及 SKU 配置，并清理旧新单条缓存与统计缓存。",
+        "operationId": "adminUpdateDevice",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSaveDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultDeviceDetailVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["08-后台-设备管理"],
+        "summary": "删除设备",
+        "description": "需管理员权限（ROLE_ADMIN）。逻辑删除设备，同步清理单条缓存、统计缓存并从 Redis 热门榜移除。",
+        "operationId": "adminDeleteDevice",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "设备主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "删除成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/brands": {
+      "get": {
+        "tags": ["09-后台-品牌管理"],
+        "summary": "分页查询品牌列表",
+        "description": "需管理员权限（ROLE_ADMIN）。支持关键词搜索分页获取品牌管理列表。",
+        "operationId": "adminListBrands",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "description": "页码",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "品牌名称关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageBrandTreeVO"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      },
+      "post": {
+        "tags": ["09-后台-品牌管理"],
+        "summary": "新增品牌",
+        "description": "需管理员权限（ROLE_ADMIN）。新增品牌节点并清理 `brand:tree:*` 缓存。",
+        "operationId": "adminCreateBrand",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandSaveDTO"
+              },
+              "example": {
+                "name": "DemoBrand",
+                "parentName": null,
+                "rootName": "DemoBrand",
+                "level": 1,
+                "relationType": "independent",
+                "relationNote": "独立数码品牌",
+                "effectiveFrom": "2020-01",
+                "effectiveTo": null,
+                "logo": "/images/brands/apple.png",
+                "sortOrder": 100
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultBrandTreeVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/brands/{id}": {
+      "put": {
+        "tags": ["09-后台-品牌管理"],
+        "summary": "修改品牌",
+        "description": "需管理员权限（ROLE_ADMIN）。修改品牌信息及父子归属关系并清理品牌树缓存。",
+        "operationId": "adminUpdateBrand",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "品牌主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandSaveDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultBrandTreeVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["09-后台-品牌管理"],
+        "summary": "删除品牌",
+        "description": "需管理员权限（ROLE_ADMIN）。逻辑删除品牌并清理品牌树缓存。",
+        "operationId": "adminDeleteBrand",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "品牌主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "删除成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/articles": {
+      "get": {
+        "tags": ["10-后台-资讯管理"],
+        "summary": "分页查询全部文章（含草稿）",
+        "description": "需管理员权限（ROLE_ADMIN）。可按分类、状态与关键词筛选全部评测和资讯。",
+        "operationId": "adminListArticles",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "description": "页码",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "文章分类",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ArticleCategory"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "发布状态：0 草稿，1 已发布",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [0, 1]
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "搜索关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageArticleBriefVO"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      },
+      "post": {
+        "tags": ["10-后台-资讯管理"],
+        "summary": "新增文章",
+        "description": "需管理员权限（ROLE_ADMIN）。创建评测、资讯或导购文章。",
+        "operationId": "adminCreateArticle",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleSaveDTO"
+              },
+              "example": {
+                "title": "2026 旗舰手机影像横评",
+                "category": "review",
+                "summary": "对比主流影像旗舰在夜景、人像与长焦下的实际表现。",
+                "coverImage": "/images/phones/apple-iphone-16-pro.jpg",
+                "content": "本文围绕多款 2026 年主流旗舰机型的镜头硬件规格与实拍样张展开详细横评。",
+                "relatedDeviceId": 1,
+                "status": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultArticleDetailVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/articles/{id}": {
+      "put": {
+        "tags": ["10-后台-资讯管理"],
+        "summary": "修改文章",
+        "description": "需管理员权限（ROLE_ADMIN）。修改文章内容、关联设备或切换草稿/发布状态。",
+        "operationId": "adminUpdateArticle",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "文章主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleSaveDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultArticleDetailVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["10-后台-资讯管理"],
+        "summary": "删除文章",
+        "description": "需管理员权限（ROLE_ADMIN）。逻辑删除指定文章。",
+        "operationId": "adminDeleteArticle",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "文章主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "删除成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "tags": ["11-后台-用户管理"],
+        "summary": "分页查询用户列表",
+        "description": "需管理员权限（ROLE_ADMIN）。支持按关键词、角色与启用状态筛选用户（密码脱敏）。",
+        "operationId": "adminListUsers",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "description": "页码",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "每页数量",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "用户名/昵称/邮箱搜索关键词",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "description": "用户角色",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["USER", "ADMIN"]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "账号状态：0 禁用，1 启用",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [0, 1]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageUserProfileVO"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/role": {
+      "put": {
+        "tags": ["11-后台-用户管理"],
+        "summary": "修改用户角色",
+        "description": "需管理员权限（ROLE_ADMIN）。调整目标用户为 USER 或 ADMIN，禁止管理员降级自己。",
+        "operationId": "adminUpdateUserRole",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "用户主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 2
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserRoleDTO"
+              },
+              "example": {
+                "role": "ADMIN"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "角色更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "角色更新成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/status": {
+      "put": {
+        "tags": ["11-后台-用户管理"],
+        "summary": "修改用户启用/禁用状态",
+        "description": "需管理员权限（ROLE_ADMIN）。切换账号启用状态（1 启用 / 0 禁用），禁止管理员禁用自己。",
+        "operationId": "adminUpdateUserStatus",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "用户主键 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "example": 2
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserStatusDTO"
+              },
+              "example": {
+                "status": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "状态更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "状态更新成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/files/upload": {
+      "post": {
+        "tags": ["12-后台-文件上传"],
+        "summary": "上传图片文件",
+        "description": "需管理员权限（ROLE_ADMIN）。支持 `jpg`/`jpeg`/`png`/`webp`/`svg`，单文件不超过 10MB。落盘至 `storage/uploads/yyyy/MM/dd/` 并记录到 `file_info` 表。",
+        "operationId": "adminUploadFile",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "待上传的图片文件（<= 10MB）"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "上传成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultFileUploadVO"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "上传成功",
+                  "data": {
+                    "fileId": 1,
+                    "originalName": "device-cover.png",
+                    "url": "/uploads/2026/12/08/a1b2c3d4e5f6_1765200000000.png",
+                    "fileSize": 245760
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/cache/stats": {
+      "get": {
+        "tags": ["13-后台-缓存管理"],
+        "summary": "获取 Redis 业务缓存统计",
+        "description": "需管理员权限（ROLE_ADMIN）。统计设备详情、品牌树、品类统计与热门榜等业务前缀 Key 数量。",
+        "operationId": "adminGetCacheStats",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultCacheStatsVO"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "查询成功",
+                  "data": {
+                    "totalKeys": 42,
+                    "deviceKeys": 30,
+                    "brandKeys": 8,
+                    "statsKeys": 1,
+                    "hotKeys": 3
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/cache/flush": {
+      "delete": {
+        "tags": ["13-后台-缓存管理"],
+        "summary": "清理 Redis 业务缓存",
+        "description": "需管理员权限（ROLE_ADMIN）。按 `device:*` 与 `brand:*` 前缀扫描删除业务缓存 Key，不执行全库清空。",
+        "operationId": "adminFlushCache",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "业务缓存已清理",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultCacheFlushData"
+                },
+                "example": {
+                  "code": 200,
+                  "message": "业务缓存已清理",
+                  "data": {
+                    "deletedKeys": 42
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/images/{filePath}": {
+      "get": {
+        "tags": ["14-静态资源"],
+        "summary": "访问预置产品图与品牌 Logo",
+        "description": "公开静态资源路径，映射到后端本地目录 `backend/storage/images/`。示例：`/images/phones/apple-iphone-16-pro.jpg`。",
+        "operationId": "staticGetImage",
+        "security": [],
+        "parameters": [
+          {
+            "name": "filePath",
+            "in": "path",
+            "description": "相对图片路径（例如 phones/apple-iphone-16-pro.jpg）",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "phones/apple-iphone-16-pro.jpg"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "图片二进制内容",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "图片不存在"
+          }
+        }
+      }
+    },
+    "/uploads/{filePath}": {
+      "get": {
+        "tags": ["14-静态资源"],
+        "summary": "访问后台上传图片",
+        "description": "公开静态资源路径，映射到后端本地目录 `backend/storage/uploads/`。路径由 `/api/admin/files/upload` 返回的 `data.url` 提供。",
+        "operationId": "staticGetUpload",
+        "security": [],
+        "parameters": [
+          {
+            "name": "filePath",
+            "in": "path",
+            "description": "相对上传路径（例如 2026/12/08/xxx.png）",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "2026/12/08/sample.png"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "图片二进制内容",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "文件不存在"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "从 POST /api/auth/login 返回的 data.token 中获取，填入裸 Token，Apifox 自动附加 Authorization: Bearer <token>"
+      }
+    },
+    "responses": {
+      "BadRequestResponse": {
+        "description": "请求参数错误或业务校验失败",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/JsonResultError"
+            },
+            "example": {
+              "code": 400,
+              "message": "请求参数错误",
+              "data": null
+            }
+          }
+        }
+      },
+      "UnauthorizedResponse": {
+        "description": "未登录、Token 无效过期或用户名密码错误",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/JsonResultVoid"
+            },
+            "example": {
+              "code": 401,
+              "message": "未登录或 Token 已过期",
+              "data": null
+            }
+          }
+        }
+      },
+      "ForbiddenResponse": {
+        "description": "权限不足（需要 ROLE_ADMIN）",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/JsonResultVoid"
+            },
+            "example": {
+              "code": 403,
+              "message": "权限不足",
+              "data": null
+            }
+          }
+        }
+      },
+      "NotFoundResponse": {
+        "description": "目标资源不存在",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/JsonResultVoid"
+            },
+            "example": {
+              "code": 404,
+              "message": "找不到资源",
+              "data": null
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "DeviceCategory": {
+        "type": "string",
+        "description": "设备 7 大品类标识",
+        "enum": [
+          "phones",
+          "tablets",
+          "laptops",
+          "headphones",
+          "mobile-socs",
+          "cpus",
+          "gpus"
+        ],
+        "example": "phones"
+      },
+      "ArticleCategory": {
+        "type": "string",
+        "description": "文章分类：review 评测、news 资讯、guide 导购",
+        "enum": ["review", "news", "guide"],
+        "example": "review"
+      },
+      "RegisterDTO": {
+        "type": "object",
+        "required": ["username", "password", "nickname"],
+        "properties": {
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32,
+            "pattern": "^[a-zA-Z0-9_]+$",
+            "description": "用户名（3-32 位字母、数字、下划线）",
+            "example": "user02"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 64,
+            "description": "密码（6-64 位）",
+            "example": "user123456"
+          },
+          "nickname": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "用户昵称",
+            "example": "数码爱好者"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 128,
+            "nullable": true,
+            "description": "邮箱（可选）",
+            "example": "user02@example.com"
+          }
+        }
+      },
+      "LoginDTO": {
+        "type": "object",
+        "required": ["username", "password"],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "用户名",
+            "example": "admin"
+          },
+          "password": {
+            "type": "string",
+            "description": "密码",
+            "example": "admin123"
+          }
+        }
+      },
+      "CheckUsernameRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "待检测用户名",
+            "example": "admin"
+          }
+        }
+      },
+      "PasswordUpdateDTO": {
+        "type": "object",
+        "required": ["oldPassword", "newPassword", "confirmPassword"],
+        "properties": {
+          "oldPassword": {
+            "type": "string",
+            "description": "旧密码"
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 64,
+            "description": "新密码（6-64 位）"
+          },
+          "confirmPassword": {
+            "type": "string",
+            "description": "确认新密码"
+          }
+        }
+      },
+      "DevicePageQueryDTO": {
+        "type": "object",
+        "properties": {
+          "pageNum": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "页码"
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20,
+            "description": "每页数量（1-100）"
+          },
+          "category": {
+            "$ref": "#/components/schemas/DeviceCategory"
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "品牌名称",
+            "example": "Apple"
+          },
+          "includeSubBrands": {
+            "type": "boolean",
+            "default": true,
+            "description": "选中父品牌时是否联动包含子品牌"
+          },
+          "keyword": {
+            "type": "string",
+            "maxLength": 50,
+            "nullable": true,
+            "description": "搜索关键词（最长 50 字符）"
+          },
+          "yearFrom": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100,
+            "nullable": true,
+            "description": "发布起始年份"
+          },
+          "yearTo": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100,
+            "nullable": true,
+            "description": "发布结束年份"
+          },
+          "minPrice": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "description": "最低参考价格"
+          },
+          "maxPrice": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "description": "最高参考价格"
+          },
+          "orderBy": {
+            "type": "string",
+            "enum": ["released", "priceValue", "id"],
+            "default": "released",
+            "description": "排序字段白名单"
+          },
+          "isAsc": {
+            "type": "boolean",
+            "default": false,
+            "description": "是否升序（false 为降序）"
+          }
+        }
+      },
+      "DeviceSkuSaveDTO": {
+        "type": "object",
+        "properties": {
+          "ram": {
+            "type": "string",
+            "maxLength": 32,
+            "nullable": true,
+            "description": "运行内存",
+            "example": "12GB"
+          },
+          "rom": {
+            "type": "string",
+            "maxLength": 32,
+            "nullable": true,
+            "description": "机身存储",
+            "example": "256GB"
+          },
+          "edition": {
+            "type": "string",
+            "maxLength": 120,
+            "nullable": true,
+            "description": "版本配置",
+            "example": "标准版"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 160,
+            "nullable": true,
+            "description": "配置展示标签",
+            "example": "12GB+256GB 标准版"
+          },
+          "price": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "配置价格文案",
+            "example": "¥4999"
+          },
+          "priceValue": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "description": "配置价格数值",
+            "example": 4999
+          },
+          "zolId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "外部 ZOL 关联 ID"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "nullable": true,
+            "description": "排序值",
+            "example": 1
+          }
+        }
+      },
+      "DeviceSaveDTO": {
+        "type": "object",
+        "required": ["slug", "category", "brand", "name"],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[a-z0-9-]+$",
+            "description": "唯一 slug（小写字母、数字和连字符，禁用 hot/compare/page/stats/id）",
+            "example": "demo-phone-2026-pro"
+          },
+          "category": {
+            "$ref": "#/components/schemas/DeviceCategory"
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "品牌名称",
+            "example": "Xiaomi"
+          },
+          "parentBrand": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "父品牌名称"
+          },
+          "rootBrand": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "根品牌名称"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "description": "设备名称",
+            "example": "Demo Phone 2026 Pro"
+          },
+          "released": {
+            "type": "string",
+            "maxLength": 16,
+            "nullable": true,
+            "description": "发布年月（YYYY-MM）",
+            "example": "2026-10"
+          },
+          "price": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "价格展示文案",
+            "example": "¥4999 起"
+          },
+          "priceValue": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true,
+            "description": "参考价格数值",
+            "example": 4999
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512,
+            "nullable": true,
+            "description": "设备简介"
+          },
+          "specs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true,
+            "description": "规格参数键值对 Map"
+          },
+          "image": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true,
+            "description": "产品图片路径（/images/... 或 /uploads/...）"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 32,
+            "nullable": true,
+            "description": "数据来源标记"
+          },
+          "skus": {
+            "type": "array",
+            "nullable": true,
+            "description": "多配置版本 SKU 列表",
+            "items": {
+              "$ref": "#/components/schemas/DeviceSkuSaveDTO"
+            }
+          }
+        }
+      },
+      "BrandSaveDTO": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "品牌名称",
+            "example": "Redmi"
+          },
+          "parentName": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "父品牌名称",
+            "example": "Xiaomi"
+          },
+          "rootName": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true,
+            "description": "根品牌名称",
+            "example": "Xiaomi"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 1,
+            "description": "品牌层级（1-5）"
+          },
+          "relationType": {
+            "type": "string",
+            "maxLength": 32,
+            "default": "independent",
+            "description": "关系类型（如 independent / sub_brand）"
+          },
+          "relationNote": {
+            "type": "string",
+            "maxLength": 255,
+            "default": "",
+            "description": "品牌归属说明"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "maxLength": 16,
+            "nullable": true,
+            "description": "关系生效起始年月（YYYY-MM）"
+          },
+          "effectiveTo": {
+            "type": "string",
+            "maxLength": 16,
+            "nullable": true,
+            "description": "关系生效截止年月（YYYY-MM）"
+          },
+          "logo": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true,
+            "description": "品牌 Logo 路径"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "default": 0,
+            "description": "排序权重"
+          }
+        }
+      },
+      "ArticleSaveDTO": {
+        "type": "object",
+        "required": ["title", "category", "content"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "文章标题"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ArticleCategory"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true,
+            "description": "文章摘要"
+          },
+          "coverImage": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true,
+            "description": "封面图路径"
+          },
+          "content": {
+            "type": "string",
+            "description": "文章正文"
+          },
+          "relatedDeviceId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "关联设备 ID（可选）"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [0, 1],
+            "default": 1,
+            "description": "文章状态：0 草稿，1 已发布"
+          }
+        }
+      },
+      "UserRoleDTO": {
+        "type": "object",
+        "required": ["role"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["USER", "ADMIN"],
+            "description": "目标角色"
+          }
+        }
+      },
+      "UserStatusDTO": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "type": "integer",
+            "enum": [0, 1],
+            "description": "账号状态：0 禁用，1 启用"
+          }
+        }
+      },
+      "LoginVO": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "JWT 认证令牌"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["USER", "ADMIN"]
+          },
+          "authorities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UserProfileVO": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "enum": ["USER", "ADMIN"]
+          },
+          "status": {
+            "type": "integer",
+            "enum": [0, 1]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CategoryStatVO": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/DeviceCategory"
+          },
+          "label": {
+            "type": "string",
+            "description": "品类中文名"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "设备数量"
+          }
+        }
+      },
+      "BrandTreeVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootName": {
+            "type": "string",
+            "nullable": true
+          },
+          "level": {
+            "type": "integer"
+          },
+          "relationType": {
+            "type": "string"
+          },
+          "relationNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveTo": {
+            "type": "string",
+            "nullable": true
+          },
+          "logo": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "integer"
+          },
+          "deviceCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrandTreeVO"
+            }
+          }
+        }
+      },
+      "DeviceBriefVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/DeviceCategory"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "parentBrand": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootBrand": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "released": {
+            "type": "string",
+            "nullable": true
+          },
+          "price": {
+            "type": "string",
+            "nullable": true
+          },
+          "priceValue": {
+            "type": "number",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "DeviceSkuVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ram": {
+            "type": "string",
+            "nullable": true
+          },
+          "rom": {
+            "type": "string",
+            "nullable": true
+          },
+          "edition": {
+            "type": "string",
+            "nullable": true
+          },
+          "label": {
+            "type": "string",
+            "nullable": true
+          },
+          "price": {
+            "type": "string",
+            "nullable": true
+          },
+          "priceValue": {
+            "type": "number",
+            "nullable": true
+          },
+          "zolId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "integer"
+          }
+        }
+      },
+      "DeviceDetailVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/DeviceCategory"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "parentBrand": {
+            "type": "string",
+            "nullable": true
+          },
+          "rootBrand": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "released": {
+            "type": "string",
+            "nullable": true
+          },
+          "price": {
+            "type": "string",
+            "nullable": true
+          },
+          "priceValue": {
+            "type": "number",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "specs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceSkuVO"
+            }
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "brandInfo": {
+            "$ref": "#/components/schemas/BrandTreeVO"
+          },
+          "relatedChips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceBriefVO"
+            }
+          },
+          "relatedDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceBriefVO"
+            }
+          },
+          "relatedArticles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleBriefVO"
+            }
+          },
+          "similarDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceBriefVO"
+            }
+          }
+        }
+      },
+      "CompareVO": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/DeviceCategory"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceDetailVO"
+            }
+          },
+          "specKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ArticleBriefVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ArticleCategory"
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "coverImage": {
+            "type": "string",
+            "nullable": true
+          },
+          "relatedDeviceId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "authorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "viewCount": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [0, 1]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ArticleDetailVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ArticleCategory"
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "coverImage": {
+            "type": "string",
+            "nullable": true
+          },
+          "relatedDeviceId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "authorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "viewCount": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [0, 1]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "content": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "relatedDevice": {
+            "$ref": "#/components/schemas/DeviceBriefVO"
+          }
+        }
+      },
+      "CacheStatsVO": {
+        "type": "object",
+        "properties": {
+          "totalKeys": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deviceKeys": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "brandKeys": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "statsKeys": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hotKeys": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DashboardVO": {
+        "type": "object",
+        "properties": {
+          "totalDevices": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalBrands": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalUsers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalArticles": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "categoryStats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatVO"
+            }
+          },
+          "cacheStats": {
+            "$ref": "#/components/schemas/CacheStatsVO"
+          }
+        }
+      },
+      "FileUploadVO": {
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "originalName": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PageDeviceBriefVO": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceBriefVO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageNum": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PageBrandTreeVO": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrandTreeVO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageNum": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PageArticleBriefVO": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleBriefVO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageNum": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PageUserProfileVO": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserProfileVO"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageNum": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "JsonResultVoid": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "操作成功"
+          },
+          "data": {
+            "type": "object",
+            "nullable": true,
+            "example": null
+          }
+        }
+      },
+      "JsonResultError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 400
+          },
+          "message": {
+            "type": "string",
+            "example": "请求参数错误"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true,
+            "description": "字段校验失败时返回 字段名->错误提示 映射"
+          }
+        }
+      },
+      "JsonResultRegisterData": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "注册成功"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "username": {
+                "type": "string"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "example": "USER"
+              }
+            }
+          }
+        }
+      },
+      "JsonResultLoginVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "登录成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LoginVO"
+          }
+        }
+      },
+      "JsonResultUsernameExists": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "exists": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "JsonResultUserProfileVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/UserProfileVO"
+          }
+        }
+      },
+      "JsonResultFavoriteState": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "favorited": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "JsonResultBrandTreeVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "操作成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/BrandTreeVO"
+          }
+        }
+      },
+      "JsonResultBrandTreeList": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrandTreeVO"
+            }
+          }
+        }
+      },
+      "JsonResultCategoryStatList": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatVO"
+            }
+          }
+        }
+      },
+      "JsonResultDeviceBriefList": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceBriefVO"
+            }
+          }
+        }
+      },
+      "JsonResultDeviceDetailVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DeviceDetailVO"
+          }
+        }
+      },
+      "JsonResultCompareVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CompareVO"
+          }
+        }
+      },
+      "JsonResultArticleDetailVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ArticleDetailVO"
+          }
+        }
+      },
+      "JsonResultDashboardVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DashboardVO"
+          }
+        }
+      },
+      "JsonResultFileUploadVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "上传成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/FileUploadVO"
+          }
+        }
+      },
+      "JsonResultCacheStatsVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CacheStatsVO"
+          }
+        }
+      },
+      "JsonResultCacheFlushData": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "业务缓存已清理"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "deletedKeys": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "JsonResultPageDeviceBriefVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageDeviceBriefVO"
+          }
+        }
+      },
+      "JsonResultPageBrandTreeVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageBrandTreeVO"
+          }
+        }
+      },
+      "JsonResultPageArticleBriefVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageArticleBriefVO"
+          }
+        }
+      },
+      "JsonResultPageUserProfileVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageUserProfileVO"
+          }
+        }
+      }
+    }
+  }
+}

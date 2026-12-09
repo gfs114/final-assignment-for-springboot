@@ -1,6 +1,7 @@
 package com.example.backend.controller;
 
 import com.example.backend.common.JsonResult;
+import com.example.backend.dto.BatchIdsDTO;
 import com.example.backend.dto.DeviceSaveDTO;
 import com.example.backend.service.DeviceService;
 import com.example.backend.vo.DeviceDetailVO;
@@ -14,6 +15,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin/devices")
@@ -37,6 +40,12 @@ public class AdminDeviceController {
     public JsonResult<Void> deleteDevice(@PathVariable Long id) {
         deviceService.deleteDevice(id);
         return JsonResult.success("删除成功");
+    }
+
+    @DeleteMapping("/batch")
+    public JsonResult<Map<String, Integer>> batchDeleteDevices(@Valid @RequestBody BatchIdsDTO dto) {
+        int deletedCount = deviceService.batchDeleteDevices(dto.getIds());
+        return JsonResult.success("批量删除成功", Map.of("deletedCount", deletedCount));
     }
 
 }

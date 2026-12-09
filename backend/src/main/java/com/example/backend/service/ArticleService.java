@@ -7,9 +7,13 @@ import com.example.backend.entity.Article;
 import com.example.backend.vo.ArticleBriefVO;
 import com.example.backend.vo.ArticleDetailVO;
 
+import java.util.List;
+
 public interface ArticleService extends IService<Article> {
 
     PageVO<ArticleBriefVO> pagePublicArticles(int pageNum, int pageSize, String category, String keyword);
+
+    PageVO<ArticleBriefVO> pagePublicArticles(int pageNum, int pageSize, String category, String keyword, String orderBy);
 
     ArticleDetailVO getArticleDetail(Long id);
 
@@ -20,5 +24,9 @@ public interface ArticleService extends IService<Article> {
     ArticleDetailVO updateArticle(Long id, ArticleSaveDTO dto);
 
     void deleteArticle(Long id);
+
+    int batchDeleteArticles(List<Long> ids);
+
+    int batchUpdateArticleStatus(List<Long> ids, Integer status);
 
 }

@@ -18,6 +18,7 @@ import java.util.Map;
 public class DeviceDetailVO extends DeviceBriefVO {
 
     private Map<String, String> specs = new LinkedHashMap<>();
+    private List<DeviceSkuVO> skus = new ArrayList<>();
     private String source;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

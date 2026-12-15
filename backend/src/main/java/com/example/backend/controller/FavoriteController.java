@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -27,6 +28,11 @@ public class FavoriteController {
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "20") int pageSize) {
         return JsonResult.success("查询成功", favoriteService.pageFavorites(pageNum, pageSize));
+    }
+
+    @GetMapping("/ids")
+    public JsonResult<List<Long>> listFavoriteIds() {
+        return JsonResult.success("查询成功", favoriteService.listFavoriteDeviceIds());
     }
 
     @GetMapping("/check/{deviceId}")

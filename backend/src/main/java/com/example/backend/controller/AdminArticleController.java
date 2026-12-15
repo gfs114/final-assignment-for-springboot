@@ -23,6 +23,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/**
+ * 管理端评测资讯维护接口，支持分页检索、后台编辑详情读取（不计浏览量）以及批量上下架/删除。
+ */
 @RestController
 @RequestMapping("/api/admin/articles")
 @PreAuthorize("hasRole('ADMIN')")
@@ -39,6 +42,11 @@ public class AdminArticleController {
             @RequestParam(required = false) Integer status,
             @RequestParam(required = false) String keyword) {
         return JsonResult.success("查询成功", articleService.pageAdminArticles(pageNum, pageSize, category, status, keyword));
+    }
+
+    @GetMapping("/{id}")
+    public JsonResult<ArticleDetailVO> getArticle(@PathVariable Long id) {
+        return JsonResult.success("查询成功", articleService.getAdminArticleDetail(id));
     }
 
     @PostMapping

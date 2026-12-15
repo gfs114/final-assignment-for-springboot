@@ -15,9 +15,15 @@ import { CATEGORY_MAP, formatPrice, formatSkuLabel, normalizeAssetUrl } from '..
 
 const HIGHLIGHT_BEST_KEY = 'compareHighlightBest'
 const METRIC_KEYWORDS = {
-  higher: ['电池', '容量', '内存', '存储', '刷新率', '亮度', '像素', '续航', '核心', '频率'],
-  lower: ['重量', '厚度', '价格']
+  lower: ['重量', '厚度', '价格', '功耗', '制程'],
+  higher: ['电池', '容量', '内存', '存储', '显存', '刷新率', '亮度', '像素', '续航', '核心', '频率', '缓存']
 }
+const LOWER_BETTER_UNITS = new Set(['kg', 'g', '克', 'mm', '毫米', 'w', '瓦', '¥', '￥', '元'])
+const HIGHER_BETTER_UNITS = new Set([
+  'mah', 'wh', 'gb', 'tb', 'mb', 'hz', 'khz', 'mhz', 'ghz',
+  'nit', 'nits', '尼特', '小时', 'h', '核', '流处理器', 'tops', '像素', '万像素', 'mp'
+])
+const NEUTRAL_UNITS = new Set(['ω', '欧', '英寸', 'inch', 'in'])
 
 function readHighlightBest() {
   try {
@@ -36,10 +42,20 @@ function readHighlightBest() {
   }
 }
 
-function getMetricDirection(key) {
+// 结合提取出的物理单位与规格名称共同判定优劣方向，防止“重量/电池”“频率/功耗”等复合字段把更大重量或更高功耗标为最优
+function resolveMetricDirection(key, unit) {
   if (!key) return null
-  if (METRIC_KEYWORDS.higher.some((word) => key.includes(word))) return 'higher'
+  const normalizedUnit = (unit || '').toLowerCase()
+  if (normalizedUnit) {
+    if (NEUTRAL_UNITS.has(normalizedUnit)) return null
+    if (normalizedUnit === 'nm') return key.includes('制程') ? 'lower' : null
+    if (LOWER_BETTER_UNITS.has(normalizedUnit)) return 'lower'
+    if (HIGHER_BETTER_UNITS.has(normalizedUnit)) return 'higher'
+    return null
+  }
+  if (key.includes('/')) return null
   if (METRIC_KEYWORDS.lower.some((word) => key.includes(word))) return 'lower'
+  if (METRIC_KEYWORDS.higher.some((word) => key.includes(word))) return 'higher'
   return null
 }
 
@@ -47,7 +63,7 @@ function parseMetricValue(raw) {
   if (raw == null) return null
   const text = String(raw).trim()
   if (!text || text === '暂无') return null
-  const match = text.match(/([¥￥])?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([a-zA-Z%℃\u4e00-\u9fa5]*)/)
+  const match = text.match(/([¥￥])?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([a-zA-Z%℃Ωω\u4e00-\u9fa5]*)/)
   if (!match) return null
   const prefixUnit = match[1] || ''
   const value = Number(match[2].replace(/,/g, ''))
@@ -103,12 +119,11 @@ const visibleKeys = computed(() => {
   return specKeys.value.filter((key) => hasDiff(key))
 })
 
+// 计算每个数值规格行的最优设备集合：仅当所有对比机型都能解析出数值、单位完全一致、方向明确且存在差异时才标注最优项
 const bestCellsMap = computed(() => {
   const map = new Map()
   if (!highlightBest.value || devices.value.length < 2) return map
   for (const key of specKeys.value) {
-    const direction = getMetricDirection(key)
-    if (!direction) continue
     const parsedList = devices.value.map((item) => ({
       id: item.id,
       metric: parseMetricValue(specValue(item, key))
@@ -116,6 +131,9 @@ const bestCellsMap = computed(() => {
     if (parsedList.some((entry) => !entry.metric)) continue
     const units = new Set(parsedList.map((entry) => entry.metric.unit))
     if (units.size !== 1) continue
+    const unit = parsedList[0].metric.unit
+    const direction = resolveMetricDirection(key, unit)
+    if (!direction) continue
     const numbers = parsedList.map((entry) => entry.metric.value)
     const maxVal = Math.max(...numbers)
     const minVal = Math.min(...numbers)

@@ -113,6 +113,7 @@ const router = createRouter({
   }
 })
 
+// 全局前置守卫：校验访客页、登录态以及后台 ADMIN 角色，404 兜底路由不拦截
 router.beforeEach((to) => {
   if (to.meta.guestOnly && isLoggedIn.value) return '/'
   if (!isWhitePass(to.path) && !isLoggedIn.value && to.name !== 'not-found') {

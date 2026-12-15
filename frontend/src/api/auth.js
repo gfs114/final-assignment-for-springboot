@@ -13,8 +13,8 @@ export function login(data) {
 export const checkUsername = (username) =>
   http.post('/auth/check-username', { username }, { silentError: true })
 
-export function getProfile() {
-  return http.get('/user/profile')
+export function getProfile(config) {
+  return http.get('/user/profile', config)
 }
 
 export function updateProfile(data) {

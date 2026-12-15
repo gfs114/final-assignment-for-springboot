@@ -1,13 +1,12 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Edit, Loading, Setting, Star } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { getProfile, updatePassword, updateProfile } from '../../api/auth.js'
 import { pageFavorites, removeFavorite } from '../../api/favorite.js'
-import InitialAvatar from '../../components/common/InitialAvatar.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
-import { authState, clearAuth, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
+import { clearAuth, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
 import { setCachedFavorite } from '../../utils/favorite.js'
 import { clearRecentViews, recentViews } from '../../utils/recentViews.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
@@ -43,14 +42,6 @@ const passwordForm = reactive({
   newPassword: '',
   confirmPassword: ''
 })
-
-const avatarName = computed(() => (
-  profile.value?.nickname
-  || profile.value?.username
-  || authState.value.userInfo?.nickname
-  || authState.value.userInfo?.username
-  || ''
-))
 
 function validateProfileNickname(rule, value, callback) {
   if (!value?.trim()) callback(new Error('请输入昵称'))
@@ -181,7 +172,15 @@ function onDocumentKeydown(event) {
 async function loadProfile() {
   profileLoading.value = true
   try {
-    profile.value = await getProfile()
+    const data = await getProfile()
+    profile.value = data
+    if (data) {
+      updateAuthUserInfo({
+        nickname: data.nickname,
+        role: data.role,
+        authorities: data.role === 'ADMIN' ? ['ROLE_ADMIN'] : ['ROLE_USER']
+      })
+    }
   } catch {
     profile.value = null
   } finally {
@@ -300,7 +299,6 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="account-layout">
-        <InitialAvatar :name="avatarName" size="3.5rem" font-size="1.375rem" />
         <div class="account-fields">
           <el-form
             v-if="editingProfile"

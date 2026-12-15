@@ -25,6 +25,9 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
 
+/**
+ * Spring Security 无状态安全配置：放行公开查询与静态资源，保护 /api/user/** 登录接口与 /api/admin/** 管理员接口。
+ */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity

@@ -62,6 +62,10 @@ function selectNode(item) {
 function onSubChange(event) {
   emit('update:includeSubBrands', event.target.checked)
 }
+
+function displayDeviceCount(node) {
+  return props.includeSubBrands ? node.deviceCount : (node.directDeviceCount ?? node.deviceCount)
+}
 </script>
 
 <template>
@@ -97,7 +101,7 @@ function onSubChange(event) {
             {{ expanded.has(item.node.name) ? '▾' : '▸' }}
           </span>
           <span class="brand-name">{{ item.node.name }}</span>
-          <span v-if="item.node.deviceCount != null" class="brand-count">{{ item.node.deviceCount }}</span>
+          <span v-if="displayDeviceCount(item.node) != null" class="brand-count">{{ displayDeviceCount(item.node) }}</span>
         </button>
       </li>
     </ul>

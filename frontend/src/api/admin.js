@@ -4,6 +4,10 @@ export function getDashboard() {
   return http.get('/admin/dashboard')
 }
 
+export function getAdminDevice(id) {
+  return http.get(`/admin/devices/${id}`)
+}
+
 export function createDevice(data) {
   return http.post('/admin/devices', data)
 }
@@ -38,6 +42,10 @@ export function deleteBrand(id) {
 
 export function listArticles(params) {
   return http.get('/admin/articles', { params })
+}
+
+export function getAdminArticle(id) {
+  return http.get(`/admin/articles/${id}`)
 }
 
 export function createArticle(data) {

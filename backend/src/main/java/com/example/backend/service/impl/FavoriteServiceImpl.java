@@ -24,6 +24,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 用户收藏业务实现，负责当前登录用户的设备收藏分页、收藏 ID 列表查询与幂等收藏/取消操作。
+ */
 @Service
 @RequiredArgsConstructor
 public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFavorite> implements FavoriteService {
@@ -57,10 +60,28 @@ public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFav
         for (Long deviceId : deviceIds) {
             Device device = deviceMap.get(deviceId);
             if (device != null) {
-                records.add(deviceService.toBriefVO(device));
+                DeviceBriefVO vo = deviceService.toBriefVO(device);
+                vo.setFavorited(true);
+                records.add(vo);
             }
         }
         return PageVO.of(page, records);
+    }
+
+    /**
+     * 返回当前用户全部已收藏的设备 ID，供前端刷新后一次性回填各列表卡片的收藏星标状态。
+     */
+    @Override
+    public List<Long> listFavoriteDeviceIds() {
+        User current = userService.getCurrentUser();
+        return list(new LambdaQueryWrapper<UserFavorite>()
+                .select(UserFavorite::getDeviceId)
+                .eq(UserFavorite::getUserId, current.getId())
+                .orderByDesc(UserFavorite::getCreatedAt)
+                .orderByDesc(UserFavorite::getId))
+                .stream()
+                .map(UserFavorite::getDeviceId)
+                .toList();
     }
 
     @Override

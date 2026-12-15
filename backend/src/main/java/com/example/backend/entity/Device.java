@@ -1,6 +1,7 @@
 package com.example.backend.entity;
 
 import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -13,6 +14,10 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Map;
 
+/**
+ * 数码设备实体，对应 devices 表；specs 字段通过 Jackson 3 TypeHandler 映射 JSON 规格参数，
+ * parentBrand 与 priceValue 启用 ALWAYS 更新策略以支持后台清空操作。
+ */
 @Data
 @TableName(value = "devices", autoResultMap = true)
 public class Device {
@@ -26,6 +31,7 @@ public class Device {
 
     private String brand;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String parentBrand;
 
     private String rootBrand;
@@ -36,6 +42,7 @@ public class Device {
 
     private String price;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal priceValue;
 
     private String summary;

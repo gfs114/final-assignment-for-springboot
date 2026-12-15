@@ -23,6 +23,7 @@ export const ARTICLE_CATEGORY_MAP = {
 export const BRAND_RELATION_MAP = {
   independent: '独立品牌',
   subbrand: '旗下子品牌',
+  subsidiary: '子公司',
   historical_subbrand: '历史子品牌',
   returned_subbrand: '回归子品牌'
 }

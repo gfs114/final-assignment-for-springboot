@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -23,6 +23,7 @@ const previewFailed = ref(false)
 const formRef = ref()
 const logoFileInput = ref()
 const records = ref([])
+const allBrands = ref([])
 const total = ref(0)
 const narrow = ref(false)
 const narrowQuery = window.matchMedia('(max-width: 48rem)')
@@ -93,6 +94,29 @@ const rules = {
     { max: 255, message: 'Logo 路径不能超过 255 个字符', trigger: 'blur' }
   ]
 }
+
+// 根品牌与层级由父品牌实时推导，与后端保存规则完全一致，避免手动输入后被静默覆盖
+const derivedHierarchy = computed(() => {
+  const brandName = form.name.trim()
+  const parentName = form.parentName.trim()
+  if (!parentName) {
+    return { rootName: brandName, level: 1 }
+  }
+  const pool = allBrands.value.length ? allBrands.value : records.value
+  const parent = pool.find((item) => item.name === parentName)
+  if (!parent) {
+    return { rootName: parentName, level: 2 }
+  }
+  return {
+    rootName: parent.rootName || parent.name || parentName,
+    level: (Number(parent.level) || 1) + 1
+  }
+})
+
+watch(derivedHierarchy, ({ rootName, level }) => {
+  form.rootName = rootName
+  form.level = level
+}, { immediate: true })
 
 watch(() => form.logo, () => {
   previewFailed.value = false
@@ -167,13 +191,23 @@ function resetForm() {
   formRef.value?.clearValidate()
 }
 
+async function ensureAllBrands() {
+  try {
+    const data = await listBrands({ pageNum: 1, pageSize: 100 })
+    allBrands.value = data?.records || []
+  } catch {
+  }
+}
+
 function openCreate() {
   resetForm()
+  ensureAllBrands()
   dialogVisible.value = true
 }
 
 function openEdit(row) {
   resetForm()
+  ensureAllBrands()
   editingId.value = row.id
   Object.assign(form, {
     name: row.name || '',
@@ -391,6 +425,7 @@ onBeforeUnmount(() => {
             <el-select id="brand-relation-type" v-model="form.relationType">
               <el-option value="independent" label="独立品牌" />
               <el-option value="subbrand" label="旗下子品牌" />
+              <el-option value="subsidiary" label="子公司" />
               <el-option value="historical_subbrand" label="历史子品牌" />
               <el-option value="returned_subbrand" label="回归子品牌" />
             </el-select>
@@ -405,24 +440,20 @@ onBeforeUnmount(() => {
             />
           </el-form-item>
           <el-form-item prop="rootName">
-            <label for="brand-root-name">根品牌</label>
+            <label for="brand-root-name">根品牌（自动推导）</label>
             <el-input
               id="brand-root-name"
-              v-model="form.rootName"
-              autocomplete="off"
-              maxlength="64"
+              :model-value="derivedHierarchy.rootName"
+              disabled
+              placeholder="随父品牌自动推导"
             />
           </el-form-item>
           <el-form-item prop="level">
-            <label for="brand-level">层级</label>
+            <label for="brand-level">层级（自动推导）</label>
             <el-input
               id="brand-level"
-              v-model="form.level"
-              type="number"
-              autocomplete="off"
-              min="1"
-              max="5"
-              step="1"
+              :model-value="String(derivedHierarchy.level)"
+              disabled
             />
           </el-form-item>
           <el-form-item prop="sortOrder">

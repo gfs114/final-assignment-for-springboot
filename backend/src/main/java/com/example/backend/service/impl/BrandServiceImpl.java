@@ -1,6 +1,7 @@
 package com.example.backend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
@@ -8,6 +9,7 @@ import com.example.backend.common.SlugValidator;
 import com.example.backend.common.StorageUrlNormalizer;
 import com.example.backend.dto.BrandSaveDTO;
 import com.example.backend.entity.Brand;
+import com.example.backend.entity.Device;
 import com.example.backend.exception.BusinessException;
 import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.mapper.BrandMapper;
@@ -21,17 +23,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * 品牌管理业务实现，负责品牌树组装、Redis 缓存读写以及品牌改名/层级调整/删除时的关联完整性维护。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements BrandService {
 
     private static final String BRAND_TREE_PREFIX = "brand:tree:";
+    private static final String DEVICE_ID_CACHE_PATTERN = "device:id:*";
+    private static final String DEVICE_SLUG_CACHE_PATTERN = "device:slug:*";
     private static final long CACHE_TTL_SECONDS = 3600L;
 
     private final DeviceMapper deviceMapper;
@@ -124,6 +134,9 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
         return PageVO.of(page, records);
     }
 
+    /**
+     * 新增品牌并校验父品牌存在性，自动推导所属根品牌与层级。
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public BrandTreeVO createBrand(BrandSaveDTO dto) {
@@ -132,13 +145,20 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
             throw new BusinessException(400, "品牌名称已存在（含已删除历史记录），请更换名称");
         }
         Brand brand = new Brand();
-        applyDto(brand, dto, name);
+        applyDto(brand, dto, name, null, null);
         brand.setDeleted(0);
         save(brand);
-        evictBrandCache();
+        evictBrandAndDeviceDetailCaches();
         return toVO(brand, 0L);
     }
 
+    /**
+     * 更新品牌并在同一事务中同步联动子品牌与设备归属：
+     * 1. 禁止自引用、不存在的父品牌或形成父子环；
+     * 2. 品牌改名时联动更新子品牌 parent_name/root_name 及设备表 brand/parent_brand/root_brand；
+     * 3. 层级变化时递归刷新子孙品牌 root_name/level，并仅更新匹配原父归属的设备以保留历史独立归属；
+     * 4. 清理品牌树及所有设备详情缓存，避免详情页继续展示旧品牌信息。
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public BrandTreeVO updateBrand(Long id, BrandSaveDTO dto) {
@@ -146,17 +166,65 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
         if (existing == null) {
             throw new ResourceNotFoundException("品牌", "id", id);
         }
+        String oldName = existing.getName();
+        String oldParent = existing.getParentName();
+        String oldRoot = existing.getRootName();
+        Integer oldLevel = existing.getLevel();
         String name = dto.getName().trim();
         if (baseMapper.countAllByNameExcludeId(name, id) > 0) {
             throw new BusinessException(400, "品牌名称已存在（含已删除历史记录），请更换名称");
         }
-        applyDto(existing, dto, name);
+        applyDto(existing, dto, name, id, oldName);
         updateById(existing);
-        evictBrandCache();
+
+        if (!oldName.equals(name)) {
+            update(null, new LambdaUpdateWrapper<Brand>()
+                    .eq(Brand::getParentName, oldName)
+                    .set(Brand::getParentName, name));
+            update(null, new LambdaUpdateWrapper<Brand>()
+                    .eq(Brand::getRootName, oldName)
+                    .set(Brand::getRootName, name));
+            deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+                    .eq(Device::getBrand, oldName)
+                    .set(Device::getBrand, name));
+            deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+                    .eq(Device::getParentBrand, oldName)
+                    .set(Device::getParentBrand, name));
+            deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+                    .eq(Device::getRootBrand, oldName)
+                    .set(Device::getRootBrand, name));
+        }
+
+        String newParent = existing.getParentName();
+        String newRoot = existing.getRootName();
+        Integer newLevel = existing.getLevel();
+        if (!Objects.equals(oldParent, newParent)
+                || !Objects.equals(oldRoot, newRoot)
+                || !Objects.equals(oldLevel, newLevel)) {
+            // 仅同步归属与原父品牌一致的设备，避免覆盖历史独立期（如真我 2026 前独立归属）的记录
+            String effectiveOldParent = oldName.equals(oldParent) ? name : oldParent;
+            LambdaUpdateWrapper<Device> deviceHierarchyWrapper = new LambdaUpdateWrapper<Device>()
+                    .eq(Device::getBrand, name)
+                    .set(Device::getParentBrand, newParent)
+                    .set(Device::getRootBrand, newRoot);
+            if (effectiveOldParent == null) {
+                deviceHierarchyWrapper.isNull(Device::getParentBrand);
+            } else {
+                deviceHierarchyWrapper.eq(Device::getParentBrand, effectiveOldParent);
+            }
+            deviceMapper.update(null, deviceHierarchyWrapper);
+            String effectiveOldRoot = oldName.equals(oldRoot) ? name : oldRoot;
+            cascadeDescendantHierarchy(name, newRoot, newLevel != null ? newLevel : 1, effectiveOldRoot);
+        }
+
+        evictBrandAndDeviceDetailCaches();
         long count = deviceMapper.countByBrandHierarchy(existing.getName(), null);
         return toVO(existing, count);
     }
 
+    /**
+     * 逻辑删除品牌前校验关联约束：仍存在子品牌或被在库设备引用时拒绝删除。
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteBrand(Long id) {
@@ -164,8 +232,17 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
         if (existing == null) {
             throw new ResourceNotFoundException("品牌", "id", id);
         }
+        long childBrandCount = count(new LambdaQueryWrapper<Brand>()
+                .eq(Brand::getParentName, existing.getName()));
+        if (childBrandCount > 0) {
+            throw new BusinessException(400, "该品牌下仍有子品牌，请先调整或删除子品牌后再操作");
+        }
+        long referencedDevices = deviceMapper.countByBrandHierarchy(existing.getName(), null);
+        if (referencedDevices > 0) {
+            throw new BusinessException(400, "该品牌仍关联 " + referencedDevices + " 台设备，无法删除");
+        }
         removeById(id);
-        evictBrandCache();
+        evictBrandAndDeviceDetailCaches();
     }
 
     @Override
@@ -177,23 +254,41 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
         }
     }
 
-    private void applyDto(Brand brand, BrandSaveDTO dto, String name) {
+    private void evictBrandAndDeviceDetailCaches() {
+        evictBrandCache();
+        try {
+            redisUtils.deleteByPattern(DEVICE_ID_CACHE_PATTERN);
+            redisUtils.deleteByPattern(DEVICE_SLUG_CACHE_PATTERN);
+        } catch (Exception ex) {
+            log.warn("清理品牌关联设备详情缓存失败: {}", ex.getMessage());
+        }
+    }
+
+    private void applyDto(Brand brand, BrandSaveDTO dto, String name, Long currentId, String oldName) {
         String parentName = (dto.getParentName() != null && !dto.getParentName().isBlank())
                 ? dto.getParentName().trim() : null;
         String rootName;
-        if (dto.getRootName() != null && !dto.getRootName().isBlank()) {
-            rootName = dto.getRootName().trim();
-        } else if (parentName != null) {
+        int resolvedLevel;
+        if (parentName != null) {
+            if (parentName.equals(name) || (oldName != null && parentName.equals(oldName))) {
+                throw new BusinessException(400, "父品牌不能设置为品牌自身");
+            }
             Brand parent = getOne(new LambdaQueryWrapper<Brand>().eq(Brand::getName, parentName));
-            rootName = (parent != null && parent.getRootName() != null && !parent.getRootName().isBlank())
-                    ? parent.getRootName() : parentName;
+            if (parent == null) {
+                throw new BusinessException(400, "指定的父品牌不存在：" + parentName);
+            }
+            validateNoHierarchyCycle(parent, currentId, oldName, name);
+            rootName = (parent.getRootName() != null && !parent.getRootName().isBlank())
+                    ? parent.getRootName() : parent.getName();
+            resolvedLevel = (parent.getLevel() != null ? parent.getLevel() : 1) + 1;
         } else {
             rootName = name;
+            resolvedLevel = 1;
         }
         brand.setName(name);
         brand.setParentName(parentName);
         brand.setRootName(rootName);
-        brand.setLevel(dto.getLevel() != null ? dto.getLevel() : (parentName == null ? 1 : 2));
+        brand.setLevel(resolvedLevel);
         brand.setRelationType(dto.getRelationType() != null && !dto.getRelationType().isBlank()
                 ? dto.getRelationType().trim() : "independent");
         brand.setRelationNote(dto.getRelationNote() != null ? dto.getRelationNote().trim() : "");
@@ -203,6 +298,49 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
                 ? dto.getEffectiveTo().trim() : null);
         brand.setLogo(dto.getLogo() != null && !dto.getLogo().isBlank() ? dto.getLogo().trim() : null);
         brand.setSortOrder(dto.getSortOrder() != null ? dto.getSortOrder() : 0);
+    }
+
+    private void validateNoHierarchyCycle(Brand parent, Long currentId, String oldName, String newName) {
+        Set<String> visited = new HashSet<>();
+        Brand cursor = parent;
+        while (cursor != null) {
+            if ((currentId != null && currentId.equals(cursor.getId()))
+                    || newName.equals(cursor.getName())
+                    || (oldName != null && oldName.equals(cursor.getName()))) {
+                throw new BusinessException(400, "父子品牌层级不能形成循环引用");
+            }
+            if (!visited.add(cursor.getName())) {
+                throw new BusinessException(400, "现有父品牌层级存在环路，请先修正上级品牌");
+            }
+            String nextParent = cursor.getParentName();
+            if (nextParent == null || nextParent.isBlank()) {
+                break;
+            }
+            cursor = getOne(new LambdaQueryWrapper<Brand>().eq(Brand::getName, nextParent));
+        }
+    }
+
+    /**
+     * 递归刷新子孙品牌的 root_name 与 level，并始终按顶层变更前的 expectedOldRoot 更新对应设备的 root_brand，
+     * 避免三级及以上品牌（如中兴 -> 努比亚 -> 红魔）在递归时错把直接父品牌当成旧根品牌导致漏更新。
+     */
+    private void cascadeDescendantHierarchy(String parentName, String newRoot, int parentLevel, String expectedOldRoot) {
+        List<Brand> children = list(new LambdaQueryWrapper<Brand>().eq(Brand::getParentName, parentName));
+        for (Brand child : children) {
+            int childLevel = parentLevel + 1;
+            update(null, new LambdaUpdateWrapper<Brand>()
+                    .eq(Brand::getId, child.getId())
+                    .set(Brand::getRootName, newRoot)
+                    .set(Brand::getLevel, childLevel));
+            if (expectedOldRoot != null && !expectedOldRoot.equals(newRoot)) {
+                deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+                        .eq(Device::getBrand, child.getName())
+                        .eq(Device::getParentBrand, parentName)
+                        .eq(Device::getRootBrand, expectedOldRoot)
+                        .set(Device::getRootBrand, newRoot));
+            }
+            cascadeDescendantHierarchy(child.getName(), newRoot, childLevel, expectedOldRoot);
+        }
     }
 
     private Map<String, Long> loadDirectCounts(String category) {
@@ -245,6 +383,7 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
         vo.setLogo(StorageUrlNormalizer.normalize(brand.getLogo()));
         vo.setSortOrder(brand.getSortOrder());
         vo.setDeviceCount(deviceCount);
+        vo.setDirectDeviceCount(deviceCount);
         vo.setChildren(new ArrayList<>());
         return vo;
     }

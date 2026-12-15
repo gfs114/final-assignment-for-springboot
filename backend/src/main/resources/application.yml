@@ -36,6 +36,7 @@ mybatis-plus:
 jwt:
   secret: ${JWT_SECRET:DigitalCatalogSpringBoot4JwtSecretKeyForHS256Auth2026!}
   expiration: ${JWT_EXPIRATION:86400000}
+  remember-expiration: ${JWT_REMEMBER_EXPIRATION:604800000}
 app:
   storage:
     images-path: ${STORAGE_IMAGES_PATH:storage/images}

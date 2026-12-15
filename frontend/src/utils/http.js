@@ -10,6 +10,7 @@ const http = axios.create({
 
 let lastUnauthorizedMessage = 0
 
+// 请求拦截器：统一附加 Bearer Token，由 auth.js 按 sessionStorage / localStorage 优先级读取
 http.interceptors.request.use(
   (config) => {
     const token = getToken()
@@ -21,6 +22,7 @@ http.interceptors.request.use(
   (error) => Promise.reject(error)
 )
 
+// 响应拦截器：解包后端 JsonResult.data；对 401/403/404/400 做分级提示与登录失效重定向，支持 silentError 静默模式
 http.interceptors.response.use(
   (res) => {
     if (res.data && res.data.code === 200) {

@@ -7,11 +7,12 @@ import {
   batchDeleteDevices,
   createDevice,
   deleteDevice,
+  getAdminDevice,
   listBrands,
   updateDevice,
   uploadFile
 } from '../../api/admin.js'
-import { getDeviceById, pageDevices } from '../../api/device.js'
+import { pageDevices } from '../../api/device.js'
 import BatchBar from '../../components/admin/BatchBar.vue'
 import {
   CATEGORY_LIST,
@@ -297,12 +298,51 @@ async function ensureBrands() {
   }
 }
 
-function onBrandSelect(name) {
-  const hit = brandOptions.value.find((item) => item.name === name)
-  if (!hit) return
-  form.parentBrand = hit.parentName || ''
-  form.rootBrand = hit.rootName || hit.name || ''
+function isWithinBrandWindow(brandItem, released) {
+  if (!brandItem) return false
+  const from = (brandItem.effectiveFrom || '').trim()
+  const to = (brandItem.effectiveTo || '').trim()
+  if (!from && !to) return true
+  const month = typeof released === 'string' && /^\d{4}-\d{2}/.test(released.trim())
+    ? released.trim().slice(0, 7)
+    : ''
+  if (!month) return true
+  if (from && month < from) return false
+  if (to && month > to) return false
+  return true
 }
+
+function applyBrandHierarchy(brandItem) {
+  if (isWithinBrandWindow(brandItem, form.released)) {
+    form.parentBrand = brandItem.parentName || ''
+    form.rootBrand = brandItem.rootName || brandItem.name || ''
+  } else {
+    form.parentBrand = ''
+    form.rootBrand = brandItem.name || ''
+  }
+}
+
+// 切换品牌时同步刷新父品牌与根品牌：手动输入未知新品牌时清空原归属，已知品牌则结合生效时间窗判定历史归属
+function onBrandSelect(name) {
+  const trimmed = typeof name === 'string' ? name.trim() : ''
+  const hit = brandOptions.value.find((item) => item.name === trimmed)
+  if (!hit) {
+    form.parentBrand = ''
+    form.rootBrand = trimmed
+    return
+  }
+  applyBrandHierarchy(hit)
+}
+
+watch(() => form.released, () => {
+  if (!dialogVisible.value || detailLoading.value) return
+  const trimmed = form.brand.trim()
+  if (!trimmed) return
+  const hit = brandOptions.value.find((item) => item.name === trimmed)
+  if (hit && (hit.effectiveFrom || hit.effectiveTo)) {
+    applyBrandHierarchy(hit)
+  }
+})
 
 function openCreate() {
   resetForm()
@@ -318,8 +358,9 @@ async function openEdit(row) {
   dialogVisible.value = true
   detailLoading.value = true
   const request = ++detailRequest
+  // 使用后台专用详情接口加载回填数据，避免编辑动作误增前台设备热度
   try {
-    const detail = await getDeviceById(row.id)
+    const detail = await getAdminDevice(row.id)
     if (request !== detailRequest) return
     Object.assign(form, {
       name: detail.name || '',
@@ -482,6 +523,7 @@ function buildSpecs() {
   return specs
 }
 
+// 提交前执行跨页签校验：若校验失败，按 TAB_ORDER 定位首个出错字段所在页签，点亮红点并自动切换聚焦
 async function saveDevice() {
   if (detailLoading.value || saving.value) return
   let invalidFields = null

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { ArrowLeft, Loading, Right, Warning } from '@element-plus/icons-vue'
 import { checkUsername, login } from '../../api/auth.js'
+import AuthShaderBackdrop from '../../components/auth/AuthShaderBackdrop.vue'
 import { setAuth } from '../../utils/auth.js'
 
 const route = useRoute()
@@ -222,6 +223,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main id="main-content" class="auth-page" tabindex="-1">
+    <AuthShaderBackdrop :frame-offset="12000" />
     <router-link to="/" class="back-home-link">
       <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
       <span>返回首页</span>
@@ -359,30 +361,34 @@ onBeforeUnmount(() => {
   place-items: center;
   min-block-size: 100dvh;
   padding: 4rem 1rem 2rem;
-  background:
-    radial-gradient(
-      ellipse 70% 55% at 50% 0%,
-      color-mix(in srgb, var(--color-primary) 18%, transparent),
-      transparent 70%
-    ),
-    var(--bg-page);
+  background: var(--bg-page);
   box-sizing: border-box;
+  isolation: isolate;
 }
 
 .back-home-link {
   position: absolute;
   top: 1.25rem;
   left: 1.25rem;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.25rem 0.375rem;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  min-block-size: 2.35rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text-primary);
   font-size: 0.875rem;
   font-weight: 500;
   text-decoration: none;
-  transition: color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
+  transition:
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease,
+    transform var(--dur-press) var(--ease-out);
 }
 
 .back-home-link:active {
@@ -390,8 +396,13 @@ onBeforeUnmount(() => {
 }
 
 .auth-card {
+  position: relative;
+  z-index: 1;
   inline-size: min(100%, 26rem);
   padding: 2.25rem;
+  border-color: color-mix(in srgb, var(--border-color) 75%, transparent);
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  backdrop-filter: blur(20px) saturate(135%);
   box-shadow: var(--shadow-md);
 }
 
@@ -631,6 +642,14 @@ label {
   .register-link:active,
   .submit-button:active {
     transform: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .back-home-link,
+  .auth-card {
+    background: var(--bg-surface);
+    backdrop-filter: none;
   }
 }
 </style>

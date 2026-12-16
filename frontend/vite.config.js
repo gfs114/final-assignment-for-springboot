@@ -57,6 +57,14 @@ export default defineConfig(({ mode }) => ({
               test: /node_modules[\\/]element-plus/
             },
             {
+              name: 'three-vendor',
+              test: /node_modules[\\/]three/
+            },
+            {
+              name: 'gsap-vendor',
+              test: /node_modules[\\/]gsap/
+            },
+            {
               name: 'vue-vendor',
               test: /node_modules[\\/](vue|vue-router|@vue|axios)/
             }

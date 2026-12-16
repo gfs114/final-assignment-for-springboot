@@ -373,7 +373,10 @@ function signOut() {
 </script>
 
 <template>
-  <header class="app-header" :class="{ overlay: isOverlay }">
+  <header
+    class="app-header"
+    :class="{ overlay: isOverlay, 'is-lab-home': isHeroRoute, 'is-dark': theme === 'dark' }"
+  >
     <a href="#main-content" class="skip-link visually-hidden">跳至主内容</a>
     <div class="header-inner">
       <nav class="desktop-nav" aria-label="主导航">
@@ -547,6 +550,51 @@ function signOut() {
     transparent
   );
   backdrop-filter: none;
+}
+
+/* 首页工业精密实验室主题作用域同步，避免与全站其余页面互相干扰 */
+.app-header.is-lab-home {
+  --bg-page: #f2f3f5;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #e8eaee;
+  --bg-elevated: #ffffff;
+  --border-color: #c8cdd8;
+  --border-subtle: #e1e4ea;
+  --text-primary: #0f1115;
+  --text-secondary: #474e5d;
+  --text-muted: #697282;
+  --color-primary: #1d4ed8;
+  --color-primary-hover: #1e40af;
+  --color-primary-soft: #eff4ff;
+  --color-primary-ink: #1e40af;
+  --color-on-primary: #ffffff;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+}
+
+.app-header.is-lab-home.is-dark {
+  --bg-page: #0a0b0e;
+  --bg-surface: #12141a;
+  --bg-surface-muted: #1a1d26;
+  --bg-elevated: #161922;
+  --border-color: #32384b;
+  --border-subtle: #222633;
+  --text-primary: #f3f5f8;
+  --text-secondary: #a4acb9;
+  --text-muted: #747d8f;
+  --color-primary: #3b82f6;
+  --color-primary-hover: #60a5fa;
+  --color-primary-soft: rgba(59, 130, 246, 0.14);
+  --color-primary-ink: #93c5fd;
+  --color-on-primary: #ffffff;
+}
+
+.app-header.is-lab-home.overlay {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-page) 82%, transparent),
+    transparent
+  );
 }
 
 .header-inner {

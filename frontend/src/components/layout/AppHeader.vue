@@ -340,6 +340,11 @@ const links = [
       || path.startsWith('/device/')
       || path.startsWith('/category/')
   },
+  {
+    path: '/annual-2026',
+    label: '2026年度手机',
+    match: (path) => path === '/annual-2026'
+  },
   { path: '/compare', label: '参数对比', match: (path) => path === '/compare' },
   { path: '/articles', label: '评测资讯', match: (path) => path.startsWith('/articles') || path.startsWith('/article/') },
   { path: '/mine', label: '我的', match: (path) => path === '/mine' }

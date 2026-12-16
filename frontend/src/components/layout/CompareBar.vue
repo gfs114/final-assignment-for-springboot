@@ -10,7 +10,8 @@ const router = useRouter()
 const failedImages = reactive(new Map())
 const visible = computed(() => compareList.value.length > 0
   && !route.matched.some((record) => record.path === '/admin')
-  && route.path !== '/compare')
+  && route.path !== '/compare'
+  && route.path !== '/annual-2026')
 const canCompare = computed(() => compareList.value.length >= 2)
 
 function hasImageError(device) {

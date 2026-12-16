@@ -145,7 +145,8 @@ async function submitLogin() {
   try {
     const loginVO = await login({
       username: form.username.trim(),
-      password: form.password
+      password: form.password,
+      rememberMe: remember.value
     })
     setAuth(loginVO, remember.value)
     const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')

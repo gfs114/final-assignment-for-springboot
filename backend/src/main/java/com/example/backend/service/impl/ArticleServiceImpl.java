@@ -31,6 +31,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * 评测资讯业务实现，负责前台分页阅读、相邻篇导航、浏览量统计及后台全量 CRUD 与批量操作。
+ */
 @Service
 @RequiredArgsConstructor
 public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> implements ArticleService {
@@ -49,6 +52,9 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         return pageArticlesInternal(pageNum, pageSize, category, 1, keyword, orderBy);
     }
 
+    /**
+     * 获取前台文章详情并递增浏览量；草稿仅管理员可见。
+     */
     @Override
     public ArticleDetailVO getArticleDetail(Long id) {
         Article article = getById(id);
@@ -65,6 +71,18 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         vo.setPrev(findAdjacentArticle(article, false));
         vo.setNext(findAdjacentArticle(article, true));
         return vo;
+    }
+
+    /**
+     * 后台管理读取文章详情，用于编辑回填，不递增前台浏览量。
+     */
+    @Override
+    public ArticleDetailVO getAdminArticleDetail(Long id) {
+        Article article = getById(id);
+        if (article == null) {
+            throw new ResourceNotFoundException("文章", "id", id);
+        }
+        return toDetailVO(article);
     }
 
     @Override
@@ -89,6 +107,9 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         return toDetailVO(article);
     }
 
+    /**
+     * 更新文章全量可编辑字段，使用显式 LambdaUpdateWrapper 确保被清空的摘要、封面和关联设备正确落库为 NULL。
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ArticleDetailVO updateArticle(Long id, ArticleSaveDTO dto) {
@@ -101,7 +122,18 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         }
         Long oldDeviceId = existing.getRelatedDeviceId();
         applyDto(existing, dto);
-        updateById(existing);
+        update(
+                new Article(),
+                new LambdaUpdateWrapper<Article>()
+                        .eq(Article::getId, id)
+                        .set(Article::getTitle, existing.getTitle())
+                        .set(Article::getCategory, existing.getCategory())
+                        .set(Article::getSummary, existing.getSummary())
+                        .set(Article::getCoverImage, existing.getCoverImage())
+                        .set(Article::getContent, existing.getContent())
+                        .set(Article::getRelatedDeviceId, existing.getRelatedDeviceId())
+                        .set(Article::getStatus, existing.getStatus())
+        );
         deviceService.evictDeviceDetailCacheById(oldDeviceId);
         if (existing.getRelatedDeviceId() != null && !existing.getRelatedDeviceId().equals(oldDeviceId)) {
             deviceService.evictDeviceDetailCacheById(existing.getRelatedDeviceId());

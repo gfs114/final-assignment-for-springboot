@@ -16,6 +16,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
+/**
+ * JWT 无状态认证过滤器：从请求头提取 Bearer Token，校验签名与账号启用状态后写入 SecurityContext。
+ * 校验失败时不直接中断过滤链，交由后续 Spring Security 鉴权拦截并统一返回 401。
+ */
 @Slf4j
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -23,6 +27,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtUtils jwtUtils;
     private final UserDetailsService userDetailsService;
 
+    // 使用 @Lazy 打破 SecurityConfig -> JwtAuthenticationFilter -> UserDetailsService 的循环依赖
     public JwtAuthenticationFilter(JwtUtils jwtUtils, @Lazy UserDetailsService userDetailsService) {
         this.jwtUtils = jwtUtils;
         this.userDetailsService = userDetailsService;
@@ -46,6 +51,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String username = jwtUtils.extractUsername(token);
             if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+                // 同时核验账号未禁用与 Token 签名/有效期，防止禁用后旧令牌继续生效
                 if (userDetails.isEnabled() && Boolean.TRUE.equals(jwtUtils.validateToken(token, userDetails))) {
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());

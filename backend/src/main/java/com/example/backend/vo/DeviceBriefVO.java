@@ -5,6 +5,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 @Data
 @NoArgsConstructor
@@ -23,5 +24,12 @@ public class DeviceBriefVO {
     private BigDecimal priceValue;
     private String summary;
     private String image;
+    private Map<String, String> specs;
+    private Boolean favorited;
+
+    public DeviceBriefVO(Long id, String slug, String category, String brand, String parentBrand, String rootBrand,
+                         String name, String released, String price, BigDecimal priceValue, String summary, String image) {
+        this(id, slug, category, brand, parentBrand, rootBrand, name, released, price, priceValue, summary, image, null, null);
+    }
 
 }

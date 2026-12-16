@@ -299,6 +299,53 @@ onBeforeUnmount(() => {
           你的浏览器不支持 Canvas，无法运行张雪峰快跑游戏。
         </canvas>
 
+        <button
+          type="button"
+          class="zhang-mute-button"
+          :class="{ 'is-muted': isMuted }"
+          :aria-pressed="isMuted"
+          :aria-label="isMuted ? '取消静音' : '静音'"
+          :title="isMuted ? '取消静音' : '静音'"
+          @pointerdown.stop
+          @touchstart.stop
+          @click.stop="toggleMute($event)"
+        >
+          <svg
+            v-if="!isMuted"
+            class="zhang-audio-icon"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <svg
+            v-else
+            class="zhang-audio-icon"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <line x1="22" y1="9" x2="16" y2="15" />
+            <line x1="16" y1="9" x2="22" y2="15" />
+          </svg>
+        </button>
+
         <div v-if="snapshot.gameState === 'playing'" class="zhang-hud" aria-hidden="true">
           <div class="zhang-hud-score-row">
             <span class="zhang-hud-score-label">得分</span>
@@ -411,53 +458,6 @@ onBeforeUnmount(() => {
       >
         <span aria-hidden="true">↑</span>
         <span>{{ snapshot.gameState === 'playing' ? '跳跃' : '开始' }}</span>
-      </button>
-    </div>
-
-    <div class="zhang-toolbar">
-      <p class="zhang-key-hint"><kbd>空格</kbd> / <kbd>↑</kbd> 跳跃 · <kbd>↓</kbd> 下蹲</p>
-      <button
-        type="button"
-        class="zhang-mute-button"
-        :aria-pressed="isMuted"
-        :aria-label="isMuted ? '取消静音' : '静音'"
-        @click="toggleMute($event)"
-      >
-        <svg
-          v-if="!isMuted"
-          class="zhang-audio-icon"
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-        </svg>
-        <svg
-          v-else
-          class="zhang-audio-icon"
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-          <line x1="22" y1="9" x2="16" y2="15" />
-          <line x1="16" y1="9" x2="22" y2="15" />
-        </svg>
-        <span>{{ isMuted ? '取消静音' : '静音' }}</span>
       </button>
     </div>
   </div>
@@ -774,50 +774,31 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-.zhang-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-block-start: 0.5rem;
-}
-
-.zhang-key-hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  letter-spacing: 0;
-}
-
-.zhang-key-hint kbd {
-  display: inline-block;
-  padding-inline: 0.3rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
-  font-family: inherit;
-  font-size: inherit;
-  line-height: 1.4;
-}
-
 .zhang-mute-button {
+  position: absolute;
+  inset-block-start: 0.375rem;
+  inset-inline-start: 0.5rem;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  min-block-size: 2rem;
-  padding: 0.25rem 0.5rem;
-  margin-inline-start: auto;
-  border: 1px solid transparent;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0;
+  background: var(--bg-surface);
+  background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--text-primary);
   transition:
     border-color var(--dur-fast) ease,
     color var(--dur-fast) ease,
     background-color var(--dur-fast) ease;
+}
+
+.zhang-mute-button.is-muted {
+  color: var(--text-muted);
 }
 
 .zhang-mute-button:focus-visible {
@@ -827,13 +808,15 @@ onBeforeUnmount(() => {
 
 .zhang-audio-icon {
   flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .zhang-mute-button:hover {
     border-color: var(--border-color);
-    background: var(--bg-surface-muted);
-    color: var(--text-primary);
+    background: var(--bg-surface);
+    background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
   }
 }
 
@@ -859,8 +842,7 @@ onBeforeUnmount(() => {
 }
 
 @media (pointer: coarse) {
-  .zhang-overlay-hint,
-  .zhang-key-hint {
+  .zhang-overlay-hint {
     display: none;
   }
 
@@ -869,8 +851,8 @@ onBeforeUnmount(() => {
   }
 
   .zhang-mute-button {
-    min-block-size: 2.5rem;
-    padding-inline: 0.875rem;
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
   }
 }
 

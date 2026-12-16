@@ -4,6 +4,10 @@ export function pageFavorites(params) {
   return http.get('/user/favorites', { params })
 }
 
+export function listFavoriteIds() {
+  return http.get('/user/favorites/ids')
+}
+
 export function checkFavorite(deviceId) {
   return http.get(`/user/favorites/check/${deviceId}`)
 }

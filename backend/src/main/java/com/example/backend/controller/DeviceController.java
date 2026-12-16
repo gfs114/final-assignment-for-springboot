@@ -20,6 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/**
+ * 前台设备公开查询接口，提供品类统计、分页筛选、热门榜单、多机参数对比及设备详情查询。
+ */
 @RestController
 @RequestMapping("/api/devices")
 @RequiredArgsConstructor

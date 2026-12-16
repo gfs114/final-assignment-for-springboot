@@ -17,5 +17,10 @@ public class LoginVO {
     private String nickname;
     private String role;
     private List<String> authorities;
+    private Long expiresIn;
+
+    public LoginVO(String token, Long userId, String username, String nickname, String role, List<String> authorities) {
+        this(token, userId, username, nickname, role, authorities, null);
+    }
 
 }

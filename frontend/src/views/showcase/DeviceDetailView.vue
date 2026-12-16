@@ -66,6 +66,7 @@ function brandLink(name) {
   return `${base}?brand=${encodeURIComponent(name)}`
 }
 
+// 通过递增请求序号丢弃慢响应，防止快速切换机型时旧详情的收藏查询结果覆盖当前机型
 async function refreshFavorite() {
   const current = device.value
   if (!current || !isLoggedIn.value) return

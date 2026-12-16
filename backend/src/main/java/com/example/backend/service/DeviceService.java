@@ -24,6 +24,8 @@ public interface DeviceService extends IService<Device> {
 
     DeviceDetailVO getDetailById(Long id);
 
+    DeviceDetailVO getAdminDetailById(Long id);
+
     CompareVO compareDevices(String idsParam);
 
     DeviceDetailVO createDevice(DeviceSaveDTO dto);

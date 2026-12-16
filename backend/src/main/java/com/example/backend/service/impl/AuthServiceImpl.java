@@ -30,6 +30,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * 认证业务实现，负责用户注册、Spring Security 密码校验及按记住登录选项签发对应时长的 JWT。
+ */
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
@@ -101,7 +104,9 @@ public class AuthServiceImpl implements AuthService {
                 .map(GrantedAuthority::getAuthority)
                 .toList();
         String role = authorities.contains("ROLE_ADMIN") ? "ADMIN" : "USER";
-        String token = jwtUtils.generateToken(userDetails);
+        boolean rememberMe = Boolean.TRUE.equals(dto.getRememberMe());
+        long expiresIn = jwtUtils.getExpirationMs(rememberMe);
+        String token = jwtUtils.generateToken(userDetails, rememberMe);
 
         return new LoginVO(
                 token,
@@ -109,7 +114,8 @@ public class AuthServiceImpl implements AuthService {
                 user.getUsername(),
                 user.getNickname(),
                 role,
-                authorities
+                authorities,
+                expiresIn
         );
     }
 

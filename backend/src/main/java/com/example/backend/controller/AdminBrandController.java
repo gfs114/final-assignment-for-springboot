@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 管理端品牌维护接口，负责品牌分页管理、层级校验及改名/删除关联保护。
+ */
 @RestController
 @RequestMapping("/api/admin/brands")
 @PreAuthorize("hasRole('ADMIN')")

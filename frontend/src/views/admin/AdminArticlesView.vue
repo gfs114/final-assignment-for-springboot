@@ -7,11 +7,11 @@ import {
   batchUpdateArticleStatus,
   createArticle,
   deleteArticle,
+  getAdminArticle,
   listArticles,
   updateArticle,
   uploadFile
 } from '../../api/admin.js'
-import { getArticleDetail } from '../../api/article.js'
 import { pageDevices } from '../../api/device.js'
 import BatchBar from '../../components/admin/BatchBar.vue'
 import ArticleContent from '../../components/article/ArticleContent.vue'
@@ -283,8 +283,9 @@ async function openEdit(row) {
   detailLoading.value = true
   const request = ++detailRequest
   searchDevices('')
+  // 使用后台专用详情接口加载编辑数据，避免打开编辑弹窗时递增文章浏览量
   try {
-    const detail = await getArticleDetail(row.id)
+    const detail = await getAdminArticle(row.id)
     if (request !== detailRequest) return
     fillArticleForm(detail)
   } catch {
@@ -330,12 +331,12 @@ async function saveArticle() {
   }
 }
 
+// 直接调用状态更新接口切换草稿/已发布，避免先拉取前台详情导致浏览量误增
 async function toggleStatus(row) {
   const nextStatus = row.status === 1 ? 0 : 1
   statusChangingId.value = row.id
   try {
-    const detail = await getArticleDetail(row.id)
-    await updateArticle(row.id, articlePayload(detail, nextStatus))
+    await batchUpdateArticleStatus([row.id], nextStatus)
     ElMessage.success(nextStatus === 1 ? '文章已上架' : '文章已下架')
     if (query.status !== '' && records.value.length === 1 && query.pageNum > 1) {
       query.pageNum -= 1

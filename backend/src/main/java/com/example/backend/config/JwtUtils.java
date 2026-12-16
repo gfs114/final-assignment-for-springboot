@@ -17,6 +17,9 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * JWT 签发与校验工具，基于 HMAC-SHA256 对称签名，支持普通会话（默认 24 小时）与记住登录（默认 7 天）两档有效期。
+ */
 @Slf4j
 @Component
 public class JwtUtils {
@@ -26,6 +29,9 @@ public class JwtUtils {
 
     @Value("${jwt.expiration:86400000}")
     private Long expiration;
+
+    @Value("${jwt.remember-expiration:604800000}")
+    private Long rememberExpiration;
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);
@@ -58,7 +64,14 @@ public class JwtUtils {
     }
 
     public String generateToken(UserDetails userDetails) {
-        log.info("开始生成 Token，用户: {}", userDetails.getUsername());
+        return generateToken(userDetails, false);
+    }
+
+    /**
+     * 按登录模式签发 JWT，勾选记住登录时使用 7 天有效期，否则使用 24 小时默认有效期。
+     */
+    public String generateToken(UserDetails userDetails, boolean rememberMe) {
+        log.info("开始生成 Token，用户: {}, 记住登录: {}", userDetails.getUsername(), rememberMe);
 
         Map<String, Object> claims = new HashMap<>();
         String authorities = userDetails.getAuthorities().stream()
@@ -66,12 +79,20 @@ public class JwtUtils {
                 .collect(Collectors.joining(","));
         claims.put("authorities", authorities);
 
-        return createToken(claims, userDetails.getUsername());
+        return createToken(claims, userDetails.getUsername(), getExpirationMs(rememberMe));
     }
 
-    private String createToken(Map<String, Object> claims, String subject) {
+    public long getExpirationMs(boolean rememberMe) {
+        long base = expiration != null ? expiration : 86400000L;
+        if (!rememberMe) {
+            return base;
+        }
+        return rememberExpiration != null ? rememberExpiration : 604800000L;
+    }
+
+    private String createToken(Map<String, Object> claims, String subject, long ttlMillis) {
         Date now = new Date();
-        Date expiryDate = new Date(now.getTime() + expiration);
+        Date expiryDate = new Date(now.getTime() + ttlMillis);
 
         log.info("创建 Token - 主题: {}, 签发时间: {}, 过期时间: {}", subject, now, expiryDate);
 

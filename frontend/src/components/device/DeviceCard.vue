@@ -47,6 +47,7 @@ function toggleCompare() {
   }
 }
 
+// 乐观更新卡片收藏状态并同步写入会话缓存，接口失败时自动回滚到先前状态
 async function toggleFavorite() {
   if (favoriteBusy.value) return
   if (!isLoggedIn.value) {

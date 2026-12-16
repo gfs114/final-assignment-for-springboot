@@ -17,6 +17,8 @@ public interface ArticleService extends IService<Article> {
 
     ArticleDetailVO getArticleDetail(Long id);
 
+    ArticleDetailVO getAdminArticleDetail(Long id);
+
     PageVO<ArticleBriefVO> pageAdminArticles(int pageNum, int pageSize, String category, Integer status, String keyword);
 
     ArticleDetailVO createArticle(ArticleSaveDTO dto);

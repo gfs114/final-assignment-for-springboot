@@ -20,6 +20,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+/**
+ * 管理端概览业务实现，聚合核心统计指标、最近更新记录及 Redis 业务缓存巡检/清理。
+ */
 @Service
 @RequiredArgsConstructor
 public class AdminDashboardServiceImpl implements AdminDashboardService {
@@ -89,11 +92,16 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         return new CacheStatsVO(totalKeys, deviceKeys, brandKeys, statsKeys, hotKeys);
     }
 
+    /**
+     * 清理可重建的读缓存（设备详情、品类统计、品牌树），保留 device:hot:* 累计热度榜避免历史热度丢失。
+     */
     @Override
     public long flushBusinessCache() {
         long deleted = 0L;
-        deleted += redisUtils.deleteByPattern("device:*");
-        deleted += redisUtils.deleteByPattern("brand:*");
+        deleted += redisUtils.deleteByPattern("device:slug:*");
+        deleted += redisUtils.deleteByPattern("device:id:*");
+        deleted += redisUtils.deleteByPattern("device:stats:*");
+        deleted += redisUtils.deleteByPattern("brand:tree:*");
         return deleted;
     }
 

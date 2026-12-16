@@ -24,10 +24,14 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * 全局异常处理器：将参数校验、业务异常、唯一约束冲突等统一封装为 JsonResult 响应体。
+ */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    // 鉴权与认证异常原样抛回给 Spring Security，交由 AccessDeniedHandlerImpl 与 JwtAuthenticationEntryPoint 输出 403/401
     @ExceptionHandler({AccessDeniedException.class, AuthorizationDeniedException.class})
     public void handleAccessDeniedException(AccessDeniedException ex) {
         throw ex;

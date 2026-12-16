@@ -1,5 +1,9 @@
 server:
   port: 8080
+  servlet:
+    session:
+      # 本项目使用 JWT 无状态认证，关闭 DevTools 默认开启的会话持久化，避免依赖临时目录
+      persistent: false
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver

@@ -27,10 +27,13 @@ export const BRAND_RELATION_MAP = {
   returned_subbrand: '回归子品牌'
 }
 
+const assetOrigin = (import.meta.env.VITE_ASSET_ORIGIN || '').replace(/\/+$/, '')
+
 export function normalizeAssetUrl(url) {
   if (!url) return ''
-  if (/^(https?:\/\/|\/)/.test(url)) return url
-  return `/${url}`
+  if (/^(https?:)?\/\//.test(url) || /^(data|blob):/.test(url)) return url
+  const path = url.startsWith('/') ? url : `/${url}`
+  return assetOrigin ? `${assetOrigin}${path}` : path
 }
 
 export function formatPrice(price, priceValue) {

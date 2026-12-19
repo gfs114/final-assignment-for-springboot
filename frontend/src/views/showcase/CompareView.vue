@@ -580,7 +580,7 @@ function onImageError(id) {
 }
 
 .diff-switch input:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

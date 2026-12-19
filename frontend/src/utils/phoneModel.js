@@ -446,6 +446,21 @@ function addSensor(bin, materials, { x, y, z, r }) {
   bin.add(materials.lensRing, new THREE.RingGeometry(r, r + 0.35, 24), { x, y, z })
 }
 
+function addSpeaker(bin, materials, { x, y, z, r }) {
+  const grille = materials.metal('#642234', 0.42)
+  bin.add(grille, new THREE.TorusGeometry(r, 0.45, 8, 40), { x, y, z })
+  bin.add(materials.port, new THREE.CircleGeometry(r - 0.35, 40), { x, y, z: z + 0.05 })
+  const spacing = 0.55
+  for (let row = -6; row <= 6; row += 1) {
+    for (let column = -6; column <= 6; column += 1) {
+      const offsetX = column * spacing + (row % 2 ? spacing / 2 : 0)
+      const offsetY = row * spacing * 0.866
+      if (Math.hypot(offsetX, offsetY) > r - 0.9) continue
+      bin.add(grille, new THREE.CircleGeometry(0.16, 8), { x: x + offsetX, y: y + offsetY, z: z + 0.1 })
+    }
+  }
+}
+
 function addGimbal(bin, materials, gimbal, x, y, z) {
   const size = gimbal.size
   const shell = materials.metal('#d8d8dc', 0.25)
@@ -504,6 +519,10 @@ function addCamera(bin, materials, camera, surface) {
   if (camera.flash) {
     const { x, y, r, w, h, ring } = camera.flash
     addFlash(bin, materials, { x: cx + x, y: cy + y, z: top + LAYER, r, w, h, ring })
+  }
+  if (camera.speaker) {
+    const { x, y, r } = camera.speaker
+    addSpeaker(bin, materials, { x: cx + x, y: cy + y, z: top + LAYER, r })
   }
   if (camera.mic) {
     bin.add(materials.port, new THREE.CircleGeometry(0.55, 16), { x: cx + camera.mic.x, y: cy + camera.mic.y, z: top + LAYER })

@@ -707,9 +707,10 @@ onBeforeUnmount(() => {
 }
 
 .category-item.selected {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
   font-weight: 700;
 }
 
@@ -742,9 +743,10 @@ onBeforeUnmount(() => {
 }
 
 .price-preset-btn.selected {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
   font-weight: 700;
 }
 
@@ -754,7 +756,7 @@ onBeforeUnmount(() => {
 
 .price-preset-btn:focus-visible,
 .view-toggle-btn:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 
@@ -842,8 +844,9 @@ onBeforeUnmount(() => {
 }
 
 .view-toggle-btn.active {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  background: var(--color-selection-soft);
+  box-shadow: inset 0 0 0 2px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .active-filters {
@@ -860,10 +863,11 @@ onBeforeUnmount(() => {
   gap: 0.375rem;
   min-block-size: 2rem;
   padding: 0.25rem 0.625rem;
-  border: 1px solid var(--color-primary);
+  border: 1px solid var(--color-selection);
   border-radius: var(--radius-sm);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 2px var(--color-selection-ring);
+  color: var(--color-selection-strong);
   font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;

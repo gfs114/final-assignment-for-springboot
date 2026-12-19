@@ -1049,14 +1049,15 @@ onBeforeUnmount(() => {
 }
 
 .editor-tab.active {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  background: var(--color-selection-surface);
+  box-shadow: inset 0 0 0 2px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .editor-tab:focus-visible,
 .text-action:focus-visible,
 .batch-danger-btn:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

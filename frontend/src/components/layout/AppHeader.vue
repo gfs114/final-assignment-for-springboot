@@ -393,7 +393,7 @@ function signOut() {
           :aria-current="link.match(route.path) ? 'page' : undefined"
         >{{ link.label }}</router-link>
       </nav>
-      <el-dropdown class="mobile-nav" trigger="click">
+      <el-dropdown class="mobile-nav" trigger="click" popper-class="header-dropdown-popper">
         <button type="button" class="icon-button" aria-label="打开导航菜单">
           <el-icon aria-hidden="true"><Menu /></el-icon>
         </button>
@@ -512,7 +512,7 @@ function signOut() {
           <el-icon aria-hidden="true"><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
         </button>
         <template v-if="isLoggedIn">
-          <el-dropdown trigger="click">
+          <el-dropdown trigger="click" popper-class="header-dropdown-popper">
             <button type="button" class="user-trigger" aria-label="打开账号菜单">
               <el-icon aria-hidden="true"><User /></el-icon>
               <span>{{ authState.userInfo?.nickname || authState.userInfo?.username }}</span>
@@ -537,12 +537,16 @@ function signOut() {
 
 <style scoped>
 .app-header {
+  --header-ink: #000;
   position: sticky;
   inset-block-start: 0;
   z-index: 100;
   min-block-size: var(--header-height);
   border-block-end: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--bg-page) 92%, transparent);
+  color: var(--header-ink);
+  font-family: "MiSans VF", "MiSans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "Microsoft YaHei", sans-serif;
   backdrop-filter: blur(18px) saturate(140%);
   transition: background-color var(--dur-normal) ease, border-color var(--dur-normal) ease;
 }
@@ -565,14 +569,14 @@ function signOut() {
   --bg-elevated: #ffffff;
   --border-color: #c8cdd8;
   --border-subtle: #e1e4ea;
-  --text-primary: #0f1115;
-  --text-secondary: #474e5d;
-  --text-muted: #697282;
+  --text-primary: #1d6f96;
+  --text-secondary: #2f83a8;
+  --text-muted: #5b96b2;
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-soft: #eff4ff;
-  --color-primary-ink: #1e40af;
-  --color-on-primary: #ffffff;
+  --color-primary-ink: #1d6f96;
+  --color-on-primary: #eaf8ff;
   --radius-sm: 4px;
   --radius-md: 8px;
 }
@@ -584,14 +588,14 @@ function signOut() {
   --bg-elevated: #161922;
   --border-color: #32384b;
   --border-subtle: #222633;
-  --text-primary: #f3f5f8;
-  --text-secondary: #a4acb9;
-  --text-muted: #747d8f;
+  --text-primary: #b9e6ff;
+  --text-secondary: #8ed0f0;
+  --text-muted: #65a8cb;
   --color-primary: #3b82f6;
   --color-primary-hover: #60a5fa;
   --color-primary-soft: rgba(59, 130, 246, 0.14);
-  --color-primary-ink: #93c5fd;
-  --color-on-primary: #ffffff;
+  --color-primary-ink: #7dd3fc;
+  --color-on-primary: #eaf8ff;
 }
 
 .app-header.is-lab-home.overlay {
@@ -600,6 +604,30 @@ function signOut() {
     color-mix(in srgb, var(--bg-page) 82%, transparent),
     transparent
   );
+}
+
+.app-header.is-dark,
+.app-header.is-lab-home.is-dark {
+  --bg-page: #f5f5f5;
+  --bg-surface: #fff;
+  --bg-surface-muted: #ebebeb;
+  --bg-elevated: #fff;
+  --border-color: #d4d4d4;
+  --border-subtle: #e5e5e5;
+  color-scheme: light;
+}
+
+:global(.header-dropdown-popper) {
+  --el-bg-color-overlay: #fff;
+  --el-border-color-light: #e5e5e5;
+  color-scheme: light;
+}
+
+:global(.header-dropdown-popper .el-dropdown-menu__item),
+:global(.header-dropdown-popper .el-dropdown-menu__item:not(.is-disabled):hover) {
+  color: #000;
+  font-family: "MiSans VF", "MiSans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 
 .header-inner {
@@ -624,7 +652,7 @@ function signOut() {
   position: relative;
   padding: 0.5rem 0.7rem;
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  color: var(--header-ink);
   font-size: var(--text-sm);
   font-weight: 500;
   text-decoration: none;
@@ -633,7 +661,7 @@ function signOut() {
 }
 
 .desktop-nav a.active {
-  color: var(--text-primary);
+  color: var(--header-ink);
   font-weight: 700;
 }
 
@@ -644,7 +672,7 @@ function signOut() {
   inset-block-end: 0.125rem;
   block-size: 2px;
   border-radius: 1px;
-  background: var(--color-primary);
+  background: var(--color-selection);
 }
 
 .global-search {
@@ -678,7 +706,7 @@ function signOut() {
 }
 
 .dropdown-title {
-  color: var(--text-muted);
+  color: var(--header-ink);
   font-size: var(--text-xs);
   font-weight: 600;
 }
@@ -688,7 +716,7 @@ function signOut() {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--header-ink);
   font: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
@@ -696,14 +724,14 @@ function signOut() {
 }
 
 .dropdown-clear:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 
 .dropdown-status {
   margin: 0;
   padding: 0.625rem 0.5rem;
-  color: var(--text-muted);
+  color: var(--header-ink);
   font-size: var(--text-xs);
   text-align: center;
 }
@@ -715,19 +743,21 @@ function signOut() {
   min-inline-size: 0;
   padding: 0.5rem;
   border-radius: var(--radius-sm);
-  color: var(--text-primary);
+  color: var(--header-ink);
   font-size: var(--text-sm);
   cursor: pointer;
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .dropdown-option.active {
-  background: var(--bg-surface-muted);
+  background: var(--color-selection-surface);
+  box-shadow: inset 0 0 0 1px var(--color-selection-ring);
+  color: var(--header-ink);
 }
 
 .recent-icon {
   flex: none;
-  color: var(--text-muted);
+  color: var(--header-ink);
   font-size: 0.875rem;
 }
 
@@ -757,7 +787,7 @@ function signOut() {
 
 .suggest-name {
   overflow: hidden;
-  color: var(--text-primary);
+  color: var(--header-ink);
   font-size: var(--text-sm);
   font-weight: 600;
   text-overflow: ellipsis;
@@ -765,7 +795,7 @@ function signOut() {
 }
 
 .suggest-brand {
-  color: var(--text-muted);
+  color: var(--header-ink);
   font-size: var(--text-xs);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -777,7 +807,7 @@ function signOut() {
   padding-block-start: 0.625rem;
   border-block-start: 1px solid var(--border-subtle);
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-  color: var(--color-primary-ink);
+  color: var(--header-ink);
   font-size: var(--text-xs);
   font-weight: 600;
 }
@@ -793,9 +823,9 @@ function signOut() {
 }
 
 .global-search-form:focus-within {
-  border-color: var(--color-primary);
+  border-color: var(--color-selection);
   background: var(--bg-surface);
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 
@@ -807,7 +837,7 @@ function signOut() {
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--header-ink);
   font: inherit;
   font-size: var(--text-sm);
   box-sizing: border-box;
@@ -815,6 +845,11 @@ function signOut() {
 
 .global-search-form input::-webkit-search-cancel-button {
   cursor: pointer;
+}
+
+.global-search-form input::placeholder {
+  color: rgb(0 0 0 / 52%);
+  opacity: 1;
 }
 
 .search-button,
@@ -828,7 +863,7 @@ function signOut() {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--header-ink);
   cursor: pointer;
   transition:
     transform var(--dur-press) var(--ease-out),
@@ -859,7 +894,7 @@ function signOut() {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--header-ink);
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
@@ -882,7 +917,7 @@ function signOut() {
 .guest-links a {
   padding: 0.4rem 0.75rem;
   border-radius: var(--radius-sm);
-  color: var(--text-primary);
+  color: var(--header-ink);
   font-size: var(--text-sm);
   font-weight: 600;
   text-decoration: none;
@@ -895,7 +930,7 @@ function signOut() {
 
 .guest-links .register-link {
   background: var(--color-primary);
-  color: var(--color-on-primary);
+  color: var(--header-ink);
 }
 
 .guest-links a:active {
@@ -908,7 +943,7 @@ function signOut() {
 
 @media (hover: hover) and (pointer: fine) {
   .desktop-nav a:hover {
-    color: var(--text-primary);
+    color: var(--header-ink);
   }
 
   .search-button:hover,
@@ -916,12 +951,12 @@ function signOut() {
   .user-trigger:hover,
   .guest-links .login-link:hover {
     background: var(--bg-surface-muted);
-    color: var(--text-primary);
+    color: var(--header-ink);
   }
 
   .guest-links .register-link:hover {
     background: var(--color-primary-hover);
-    color: var(--color-on-primary);
+    color: var(--header-ink);
   }
 
   .dropdown-option:hover {
@@ -929,7 +964,7 @@ function signOut() {
   }
 
   .dropdown-clear:hover {
-    color: var(--color-primary-ink);
+    color: var(--header-ink);
   }
 }
 

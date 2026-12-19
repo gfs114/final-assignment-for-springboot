@@ -1151,14 +1151,14 @@ onBeforeUnmount(() => {
   --bg-logo-stage: #ffffff;
   --border-color: #c8cdd8;
   --border-subtle: #e1e4ea;
-  --text-primary: #0f1115;
-  --text-secondary: #474e5d;
-  --text-muted: #697282;
+  --text-primary: #1d6f96;
+  --text-secondary: #2f83a8;
+  --text-muted: #5b96b2;
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-soft: #eff4ff;
-  --color-primary-ink: #1e40af;
-  --color-on-primary: #ffffff;
+  --color-primary-ink: #1d6f96;
+  --color-on-primary: #eaf8ff;
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -1180,14 +1180,14 @@ onBeforeUnmount(() => {
   --bg-logo-stage: #e4e8f0;
   --border-color: #32384b;
   --border-subtle: #222633;
-  --text-primary: #f3f5f8;
-  --text-secondary: #a4acb9;
-  --text-muted: #747d8f;
+  --text-primary: #b9e6ff;
+  --text-secondary: #8ed0f0;
+  --text-muted: #65a8cb;
   --color-primary: #3b82f6;
   --color-primary-hover: #60a5fa;
   --color-primary-soft: rgba(59, 130, 246, 0.14);
-  --color-primary-ink: #93c5fd;
-  --color-on-primary: #ffffff;
+  --color-primary-ink: #7dd3fc;
+  --color-on-primary: #eaf8ff;
   --shadow-sm: 0 2px 12px rgb(0 0 0 / 34%);
   --shadow-md: 0 22px 54px rgb(0 0 0 / 56%);
 }
@@ -1401,9 +1401,10 @@ onBeforeUnmount(() => {
 }
 
 .hero-secondary.is-active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .billboard-stage-wrap {
@@ -1554,9 +1555,11 @@ onBeforeUnmount(() => {
 }
 
 .dock-tab[aria-current="true"] {
-  border-color: var(--color-primary);
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
+  font-weight: 700;
 }
 
 .dock-tab-index {
@@ -1568,7 +1571,7 @@ onBeforeUnmount(() => {
 }
 
 .dock-tab[aria-current="true"] .dock-tab-index {
-  color: var(--color-primary);
+  color: var(--color-selection);
 }
 
 .dock-tab-name {
@@ -1593,7 +1596,7 @@ onBeforeUnmount(() => {
   display: block;
   inline-size: 0;
   block-size: 100%;
-  background: var(--color-primary);
+  background: var(--color-selection);
   animation: hero-dock-fill 6s linear forwards;
 }
 
@@ -1795,9 +1798,10 @@ onBeforeUnmount(() => {
 }
 
 .hot-tab.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  border-color: var(--color-selection);
+  background: var(--color-selection);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-on-selection);
 }
 
 .hot-board-grid {
@@ -1967,9 +1971,10 @@ onBeforeUnmount(() => {
 }
 
 .rank-compare-btn.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .rank-detail-link {
@@ -2086,9 +2091,10 @@ onBeforeUnmount(() => {
 }
 
 .sub-compare-btn.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .media-fallback {
@@ -2247,7 +2253,7 @@ onBeforeUnmount(() => {
 }
 
 .brand-text {
-  color: #141414;
+  color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: 700;
   text-align: center;
@@ -2294,7 +2300,7 @@ onBeforeUnmount(() => {
   border: 1px solid color-mix(in srgb, #0f1115 16%, transparent);
   border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 86%);
-  color: #0f1115;
+  color: #1d6f96;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -2665,7 +2671,7 @@ onBeforeUnmount(() => {
   }
 
   .dock-tab[aria-current="true"] .dock-bar {
-    background: var(--color-primary);
+    background: var(--color-selection);
   }
 
   .ruler-cell::after,

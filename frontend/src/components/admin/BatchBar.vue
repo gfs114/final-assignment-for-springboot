@@ -30,8 +30,9 @@ defineEmits(['clear'])
   justify-content: space-between;
   gap: 0.75rem 1rem;
   padding: 0.75rem 1rem;
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
 }
 
 .batch-count {
@@ -68,7 +69,7 @@ defineEmits(['clear'])
 }
 
 .batch-clear:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

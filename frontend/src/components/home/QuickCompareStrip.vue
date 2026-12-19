@@ -170,7 +170,7 @@ function padIndex(index) {
 }
 
 .section-index {
-  color: var(--color-primary);
+  color: var(--color-primary-ink);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 700;

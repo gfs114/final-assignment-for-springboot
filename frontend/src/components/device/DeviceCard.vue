@@ -280,8 +280,10 @@ async function toggleFavorite() {
 }
 
 .favorite-toggle.active {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+  border-color: var(--color-selection);
+  background: var(--color-selection-soft);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .favorite-toggle:disabled {
@@ -296,7 +298,7 @@ async function toggleFavorite() {
 .favorite-toggle:focus-visible,
 .card-name a:focus-visible,
 .compare-toggle:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 
@@ -390,9 +392,10 @@ async function toggleFavorite() {
 }
 
 .compare-toggle.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .compare-toggle:active {
@@ -484,8 +487,8 @@ async function toggleFavorite() {
   }
 
   .favorite-toggle:hover:not(:disabled) {
-    border-color: var(--color-primary);
-    color: var(--color-primary);
+    border-color: var(--color-selection);
+    color: var(--color-selection-strong);
   }
 
   .device-card.is-ranked:hover .rank-numeral text {
@@ -497,8 +500,8 @@ async function toggleFavorite() {
   }
 
   .compare-toggle:hover:not(.active) {
-    border-color: var(--color-primary);
-    color: var(--color-primary-ink);
+    border-color: var(--color-selection);
+    color: var(--color-selection-strong);
   }
 }
 

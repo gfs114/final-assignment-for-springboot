@@ -161,9 +161,10 @@ function displayDeviceCount(node) {
 }
 
 .brand-item.selected {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
   font-weight: 700;
 }
 

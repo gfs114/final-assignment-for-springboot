@@ -506,7 +506,7 @@ onBeforeUnmount(() => {
 }
 
 .zhang-canvas:focus-visible {
-  outline: 3px solid var(--color-primary);
+  outline: 3px solid var(--color-selection);
   outline-offset: -3px;
 }
 
@@ -802,7 +802,7 @@ onBeforeUnmount(() => {
 }
 
 .zhang-mute-button:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

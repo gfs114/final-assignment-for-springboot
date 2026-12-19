@@ -562,8 +562,9 @@ function onChipImageError(id) {
 }
 
 .sku-option.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
 }
 
 .sku-option:active {
@@ -596,7 +597,7 @@ function onChipImageError(id) {
 }
 
 .sku-option.active .sku-price {
-  color: var(--color-primary-ink);
+  color: var(--color-selection-strong);
 }
 
 .hero-released {
@@ -653,7 +654,7 @@ function onChipImageError(id) {
 
 .clear-recent-btn:focus-visible,
 .copy-link-action:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

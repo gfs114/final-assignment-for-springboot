@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getUserInfo, isLoggedIn } from '../utils/auth.js'
 
-const whitePass = ['/', '/devices', '/category', '/device', '/compare', '/articles', '/article', '/login', '/register', '/403']
+const whitePass = ['/', '/devices', '/category', '/device', '/compare', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 
 function isWhitePass(path) {
   return whitePass.some((item) => (item === '/' ? path === '/' : path === item || path.startsWith(`${item}/`)))
@@ -32,6 +32,17 @@ const routes = [
     path: '/compare',
     component: () => import('../views/showcase/CompareView.vue'),
     meta: { title: '参数对比' }
+  },
+  {
+    path: '/annual-2026',
+    component: () => import('../views/showcase/AnnualPhonesView.vue'),
+    meta: { title: '2026年度手机' }
+  },
+  {
+    path: '/annual-2026/explore/:slug',
+    name: 'annual-phone-explore',
+    component: () => import('../views/showcase/AnnualPhoneExploreView.vue'),
+    meta: { title: '3D 探索 · 2026年度手机', standalone: true }
   },
   {
     path: '/articles',

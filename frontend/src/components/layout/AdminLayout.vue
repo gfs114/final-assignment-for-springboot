@@ -139,9 +139,9 @@ nav a,
 }
 
 nav a.active {
-  border-inline-start-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--text-primary);
+  border-inline-start-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  color: var(--color-selection-strong);
   font-weight: 700;
 }
 

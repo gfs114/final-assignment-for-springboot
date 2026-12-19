@@ -12,6 +12,7 @@ const NAVIGATION_LOCK_MS = 500
 const route = useRoute()
 const scrollerRef = ref(null)
 const activeIndex = ref(normalizeSlide(route.query.slide))
+const scrollPosition = ref(activeIndex.value)
 const slideElements = []
 
 let scrollFrame = null
@@ -22,8 +23,22 @@ let navigationLockedUntil = 0
 
 const activePhone = computed(() => annualPhones2026[activeIndex.value] || annualPhones2026[0])
 const progressStyle = computed(() => ({
-  inlineSize: `${((activeIndex.value + 1) / TOTAL) * 100}%`
+  inlineSize: `${((scrollPosition.value + 1) / TOTAL) * 100}%`
 }))
+const deckStyle = computed(() => {
+  const position = Math.min(TOTAL - 1, Math.max(0, scrollPosition.value))
+  const fromIndex = Math.floor(position)
+  const toIndex = Math.min(TOTAL - 1, fromIndex + 1)
+  const amount = position - fromIndex
+  const from = annualPhones2026[fromIndex].palette
+  const to = annualPhones2026[toIndex].palette
+  return {
+    '--slide-accent': mixColor(from.accent, to.accent, amount),
+    '--slide-back': mixColor(from.back, to.back, amount),
+    '--slide-frame': mixColor(from.frame, to.frame, amount),
+    '--slide-ink-base': mixColor(from.ink, to.ink, amount)
+  }
+})
 
 function normalizeSlide(value) {
   const raw = Array.isArray(value) ? value[0] : value
@@ -34,6 +49,37 @@ function normalizeSlide(value) {
 
 function pad(value) {
   return String(value).padStart(2, '0')
+}
+
+function clamp01(value) {
+  return Math.min(1, Math.max(0, value))
+}
+
+function parseColor(value) {
+  if (typeof value !== 'string') return null
+  const hex = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+  if (hex) {
+    const digits = hex[1].length === 3
+      ? hex[1].split('').map((digit) => digit + digit).join('')
+      : hex[1]
+    const parsed = Number.parseInt(digits, 16)
+    return [(parsed >> 16) & 255, (parsed >> 8) & 255, parsed & 255]
+  }
+  const rgb = value.trim().match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i)
+  return rgb ? rgb.slice(1, 4).map(Number) : null
+}
+
+function mixColor(from, to, amount) {
+  const fromRgb = parseColor(from)
+  const toRgb = parseColor(to)
+  const ratio = clamp01(amount)
+  if (!fromRgb || !toRgb) {
+    return `color-mix(in srgb, ${from}, ${to} ${ratio * 100}%)`
+  }
+  const channels = fromRgb.map((channel, index) => (
+    Math.round(channel + (toRgb[index] - channel) * ratio)
+  ))
+  return `rgb(${channels.join(', ')})`
 }
 
 function slideStyle(phone) {
@@ -62,25 +108,37 @@ function setSlideRef(element, index) {
   slideElements[index] = element
 }
 
+function getScrollPosition(scroller) {
+  const firstSlide = slideElements[0]
+  if (!firstSlide) return activeIndex.value
+  if (scroller.scrollTop <= firstSlide.offsetTop) return 0
+  for (let index = 1; index < slideElements.length; index += 1) {
+    const slide = slideElements[index]
+    const previousSlide = slideElements[index - 1]
+    if (!slide || !previousSlide) continue
+    if (scroller.scrollTop < slide.offsetTop) {
+      const distance = slide.offsetTop - previousSlide.offsetTop
+      if (distance <= 0) return index - 1
+      return index - 1 + clamp01((scroller.scrollTop - previousSlide.offsetTop) / distance)
+    }
+  }
+  return TOTAL - 1
+}
+
+function updateScrollState() {
+  const scroller = scrollerRef.value
+  if (!scroller) return
+  const position = getScrollPosition(scroller)
+  scrollPosition.value = position
+  const nearest = Math.min(TOTAL - 1, Math.max(0, Math.round(position)))
+  if (nearest !== activeIndex.value) activeIndex.value = nearest
+}
+
 function onScroll() {
   if (scrollFrame !== null) return
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = null
-    const scroller = scrollerRef.value
-    if (!scroller) return
-    const position = scroller.scrollTop
-    let nearest = activeIndex.value
-    let nearestDistance = Number.POSITIVE_INFINITY
-    for (let index = 0; index < slideElements.length; index += 1) {
-      const slide = slideElements[index]
-      if (!slide) continue
-      const distance = Math.abs(slide.offsetTop - position)
-      if (distance < nearestDistance) {
-        nearestDistance = distance
-        nearest = index
-      }
-    }
-    if (nearest !== activeIndex.value) activeIndex.value = nearest
+    updateScrollState()
   })
 }
 
@@ -160,9 +218,11 @@ onMounted(async () => {
   if (!scroller) return
   const initialSlide = slideElements[activeIndex.value]
   if (initialSlide) scroller.scrollTop = initialSlide.offsetTop
+  updateScrollState()
   scroller.addEventListener('scroll', onScroll, { passive: true })
   scroller.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', updateScrollState)
 })
 
 onBeforeUnmount(() => {
@@ -177,6 +237,7 @@ onBeforeUnmount(() => {
   scrollerRef.value?.removeEventListener('scroll', onScroll)
   scrollerRef.value?.removeEventListener('wheel', onWheel)
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', updateScrollState)
 })
 
 watch(() => route.query.slide, (value) => {
@@ -186,6 +247,7 @@ watch(() => route.query.slide, (value) => {
   const slide = slideElements[next]
   if (!slide) return
   scroller.scrollTop = slide.offsetTop
+  updateScrollState()
 })
 </script>
 
@@ -261,7 +323,7 @@ watch(() => route.query.slide, (value) => {
       </section>
     </div>
 
-    <footer class="deck-bar" :style="slideStyle(activePhone)" aria-label="年度手机导航">
+    <footer class="deck-bar" :style="deckStyle" aria-label="年度手机导航">
       <div class="deck-bar-info">
         <span class="deck-bar-label">2026 年度手机</span>
         <span class="deck-bar-divider" aria-hidden="true"></span>
@@ -327,7 +389,7 @@ watch(() => route.query.slide, (value) => {
   position: relative;
   block-size: 100%;
   min-block-size: 0;
-  padding-block-end: var(--dock-clearance);
+  background: var(--bg-page);
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
@@ -404,7 +466,7 @@ watch(() => route.query.slide, (value) => {
   inline-size: min(100%, var(--container-max));
   block-size: 100%;
   margin-inline: auto;
-  padding: clamp(0.9rem, 2.4vh, 1.75rem) clamp(1rem, 4vw, 3rem) clamp(1rem, 2.8vh, 2rem);
+  padding: clamp(0.9rem, 2.4vh, 1.75rem) clamp(1rem, 4vw, 3rem) calc(clamp(1rem, 2.8vh, 2rem) + var(--dock-clearance));
   box-sizing: border-box;
 }
 
@@ -676,7 +738,11 @@ watch(() => route.query.slide, (value) => {
   padding: 0.55rem 0.6rem 0.55rem 1rem;
   border: 1px solid color-mix(in srgb, var(--slide-accent) 38%, var(--border-color));
   border-radius: 1.2rem;
-  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--slide-accent) 20%, var(--bg-surface) 80%),
+    color-mix(in srgb, var(--slide-back) 14%, var(--bg-surface) 86%)
+  );
   box-shadow:
     0 1.25rem 3rem rgb(0 0 0 / 18%),
     0 0.25rem 0.75rem rgb(0 0 0 / 10%),
@@ -762,7 +828,6 @@ watch(() => route.query.slide, (value) => {
   border-radius: inherit;
   background: var(--slide-accent);
   box-shadow: 0 0 0.75rem color-mix(in srgb, var(--slide-accent) 55%, transparent);
-  transition: inline-size var(--dur-normal) var(--ease-out);
 }
 
 .deck-progress-count {
@@ -844,7 +909,7 @@ watch(() => route.query.slide, (value) => {
 
 @media (max-height: 720px) and (min-width: 56.01rem) {
   .slide-frame {
-    padding-block: 0.9rem 1.05rem;
+    padding-block: 0.9rem calc(1.05rem + var(--dock-clearance));
     gap: 0.7rem;
   }
 
@@ -917,7 +982,7 @@ watch(() => route.query.slide, (value) => {
 
   .slide-frame {
     gap: 0.45rem;
-    padding: 0.65rem 0.875rem 0.85rem;
+    padding: 0.65rem 0.875rem calc(0.85rem + var(--dock-clearance));
   }
 
   .slide-topline {

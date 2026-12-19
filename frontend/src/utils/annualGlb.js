@@ -1,5 +1,6 @@
 import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Raycaster, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { applyAnnualModelDetails } from './annualModelDetails.js'
 import { createMateXtDisplay } from './mateXtDisplay.js'
 import { createFoldDisplay } from './foldDisplay.js'
 import { createPhoneDisplay } from './phoneDisplay.js'
@@ -193,6 +194,7 @@ function createGimbal(head, tilt) {
 export async function loadAnnualGlb(phone) {
   const url = `${import.meta.env.BASE_URL}models/annual/${phone.slug}.glb`
   const { scene, animations } = await new GLTFLoader().loadAsync(url)
+  applyAnnualModelDetails(scene, phone)
   const root = new Group()
   const holder = new Group()
   root.add(holder)

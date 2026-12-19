@@ -1,5 +1,7 @@
 import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
 import { harmony, harmonyDock } from './foldHome.js'
+import { createValley, drawClock, drawValley } from './mateXtLock.js'
+import { desktopFont } from './harmonyFonts.js'
 
 const PANEL = 384
 const HEIGHT = 816
@@ -12,62 +14,27 @@ function surface(width) {
   return canvas.getContext('2d')
 }
 
-// 只绘制一次远山与流光，折叠时沿山谷中心重新取景。
-function wallpaper() {
-  const ctx = surface(WIDTH)
-  let seed = 818
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-  const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT)
-  sky.addColorStop(0, '#0c0a12')
-  sky.addColorStop(0.55, '#211332')
-  sky.addColorStop(1, '#08070e')
-  ctx.fillStyle = sky
+function paintLock(ctx, layers, time, inner, outer) {
+  // 内翼转到侧面时，时分先错开、再上下对齐，随后跟随取景中心移到左翼。
+  const stack = MathUtils.smoothstep(inner, 53, 105)
+  const compact = MathUtils.smoothstep(inner, 106, 163)
+  const width = WIDTH - PANEL * (MathUtils.smoothstep(inner, 80, 114) + compact)
+  ctx.fillStyle = '#080711'
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  for (const side of [-1, 1]) {
-    ctx.save()
-    ctx.translate(WIDTH / 2, 0)
-    ctx.scale(side, 1)
-    ctx.globalCompositeOperation = 'lighter'
-    for (let i = 0; i < 630; i++) {
-      const t = i / 630
-      const curl = Math.sin(27 * t) * 18 + Math.cos(49 * t) * 7
-      const light = 0.4 + 0.6 * Math.cos(17 * t + side) ** 2
-      ctx.beginPath()
-      ctx.moveTo(-100, 523 + 72 * t)
-      ctx.bezierCurveTo(196, 464 + 123 * t + curl, 171 + 312 * t, 210 + curl, 300 + 790 * t, -130 + 650 * t)
-      ctx.strokeStyle = t < 0.23 ? '#e6dcff' : t < 0.62 ? '#ad7de8' : '#7b42da'
-      ctx.globalAlpha = (0.018 + random() ** 4 * 0.16) * light
-      ctx.lineWidth = 0.45 + random() ** 3 * 5
-      ctx.stroke()
-    }
-    ctx.restore()
+  drawValley(ctx, layers, width, compact)
+  drawClock(ctx, time, width / 2, stack, compact)
+  // 外翼翻过侧面才交接，合盖时内外屏共用同一构图。
+  if (outer > 90) {
+    ctx.fillStyle = '#050409'
+    ctx.fillRect(0, 0, PANEL, HEIGHT)
   }
-  for (let layer = 0; layer < 6; layer++) {
-    const base = 469 + layer * 48
-    const ridge = x => base + Math.sin(x / 154 + layer * 1.3) * 24
-      - 90 * (x / WIDTH - 0.5) ** 2 + 9 * Math.cos(x / 73 + layer)
-    const shade = ctx.createLinearGradient(0, base - 40, 0, base + 65)
-    shade.addColorStop(0, layer % 2 ? '#765594' : '#3f2a62')
-    shade.addColorStop(0.4, '#211734')
-    shade.addColorStop(1, '#090911')
-    ctx.fillStyle = shade
-    ctx.beginPath()
-    ctx.moveTo(0, HEIGHT)
-    for (let x = 0; x <= WIDTH; x += 2) ctx.lineTo(x, ridge(x) + random() * 3)
-    ctx.lineTo(WIDTH, HEIGHT)
-    ctx.fill()
-    ctx.fillStyle = '#e6d9ff'
-    for (let i = 0; i < 4200; i++) {
-      const x = random() * WIDTH
-      ctx.globalAlpha = random() * (0.5 - layer * 0.06)
-      ctx.fillRect(x, ridge(x) + random() ** 3 * 46, random() * 2, 1)
-    }
-    ctx.globalAlpha = 1
-  }
-  return ctx.canvas
+}
+
+function cameraHole(ctx) {
+  ctx.fillStyle = '#030308'
+  ctx.beginPath()
+  ctx.arc(PANEL / 2, 24, 10, 0, Math.PI * 2)
+  ctx.fill()
 }
 
 // 缓存整页和底栏。拖动关节时仅需合成少量图层，无需逐帧重画所有图标。
@@ -94,10 +61,6 @@ function paintHome(ctx, background, cards, dock, cover, inner, compact, outer) {
     ctx.fillRect(0, 0, PANEL, HEIGHT)
   }
   ctx.globalAlpha = 1
-  ctx.fillStyle = '#030308'
-  ctx.beginPath()
-  ctx.arc(PANEL / 2, 24, 10, 0, Math.PI * 2)
-  ctx.fill()
 }
 
 export function createMateXtDisplay(scene) {
@@ -107,7 +70,11 @@ export function createMateXtDisplay(scene) {
   })
   if (!screens.length) return null
   const ctx = surface(WIDTH + PANEL)
-  const background = wallpaper()
+  const layers = createValley(surface, WIDTH, HEIGHT)
+  const background = surface(WIDTH)
+  drawValley(background, layers, WIDTH, 0)
+  background.fillStyle = '#1009234d'
+  background.fillRect(0, 0, WIDTH, HEIGHT)
   const texture = new CanvasTexture(ctx.canvas)
   texture.flipY = false
   texture.colorSpace = SRGBColorSpace
@@ -129,41 +96,57 @@ export function createMateXtDisplay(scene) {
   const cover = surface(PANEL)
   const cards = surface(WIDTH)
   const dock = surface(700)
-  let lastMinute = -1
-  let previous = -1
-  let previousCompact = -1
-  let brightness = -1
-  return function updateDisplay(inner, outer, now = new Date()) {
-    const minute = now.toDateString() + now.getHours() + ':' + now.getMinutes()
-    const timeChanged = minute !== lastMinute
-    const amount = MathUtils.smootherstep(inner, 10, 90)
-    const compact = MathUtils.smootherstep(inner, 93, 145)
-    const light = MathUtils.smootherstep(outer, 16, 104)
-    if (!timeChanged && amount === previous && compact === previousCompact && brightness === light) return false
-    if (timeChanged) {
-      cards.clearRect(0, 0, WIDTH, HEIGHT)
-      harmony(cards, now, 3)
-      dock.clearRect(0, 0, dock.canvas.width, HEIGHT)
-      harmonyDock(dock, now, false)
-      cover.drawImage(background, -PANEL / 4, 0, PANEL * 1.5, HEIGHT)
-      harmony(cover, now, 1)
-      cover.save()
-      cover.translate(21, 0)
-      harmonyDock(cover, now, true)
-      cover.restore()
-      lastMinute = minute
+  for (const layer of [cards, dock, cover]) layer.canvas.style.fontFamily = desktopFont
+  let lastMinute, lastInner, lastOuter, lastDesktop
+  return function updateDisplay(inner, outer, now = new Date(), desktop = false) {
+    const time = [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, '0')).join('')
+    const minute = now.toDateString() + time
+    const refresh = minute !== lastMinute || desktop !== lastDesktop
+    // 锁屏只在构图变化或外翼换面时上传贴图。旋转和折痕仍由实际角度驱动。
+    if (!desktop) {
+      inner = MathUtils.clamp(inner, 53, 163)
+      outer = outer > 90 ? 180 : 0
     }
-    paintHome(ctx, background, cards.canvas, dock.canvas, cover.canvas, amount, compact, light)
-    previous = amount
-    previousCompact = compact
-    if (timeChanged || brightness !== light) {
-      brightness = light
+    if (!refresh && inner === lastInner && outer === lastOuter) return false
+
+    if (refresh) {
+      drawValley(cover, layers, PANEL, 1)
+      if (desktop) {
+        cards.clearRect(0, 0, WIDTH, HEIGHT)
+        harmony(cards, now, 3)
+        dock.clearRect(0, 0, dock.canvas.width, HEIGHT)
+        harmonyDock(dock, now, false)
+        cover.fillStyle = '#1009234d'
+        cover.fillRect(0, 0, PANEL, HEIGHT)
+        harmony(cover, now, 1)
+        cover.save()
+        cover.translate(21, 0)
+        harmonyDock(cover, now, true)
+        cover.restore()
+      } else {
+        drawClock(cover, time, PANEL / 2, 1, 1)
+      }
+    }
+
+    if (desktop) {
+      paintHome(ctx, background.canvas, cards.canvas, dock.canvas, cover.canvas,
+        MathUtils.smootherstep(inner, 10, 90), MathUtils.smootherstep(inner, 93, 145),
+        MathUtils.smootherstep(outer, 16, 104))
+    } else {
+      paintLock(ctx, layers, time, inner, outer)
+    }
+    cameraHole(ctx)
+    if (refresh || outer !== lastOuter) {
       ctx.fillStyle = '#050409'
       ctx.fillRect(WIDTH, 0, PANEL, HEIGHT)
-      ctx.globalAlpha = light
+      ctx.globalAlpha = desktop ? MathUtils.smootherstep(outer, 16, 104) : Number(outer > 90)
       ctx.drawImage(cover.canvas, WIDTH, 0)
       ctx.globalAlpha = 1
     }
+    lastMinute = minute
+    lastDesktop = desktop
+    lastInner = inner
+    lastOuter = outer
     texture.needsUpdate = true
     return true
   }

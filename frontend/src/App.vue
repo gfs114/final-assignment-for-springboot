@@ -40,7 +40,7 @@ watch(() => authState.value.token, (token) => {
 </script>
 
 <template>
-  <router-view v-if="isAdmin || isAuthPage" />
+  <router-view v-if="isAdmin || isAuthPage || route.meta.standalone" />
   <template v-else>
     <AppHeader />
     <main id="main-content" tabindex="-1">

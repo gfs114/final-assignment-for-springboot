@@ -7,32 +7,6 @@ const HEIGHT = 600
 const COVER = 392
 const { lerp, smootherstep } = MathUtils
 
-// 录屏里的外屏约为 2:3。把上下边框各向中间收 24 mm，保留原有镜头、
-// 按键和圆角的尺寸。铰链沿 Y 轴，所有网格顶点的 Y 坐标都相对机身中线。
-function fitWideBody(scene) {
-  const adjusted = new Set()
-  scene.traverse(({ geometry, material }) => {
-    if (!geometry || adjusted.has(geometry)) return
-    adjusted.add(geometry)
-    const { position, uv } = geometry.attributes
-    const screen = ['Interior', 'Exterior'].includes(material.name)
-    for (let i = 0; i < position.count; i++) {
-      const oldY = position.getY(i)
-      // 边框、相机岛和底部接口整体平移。中段的侧键和铰链装饰保留原长。
-      const sideKey = position.getX(i) > 0.035 && oldY > 0.006 && oldY < 0.041
-      let y = oldY
-      if (sideKey) y -= 0.012
-      else if (Math.abs(oldY) > 0.035) y -= Math.sign(oldY) * 0.024
-      position.setY(i, y)
-      if (screen) uv.setY(i, 0.5 - y / 0.105)
-    }
-    position.needsUpdate = true
-    if (screen) uv.needsUpdate = true
-    geometry.computeBoundingBox()
-    geometry.computeBoundingSphere()
-  })
-}
-
 const apps = [
   '图库', '游戏中心', '计算器', '手机管家',
   '小米社区', '时钟', '商城', '设置',
@@ -104,8 +78,9 @@ function innerHome(c, time, now, t) {
   const w = lerp(HEIGHT, WIDTH, t)
   const h = lerp(WIDTH, HEIGHT, t)
   c.save()
-  c.translate(-w / 2, -h / 2)
-  status(c, w, time)
+  // 转为竖屏时，右上角的前摄移至左上角，状态栏随之让位。
+  c.translate(-w / 2 + (1 - t) * 26, -h / 2)
+  status(c, w - 26, time)
   c.restore()
   const size = lerp(62, 48, t)
   apps.forEach((name, i) => {
@@ -142,14 +117,13 @@ function draw(screen, time, now, progress) {
   const { ctx, cover, background, texture } = screen
   const width = cover ? COVER : WIDTH
   ctx.drawImage(background, 0, 0, width, HEIGHT)
-  box(ctx, 0, 0, width, HEIGHT, 0, gradient(ctx, 0, HEIGHT, '#200b2499', '#100e24a6'))
+  box(ctx, 0, 0, width, HEIGHT, 0, gradient(ctx, 0, HEIGHT, '#18050b66', '#18081888'))
   if (cover) coverHome(ctx, time, now)
   else innerHome(ctx, time, now, progress)
   texture.needsUpdate = true
 }
 
-export function createXiaomiFold(scene, screens) {
-  fitWideBody(scene)
+export function createXiaomiFold(screens) {
   const outer = screens.find(screen => screen.cover)
   const inner = screens.find(screen => !screen.cover)
   configure(outer, COVER)

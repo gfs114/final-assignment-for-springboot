@@ -1,11 +1,11 @@
-// 只在分钟变化时重绘桌面。折叠时由显卡采样纹理的低分辨率层，固定半屏始终清晰。
-export function bindHandoff(material, cover, vertical = false) {
+// iPhone Duo 的开合透视效果，固定半屏始终清晰。
+export function bindHandoff(material, cover) {
   const angle = { value: 0 }
-  material.customProgramCacheKey = () => ['fold', cover, vertical].join('-')
+  material.customProgramCacheKey = () => `duo-handoff-${cover}`
   material.onBeforeCompile = shader => {
     shader.uniforms.foldAngle = angle
     const transition = cover
-      ? `float opening = ${vertical ? 'min(foldAngle, 180.0 - foldAngle)' : '180.0 - foldAngle'};
+      ? `float opening = 180.0 - foldAngle;
          float delay = (1.0 - positionOnPage) * 24.0;
          float blur = smoothstep(delay, delay + 24.0, opening);
          float light = 1.0 - smoothstep(5.0, 67.0, opening);`
@@ -16,7 +16,7 @@ export function bindHandoff(material, cover, vertical = false) {
     shader.fragmentShader = 'uniform float foldAngle;\n' + shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `vec2 uv = vEmissiveMapUv;
-      float positionOnPage = uv.${vertical ? 'y' : 'x'};
+      float positionOnPage = uv.x;
       ${transition}
       vec3 color = texture2D(emissiveMap, uv).rgb;
       if (blur > 0.0) {

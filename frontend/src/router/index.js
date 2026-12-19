@@ -39,6 +39,12 @@ const routes = [
     meta: { title: '2026年度手机' }
   },
   {
+    path: '/annual-2026/explore/:slug',
+    name: 'annual-phone-explore',
+    component: () => import('../views/showcase/AnnualPhoneExploreView.vue'),
+    meta: { title: '3D 探索 · 2026年度手机', standalone: true }
+  },
+  {
     path: '/articles',
     component: () => import('../views/showcase/ArticleListView.vue'),
     meta: { title: '评测资讯' }

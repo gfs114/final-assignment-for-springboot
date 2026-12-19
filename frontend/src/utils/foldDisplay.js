@@ -1,7 +1,6 @@
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { createDuoScreen } from './iphoneDuoDisplay.js'
 import { desktops } from './foldHome.js'
-import { bindHandoff } from './foldHandoff.js'
 import { createXiaomiFold } from './xiaomiFoldDisplay.js'
 
 // 两块内屏共用完整壁纸的左右或上下区域，外屏有独立的尺寸和朝向。
@@ -31,15 +30,20 @@ function createScreen({ material, ctx, background, cover, texture }, phone) {
   canvas.width = widthUI * 2
   canvas.height = heightUI * 2
   ctx.scale(2, 2)
-  const fold = bindHandoff(material, cover, vertical)
+  const brightness = material.emissiveIntensity
   let previous = ''
   function paint(time, angle, now) {
-    const moved = fold.value !== angle
-    fold.value = angle
-    // 翻盖机越过侧面时翻正外屏，镜头避让区随之换边。
-    const reversed = cover && vertical && angle < 90
+    // Fold Wide 和 razr 的整块内屏保持清晰，接近合盖时直接切屏。
+    // 展平的 razr 仍可翻到背面查看外屏，镜头避让区随之换边。
+    const closed = angle >= 165
+    const reversed = cover && vertical && angle <= 15
+    const lit = cover ? closed || reversed : !closed
+    const intensity = lit ? brightness : 0
+    const switched = material.emissiveIntensity !== intensity
+    material.emissiveIntensity = intensity
+    if (!lit) return switched
     const key = now.toDateString() + time + reversed
-    if (key === previous) return moved
+    if (key === previous) return switched
     previous = key
     ctx.save()
     if (reversed) {
@@ -62,7 +66,7 @@ export async function createFoldDisplay(scene, phone) {
     if (material?.emissiveMap && ['Interior', 'Exterior'].includes(material.name)) materials.add(material)
   })
   const prepared = Array.from(materials, prepareScreen)
-  if (phone.slug === 'xiaomi-18-fold') return createXiaomiFold(scene, prepared)
+  if (phone.slug === 'xiaomi-18-fold') return createXiaomiFold(prepared)
   const screens = await Promise.all(prepared.map(screen => createScreen(screen, phone)))
   function updateDisplay(angle, now = new Date()) {
     const time = [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')

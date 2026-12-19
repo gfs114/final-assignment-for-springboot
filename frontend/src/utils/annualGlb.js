@@ -1,9 +1,10 @@
 import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Raycaster, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { applyAnnualModelDetails } from './annualModelDetails.js'
 import { createMateXtDisplay } from './mateXtDisplay.js'
 import { createFoldDisplay } from './foldDisplay.js'
+import { bindFoldCreases } from './foldCrease.js'
 import { createPhoneDisplay } from './phoneDisplay.js'
+import { clockFont, loadHarmonyFont } from './harmonyFonts.js'
 
 // 横向大折叠的左页和竖向小折叠的上盖可拖动，另一半保留给整机旋转。
 async function createPairControls(scene, phone) {
@@ -16,6 +17,7 @@ async function createPairControls(scene, phone) {
   const span = new Box3().setFromObject(scene).getSize(new Vector3())[axis]
   const ray = new Raycaster()
   const { updateDisplay, setOrientation } = await createFoldDisplay(scene, phone)
+  const updateCrease = bindFoldCreases(scene, axis, hinge)
   updateDisplay(0)
   return {
     setOrientation,
@@ -31,6 +33,7 @@ async function createPairControls(scene, phone) {
       return null
     },
     pose(degrees) {
+      updateCrease(degrees)
       updateDisplay(degrees)
       const angle = MathUtils.degToRad(degrees) * (vertical ? -1 : 1)
       panel.rotation[rotationAxis] = angle
@@ -42,7 +45,7 @@ async function createPairControls(scene, phone) {
 }
 
 // 以中板为基准识别铰链，翻到内屏后仍然操作按下时选中的实体机翼。
-function createWingControls(scene) {
+async function createWingControls(scene) {
   const inner = scene.getObjectByName('InnerJoint')
   const outer = scene.getObjectByName('OuterJoint')
   if (!inner || !outer) return null
@@ -50,13 +53,21 @@ function createWingControls(scene) {
     .sort((a, b) => a.position.x - b.position.x)
   const bridge = spines[1]?.children.find(node => node.name.startsWith('Telescopic'))
   if (spines.length !== 2 || !bridge) return null
+  await loadHarmonyFont(clockFont)
   const updateDisplay = createMateXtDisplay(scene)
-  updateDisplay?.(0, 0)
+  const updateCrease = bindFoldCreases(scene, 'x', spines[0], spines[1])
+  let desktop = false
+  function updateClock(now) {
+    return updateDisplay?.(-MathUtils.radToDeg(inner.rotation.y), MathUtils.radToDeg(outer.rotation.y), now, desktop)
+  }
+  updateClock()
   const ray = new Raycaster()
   return {
-    updateClock(now) {
-      return updateDisplay?.(-MathUtils.radToDeg(inner.rotation.y), MathUtils.radToDeg(outer.rotation.y), now)
-    },
+    updateClock,
+    setDesktop: updateDisplay && (enabled => {
+      desktop = enabled
+      updateClock()
+    }),
     pick(pointer, camera) {
       ray.setFromCamera(pointer, camera)
       const [hit] = ray.intersectObject(scene)
@@ -67,13 +78,15 @@ function createWingControls(scene) {
       return null
     },
     pose(innerAngle, outerAngle) {
-      updateDisplay?.(innerAngle, outerAngle)
+      updateCrease(innerAngle, outerAngle)
+      updateDisplay?.(innerAngle, outerAngle, undefined, desktop)
       inner.rotation.y = -innerAngle * Math.PI / 180
       outer.rotation.y = outerAngle * Math.PI / 180
       // 护盖沿两面板的角平分线回转，外轴还需收回 2.53 mm 的伸缩行程。
       spines[0].rotation.y = inner.rotation.y / 2
       spines[1].rotation.y = outer.rotation.y / 2
-      bridge.position.z = -0.00253 * outerAngle / 180
+      // 外翼越过直角后再回收护盖，避免半折时穿过柔性屏。
+      bridge.position.z = -0.00253 * MathUtils.smoothstep(outerAngle, 90, 180)
     }
   }
 }
@@ -191,10 +204,49 @@ function createGimbal(head, tilt) {
   }
 }
 
+// WIN2 的扇叶单独旋转。红魔灯带和一加的背板铭文只改变发光强度。
+function createBackEffect(scene) {
+  const rotor = scene.getObjectByName('TurboRotor')
+  const starlight = scene.getObjectByName('Starlight')
+  let light
+  scene.traverse(({ material }) => {
+    if (['PulseRing', 'LiquidLoop', 'StarLight'].includes(material?.name)) light = material
+  })
+  if (!light && !rotor) return null
+  const intensity = light?.emissiveIntensity
+  let time = 0
+  return delta => {
+    if (starlight && !starlight.visible) return false
+    time += delta
+    if (rotor) rotor.rotation.z = -time * 4.2
+    if (light) light.emissiveIntensity = intensity * (1 + 0.45 * Math.sin(time * 2))
+    return true
+  }
+}
+
+// Pixel 的闪光灯和 HiLight 共用一个窗口。只在演示时点亮内嵌的彩色贴图。
+function createHiLight(scene) {
+  let lamp
+  scene.traverse(part => {
+    if (part.material?.name === 'HiLight') lamp = part
+  })
+  if (!lamp) return null
+  const { material } = lamp
+  const unlit = material.color.clone()
+  material.emissiveIntensity = 0
+  material.toneMapped = false
+  let time = 0
+  return (enabled, delta) => {
+    time = enabled ? time + delta : 0
+    if (enabled) material.color.setScalar(0.004)
+    else material.color.copy(unlit)
+    material.emissiveIntensity = enabled ? 0.75 + 0.43 * Math.cos(time * 3) : 0
+  }
+}
+
 export async function loadAnnualGlb(phone) {
   const url = `${import.meta.env.BASE_URL}models/annual/${phone.slug}.glb`
   const { scene, animations } = await new GLTFLoader().loadAsync(url)
-  applyAnnualModelDetails(scene, phone)
   // 屏幕和镜片由各配色共用，备用外壳在 Blender 中缩小收纳于机身内部。
   const shells = phone.model.finishes?.map(({ node }) => scene.getObjectByName(node))
   const setFinish = shells?.every(Boolean) ? index => {
@@ -210,7 +262,7 @@ export async function loadAnnualGlb(phone) {
   holder.add(scene)
   const mixer = new AnimationMixer(scene)
   const wings = phone.model.motion === 'fold'
-    ? (phone.form.panels === 2 ? await createPairControls(scene, phone) : createWingControls(scene))
+    ? await (phone.form.panels === 2 ? createPairControls(scene, phone) : createWingControls(scene))
     : null
   const head = phone.model.motion === 'gimbal' && scene.getObjectByName('Pan')
   const tilt = head && scene.getObjectByName('Tilt')
@@ -232,6 +284,8 @@ export async function loadAnnualGlb(phone) {
   root.userData = {
     motion: phone.model.motion,
     setFinish,
+    updateBackEffect: createBackEffect(scene),
+    updateHiLight: createHiLight(scene),
     updateClock: wings ? wings.updateClock : await createPhoneDisplay(scene, phone),
     wings,
     gimbal,

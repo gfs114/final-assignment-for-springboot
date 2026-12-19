@@ -15,7 +15,8 @@ export function dot(c, x, y, r, color) {
 
 export function text(c, value, x, y, size, color = '#fff', weight = 500, align = 'center') {
   c.fillStyle = color
-  c.font = weight + ' ' + size + 'px "Segoe UI", "Microsoft YaHei", sans-serif'
+  const family = c.canvas.style?.fontFamily || '"Segoe UI", "Microsoft YaHei"'
+  c.font = weight + ' ' + size + 'px ' + family + ', sans-serif'
   c.textAlign = align
   c.textBaseline = 'middle'
   c.fillText(value, x, y)

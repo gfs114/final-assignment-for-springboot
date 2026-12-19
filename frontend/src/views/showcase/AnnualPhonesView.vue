@@ -1,15 +1,17 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import { annualPhones2026 } from '../../data/annualPhones2026.js'
 import PhoneModel3D from '../../components/device/PhoneModel3D.vue'
+import harmonyLicense from '../../assets/harmonyos-sans/LICENSE.txt?url'
 
 const TOTAL = annualPhones2026.length
 const WHEEL_THRESHOLD = 40
 const WHEEL_GESTURE_IDLE_MS = 160
 const NAVIGATION_LOCK_MS = 500
 const route = useRoute()
+const router = useRouter()
 const scrollerRef = ref(null)
 const activeIndex = ref(normalizeSlide(route.query.slide))
 const scrollPosition = ref(activeIndex.value)
@@ -240,10 +242,17 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', updateScrollState)
 })
 
+// 翻页只更新当前历史记录，退出探索时可直接回到原机型。
+watch(activeIndex, (index) => {
+  if (normalizeSlide(route.query.slide) === index) return
+  router.replace({ query: { ...route.query, slide: index + 1 } })
+})
+
 watch(() => route.query.slide, (value) => {
   const scroller = scrollerRef.value
-  if (!scroller) return
+  if (!scroller || route.path !== '/annual-2026') return
   const next = normalizeSlide(value)
+  if (next === activeIndex.value) return
   const slide = slideElements[next]
   if (!slide) return
   scroller.scrollTop = slide.offsetTop
@@ -275,7 +284,10 @@ watch(() => route.query.slide, (value) => {
       >
         <div class="slide-frame">
           <header class="slide-topline">
-            <span class="topline-title">2026 年度手机 · 年度之选</span>
+            <span class="topline-title">2026 年度手机<span :class="{ 'credit-suffix': phone.brand === 'HUAWEI' }"> · 年度之选</span></span>
+            <a v-if="phone.brand === 'HUAWEI'" class="font-credit" :href="harmonyLicense" target="_blank" rel="noopener">
+              <span class="credit-suffix">屏幕字体 </span>HarmonyOS Sans
+            </a>
             <span class="topline-count"><strong>{{ pad(phone.rank) }}</strong> / {{ pad(TOTAL) }}</span>
           </header>
 
@@ -314,9 +326,21 @@ watch(() => route.query.slide, (value) => {
               <span class="stage-halo" aria-hidden="true"></span>
               <PhoneModel3D
                 v-if="Math.abs(activeIndex - index) <= 1"
+                preview
                 :phone="phone"
                 :active="index === activeIndex"
               />
+              <router-link
+                class="explore-link"
+                :to="{ name: 'annual-phone-explore', params: { slug: phone.slug } }"
+                :aria-label="`点击探索 ${phone.name}`"
+              >
+                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                  <path d="M10 10A20 20 0 0 1 44 24l-5-4M38 38A20 20 0 0 1 4 24l5 4" />
+                  <path d="m24 13 10 5.5v11L24 35l-10-5.5v-11zM14 18.5 24 24l10-5.5M24 24v11" />
+                </svg>
+                点击探索
+              </router-link>
             </div>
           </div>
         </div>
@@ -491,6 +515,19 @@ watch(() => route.query.slide, (value) => {
   flex: none;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
+}
+
+.font-credit {
+  flex: none;
+  color: inherit;
+  letter-spacing: normal;
+  text-underline-offset: 0.18em;
+}
+
+@media (max-width: 520px) {
+  .credit-suffix {
+    display: none;
+  }
 }
 
 .topline-count strong {
@@ -723,6 +760,44 @@ watch(() => route.query.slide, (value) => {
 .slide-stage > :deep(.phone-model) {
   position: relative;
   z-index: 1;
+}
+
+.explore-link {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  inline-size: clamp(5.5rem, 13dvh, 7.5rem);
+  aspect-ratio: 1;
+  gap: 0.28em;
+  border-radius: 50%;
+  background: rgb(232 233 235 / 68%);
+  backdrop-filter: blur(3px);
+  box-shadow: inset 0 0 0 1px #fff5, 0 3px 16px #0001;
+  color: #292b30;
+  font-size: clamp(0.82rem, 1.85dvh, 1.05rem);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  transition: background var(--dur-fast);
+}
+
+.explore-link svg {
+  inline-size: 46%;
+}
+
+.explore-link:hover,
+.explore-link:focus-visible {
+  color: #15171a;
+  background: rgb(248 249 250 / 90%);
+}
+
+.explore-link:focus-visible {
+  outline: 3px solid var(--color-selection);
+  outline-offset: 3px;
 }
 
 .deck-bar {
@@ -978,6 +1053,11 @@ watch(() => route.query.slide, (value) => {
 
   .slide-stage {
     order: -1;
+  }
+
+  .explore-link {
+    inline-size: clamp(4rem, 8.8dvh, 5.5rem);
+    font-size: 0.75rem;
   }
 
   .slide-frame {

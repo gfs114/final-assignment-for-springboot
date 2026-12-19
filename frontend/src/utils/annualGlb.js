@@ -193,6 +193,15 @@ function createGimbal(head, tilt) {
 export async function loadAnnualGlb(phone) {
   const url = `${import.meta.env.BASE_URL}models/annual/${phone.slug}.glb`
   const { scene, animations } = await new GLTFLoader().loadAsync(url)
+  // 屏幕和镜片由各配色共用，备用外壳在 Blender 中缩小收纳于机身内部。
+  const shells = phone.model.finishes?.map(({ node }) => scene.getObjectByName(node))
+  const setFinish = shells?.every(Boolean) ? index => {
+    shells.forEach((shell, i) => {
+      shell.visible = i === index
+      shell.scale.setScalar(1)
+    })
+  } : null
+  setFinish?.(0)
   const root = new Group()
   const holder = new Group()
   root.add(holder)
@@ -220,6 +229,7 @@ export async function loadAnnualGlb(phone) {
   scene.scale.multiplyScalar(6.35 / Math.max(size.x, size.y))
   root.userData = {
     motion: phone.model.motion,
+    setFinish,
     updateClock: wings ? wings.updateClock : await createPhoneDisplay(scene, phone),
     wings,
     gimbal,

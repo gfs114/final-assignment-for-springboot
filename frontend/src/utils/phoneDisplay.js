@@ -52,7 +52,8 @@ export async function createPhoneDisplay(scene, phone) {
   })
   if (!front) return null
   const grid = style === 'ios' ? await createIphoneGrid() : null
-  const background = wallpaper(style)
+  // Find X9 Ultra 的铜色弧光壁纸随模型内嵌，换成动态屏幕前保留原图。
+  const background = style === 'oppo' ? front.emissiveMap.image : wallpaper(style)
   const { c, texture } = screen(front, 384, 816)
   const back = rear && screen(rear, 140, 168)
   let previous = ''

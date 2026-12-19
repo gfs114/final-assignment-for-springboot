@@ -38,6 +38,8 @@ const failed = ref(false)
 const dragging = ref(false)
 const foldable = ref(false)
 const imported = ref(false)
+const finishIndex = ref(0)
+const finishes = computed(() => imported.value && model?.userData.setFinish ? props.phone.model.finishes : null)
 const gimbal = ref(false)
 const autoPan = ref(false)
 const panAvailable = ref(false)
@@ -582,6 +584,13 @@ function onKeyDown(event) {
   renderNow()
 }
 
+function selectFinish(index) {
+  finishIndex.value = index
+  model.userData.setFinish(index)
+  orbitResumeAt = performance.now() + 2800
+  renderNow()
+}
+
 function turnAround() {
   gimbalTurn = null
   const side = Math.round(target.y / Math.PI)
@@ -885,7 +894,20 @@ watch(() => props.autoOrbit, (enabled) => {
         </label>
       </div>
       <div class="model-controls" :class="{ 'gimbal-controls': panAvailable && folded }">
-        <p v-if="!panAvailable || !folded" class="model-hint" aria-hidden="true">
+        <div v-if="finishes" class="finish-options" role="group" aria-label="机身配色">
+          <button
+            v-for="(finish, index) in finishes"
+            :key="finish.node"
+            type="button"
+            class="fold-toggle"
+            :aria-pressed="finishIndex === index"
+            @click="selectFinish(index)"
+          >
+            <span :style="{ backgroundColor: finish.color }" aria-hidden="true"></span>
+            {{ finish.label }}
+          </button>
+        </div>
+        <p v-else-if="!panAvailable || !folded" class="model-hint" aria-hidden="true">
           {{ manualFold ? foldHint : imported ? '拖动旋转' : hintText }}<span v-if="canTurnScreen" class="turn-hint">，Shift + 上下拖动转屏</span>
         </p>
         <button v-if="imported" type="button" class="fold-toggle" @click="turnAround">翻面</button>
@@ -1200,6 +1222,29 @@ watch(() => props.autoOrbit, (enabled) => {
 .fold-toggle:hover {
   border-color: var(--color-primary);
   color: var(--color-primary-ink);
+}
+
+.finish-options {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.finish-options .fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-inline: 0.55rem;
+}
+
+.finish-options span {
+  inline-size: 0.85rem;
+  block-size: 0.85rem;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #0002;
+}
+
+.finish-options [aria-pressed="true"] {
+  border-color: currentColor;
 }
 
 .fold-toggle:focus-visible {

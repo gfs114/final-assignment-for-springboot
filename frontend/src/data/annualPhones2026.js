@@ -237,7 +237,13 @@ export const annualPhones2026 = [
     brand: 'OPPO',
     name: 'OPPO Find X9 Ultra',
     slug: 'oppo-find-x9-ultra',
-    model: { yaw: -0.32 },
+    model: {
+      yaw: -0.36, pitch: 0.025, fov: 17,
+      finishes: [
+        { node: 'Tundra', label: '大地苔原', color: '#403d3b' },
+        { node: 'Canyon', label: '绒砂峡谷', color: '#ef9156' }
+      ]
+    },
     released: '2026.04',
     price: '¥7,499 起',
     processor: '高通 骁龙 8 Elite Gen 5',
@@ -250,8 +256,8 @@ export const annualPhones2026 = [
     camera: 'circle',
     image: 'images/phones/oppo-find-x9-ultra.jpg',
     palette: {
-      frame: '#c8a26a',
-      back: '#b35b1f',
+      frame: '#958e88',
+      back: '#393533',
       camera: '#0e0e10',
       screenA: '#2a1206',
       screenB: '#a9581e',

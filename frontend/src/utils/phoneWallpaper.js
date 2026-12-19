@@ -89,13 +89,6 @@ function win(c) {
   light(c, 'M-20 656L326 310Q358 276 341 264', '#ff3663', 3)
 }
 
-function amber(c) {
-  pool(c, 2, 50, 390, 460, ['#ffd5bc', '#ad6a46', '#3b1606', '#170d0a'])
-  pool(c, 366, 597, 338, 438, ['#21130d', '#94684e', '#efba90', '#50240c', '#170b0200'], 0.48)
-  light(c, 'M-20 399C142 304 263 299 334 -20', '#fb821c', 4)
-  light(c, 'M225 840C-53 575 143 219 408 239', '#ffa248', 4)
-}
-
 function origin(c, model) {
   if (model === 'x300') {
     box(c, 0, 0, 384, 816, 0, gradient(c, 0, 816, '#172511', '#859969'))
@@ -194,7 +187,6 @@ export function wallpaper(style) {
     case 'one': violet(c); break
     case 'robot': orbit(c); break
     case 'win': win(c); break
-    case 'oppo': amber(c); break
     case 'x300':
     case 'x500':
     case 'iqoo': origin(c, style); break

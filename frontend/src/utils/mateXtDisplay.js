@@ -1,4 +1,5 @@
 import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
+import { harmony, harmonyDock } from './foldHome.js'
 
 const PANEL = 384
 const HEIGHT = 816
@@ -69,55 +70,30 @@ function wallpaper() {
   return ctx.canvas
 }
 
-// 等宽圆角数字，换分钟或折叠时保持字距稳定。
-const digits = [
-  'M12 0H34Q46 0 46 12V28Q46 40 34 40H12Q0 40 0 28V12Q0 0 12 0Z',
-  'M12 9L27 0V40',
-  'M1 0H35Q46 0 46 10T35 20H11Q0 20 0 31V40H46',
-  'M1 0H35Q45 0 45 10T35 20H12M35 20Q46 20 46 30T35 40H1',
-  'M34 40V0H29L0 25V28H46',
-  'M45 0H2V19H35Q46 19 46 30Q46 40 35 40H1',
-  'M43 0H13Q0 0 0 13V29Q0 40 11 40H35Q46 40 46 30T35 20H0',
-  'M0 0H46V4L17 40',
-  'M12 20Q2 20 2 10T12 0H34Q44 0 44 10T34 20ZM12 20Q0 20 0 30T12 40H34Q46 40 46 30T34 20Z',
-  'M3 40H33Q46 40 46 27V11Q46 0 35 0H11Q0 0 0 10T11 20H46'
-].map(path => new Path2D(path))
-
-function drawPair(ctx, value, x, y, scale) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.scale(scale, scale)
-  ctx.strokeStyle = '#f7f6fc'
-  ctx.lineWidth = 7.5
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  ctx.translate(-53, -20)
-  ctx.stroke(digits[Math.floor(value / 10)])
-  ctx.translate(60, 0)
-  ctx.stroke(digits[value % 10])
-  ctx.restore()
-}
-
-function drawLockScreen(ctx, background, amount, now, cover = false) {
-  const center = WIDTH / 2 - PANEL * amount
-  const width = WIDTH - PANEL * 1.55 * amount
+// 缓存整页和底栏。拖动关节时仅需合成少量图层，无需逐帧重画所有图标。
+function paintHome(ctx, background, cards, dock, cover, inner, compact, outer) {
+  const width = WIDTH - PANEL * inner
   ctx.fillStyle = '#0b0911'
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
-  ctx.drawImage(background, center - width / 2, 0, width, HEIGHT)
-  const stack = MathUtils.smootherstep(amount, 0, 0.57)
-  const scale = 0.96 + 0.42 * amount
-  const gap = 69 * scale * (1 - MathUtils.smootherstep(amount, 0.48, 1))
-  drawPair(ctx, now.getHours(), center - gap, 177 - stack * 12, scale)
-  drawPair(ctx, now.getMinutes(), center + gap, 177 + stack * 78, scale)
-  ctx.globalAlpha = 1 - stack
-  ctx.fillStyle = '#f7f6fc'
-  for (const y of [166, 188]) {
-    ctx.beginPath()
-    ctx.arc(center, y, 4.5, 0, Math.PI * 2)
-    ctx.fill()
+  ctx.drawImage(background, 0, 0, width, HEIGHT)
+  ctx.globalAlpha = 1 - outer
+  ctx.drawImage(cards, 0, 0, 2 * PANEL, HEIGHT, 0, 0, 2 * PANEL, HEIGHT)
+  if (inner < 1) {
+    const scale = 1 - inner * 0.18
+    ctx.globalAlpha *= 1 - inner
+    ctx.drawImage(cards, PANEL * 2, 0, PANEL, HEIGHT, PANEL * 2, HEIGHT * (1 - scale) / 2, PANEL * scale, HEIGHT * scale)
+  }
+  ctx.globalAlpha = 1 - outer
+  ctx.drawImage(dock, (width - dock.width) / 2, 0)
+  // 右翼越过直角后会遮住中板，左栏提前切换为完整的单屏桌面。
+  if (compact > 0) {
+    ctx.globalAlpha = compact
+    ctx.drawImage(cover, 0, 0)
+    ctx.globalAlpha = compact * outer
+    ctx.fillStyle = '#050409'
+    ctx.fillRect(0, 0, PANEL, HEIGHT)
   }
   ctx.globalAlpha = 1
-  if (cover) return
   ctx.fillStyle = '#030308'
   ctx.beginPath()
   ctx.arc(PANEL / 2, 24, 10, 0, Math.PI * 2)
@@ -151,23 +127,35 @@ export function createMateXtDisplay(scene) {
     material.toneMapped = false
   }
   const cover = surface(PANEL)
+  const cards = surface(WIDTH)
+  const dock = surface(700)
   let lastMinute = -1
   let previous = -1
+  let previousCompact = -1
   let brightness = -1
   return function updateDisplay(inner, outer, now = new Date()) {
-    const minute = now.getHours() * 60 + now.getMinutes()
+    const minute = now.toDateString() + now.getHours() + ':' + now.getMinutes()
     const timeChanged = minute !== lastMinute
-    const amount = MathUtils.smootherstep(inner, 48, 156)
-    const light = MathUtils.smootherstep(outer, 50, 90)
-    if (!timeChanged && amount === previous && brightness === light) return false
+    const amount = MathUtils.smootherstep(inner, 10, 90)
+    const compact = MathUtils.smootherstep(inner, 93, 145)
+    const light = MathUtils.smootherstep(outer, 16, 104)
+    if (!timeChanged && amount === previous && compact === previousCompact && brightness === light) return false
     if (timeChanged) {
-      drawLockScreen(cover, background, 1, now, true)
+      cards.clearRect(0, 0, WIDTH, HEIGHT)
+      harmony(cards, now, 3)
+      dock.clearRect(0, 0, dock.canvas.width, HEIGHT)
+      harmonyDock(dock, now, false)
+      cover.drawImage(background, -PANEL / 4, 0, PANEL * 1.5, HEIGHT)
+      harmony(cover, now, 1)
+      cover.save()
+      cover.translate(21, 0)
+      harmonyDock(cover, now, true)
+      cover.restore()
       lastMinute = minute
     }
-    if (timeChanged || amount !== previous) {
-      drawLockScreen(ctx, background, amount, now)
-      previous = amount
-    }
+    paintHome(ctx, background, cards.canvas, dock.canvas, cover.canvas, amount, compact, light)
+    previous = amount
+    previousCompact = compact
     if (timeChanged || brightness !== light) {
       brightness = light
       ctx.fillStyle = '#050409'

@@ -50,6 +50,9 @@ const imageFailed = ref(false)
 const manualFold = ref(false)
 const overWing = ref(false)
 const angles = reactive({ inner: 0, outer: 0 })
+const turnTarget = ref(0)
+const canTurnScreen = computed(() => manualFold.value && !!model?.userData.wings?.setOrientation && angles.inner <= 6)
+const portrait = computed(() => turnTarget.value >= 0.5)
 const singleHinge = computed(() => props.phone.form?.panels === 2)
 const verticalFold = computed(() => props.phone.form?.axis === 'y')
 const wingLabels = computed(() => singleHinge.value
@@ -57,6 +60,7 @@ const wingLabels = computed(() => singleHinge.value
   : { inner: '内翼', outer: '外翼' })
 const foldHint = computed(() => {
   if (singleHinge.value) {
+    if (canTurnScreen.value) return portrait.value ? '上拖下半屏折叠' : '拖左页折叠'
     if (angles.inner > 90) return verticalFold.value ? '向上拖动外屏展开' : '拖动外屏展开'
     return verticalFold.value ? '拖上盖折叠，拖下半部旋转' : '拖折页开合，拖另一侧旋转'
   }
@@ -91,6 +95,7 @@ let gimbalTurn = null
 let pendingLensTurn = false
 let trackingViewer = false
 let wingMotion = null
+let screenTurn = 0
 let holdPose = false
 
 const modelSize = new THREE.Vector3(3, 6.35, 0.4)
@@ -100,12 +105,12 @@ const deviceOffset = new THREE.Vector3()
 const deviceTarget = new THREE.Vector3()
 const rotation = { x: BASE_PITCH, y: START_YAW }
 const target = { x: BASE_PITCH, y: START_YAW }
-const drag = { active: false, pointerId: null, lastX: 0, lastY: 0, wing: null, degreesPerPixel: 0 }
+const drag = { active: false, pointerId: null, lastX: 0, lastY: 0, wing: null, degreesPerPixel: 0, turning: false, foldVertically: false }
 
 function applyRotation() {
   if (!model) return
-  // 重新取景后同一姿态可能被分解出 180° 的滚转角。拖动只控制俯仰和左右转向。
-  model.rotation.set(rotation.x, rotation.y, 0)
+  // 绕机身法线转屏，与查看背面的左右翻转、上下俯仰分开。
+  model.rotation.set(rotation.x, rotation.y, -screenTurn * Math.PI / 2)
 }
 
 function renderFrame() {
@@ -133,17 +138,26 @@ function positionCameraUI() {
   const side = Math.cos(rotation.y)
   button.hidden = foldProgress !== 1 || Math.abs(side) < 0.42 || drag.active
   if (button.hidden) return
-  screenPoint.set(0, side < 0 ? -0.051 : -0.012, side < 0 ? 0.00483 : -0.005)
+  screenPoint.set(0, side < 0 ? -0.042 : -0.012, side < 0 ? 0.00483 : -0.005)
     .applyMatrix4(front.matrixWorld).project(camera)
   button.style.left = (1 + screenPoint.x) * 50 + '%'
   button.style.top = (1 - screenPoint.y) * 50 + '%'
+  // 以屏幕在视口中的实际投影宽度决定是否收起按钮文字。
+  const center = screenPoint.x
+  screenPoint.set(0.03433, -0.042, 0.00483).applyMatrix4(front.matrixWorld).project(camera)
+  button.classList.toggle('compact', side < 0 && Math.abs(screenPoint.x - center) * renderer.domElement.clientWidth < 150)
 }
 
 function applyCamera() {
   if (!camera) return
   const fov = THREE.MathUtils.degToRad(camera.fov)
-  const fitHeight = (modelSize.y + modelSize.z * 0.4) / (2 * Math.tan(fov / 2))
-  const fitWidth = Math.max(modelSize.x, modelSize.z) / (2 * Math.tan(fov / 2) * camera.aspect)
+  // 转屏中途对角线最长，按旋转后的外接矩形留出机身四角。
+  const sin = Math.sin(screenTurn * Math.PI / 2)
+  const cos = Math.cos(screenTurn * Math.PI / 2)
+  const height = modelSize.y * cos + modelSize.x * sin
+  const width = modelSize.x * cos + modelSize.y * sin
+  const fitHeight = (height + modelSize.z * 0.4) / (2 * Math.tan(fov / 2))
+  const fitWidth = Math.max(width, modelSize.z) / (2 * Math.tan(fov / 2) * camera.aspect)
   // 拉折时中板不随包围盒移动，预留机翼朝镜头转动时的空间。
   const distance = Math.max(fitHeight, fitWidth) * 1.14 + (manualFold.value ? 0.95 : 0)
   camera.position.set(0, 0, distance)
@@ -202,7 +216,7 @@ function setupScene() {
   renderer.setClearColor(0x000000, 0)
 
   scene = new THREE.Scene()
-  camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200)
+  camera = new THREE.PerspectiveCamera(props.phone.model?.fov ?? 30, 1, 0.1, 200)
 
   const pmrem = new THREE.PMREMGenerator(renderer)
   const room = new RoomEnvironment()
@@ -243,6 +257,7 @@ async function setupModel() {
       imported.value = true
       scene.environmentIntensity = 0.63
       renderer.toneMappingExposure = 0.88
+      rotation.x = target.x = props.phone.model.pitch ?? BASE_PITCH
       rotation.y = target.y = props.phone.model.yaw
       orbitResumeAt = performance.now() + 2800
     } catch (error) {
@@ -278,11 +293,13 @@ function applyFold() {
 
 function applyWingPose() {
   model.userData.wings.pose(angles.inner, angles.outer)
-  // 小折叠合盖后只有半屏高，平滑放大取景，方便阅读外屏时间。
-  if (verticalFold.value) {
-    const zoom = 1 + 0.48 * THREE.MathUtils.smootherstep(angles.inner, 110, 180)
-    model.scale.setScalar(zoom)
-  }
+  // 合盖至内屏熄灭后恢复外屏朝向，下次展开直接显示横屏双页。
+  if (angles.inner >= 48 && turnTarget.value) turnTarget.value = 0
+  // 合盖时放大外屏，页边转向镜头前收回到展开取景。
+  const coverZoom = props.phone.model.coverZoom ?? (verticalFold.value ? 1.48 : 1)
+  if (coverZoom !== 1) model.scale.setScalar(THREE.MathUtils.lerp(
+    1, coverZoom, THREE.MathUtils.smootherstep(angles.inner, 110, 180)
+  ))
 }
 
 function adjustWing(wing, value) {
@@ -345,6 +362,20 @@ function renderNow() {
   renderFrame()
 }
 
+function turnScreen() {
+  holdPose = true
+  turnTarget.value = portrait.value ? 0 : 1
+  startLoop()
+}
+
+function advanceScreenTurn(delta) {
+  if (screenTurn === turnTarget.value) return
+  const step = reducedMotion || drag.turning ? 1 : delta / 0.46
+  screenTurn = THREE.MathUtils.clamp(turnTarget.value, screenTurn - step, screenTurn + step)
+  model.userData.wings.setOrientation(screenTurn)
+  applyCamera()
+}
+
 function advanceRotation(delta) {
   if (gimbalTurn) {
     gimbalTurn.elapsed += delta
@@ -381,6 +412,7 @@ function tick(now) {
     target.y += AUTO_ORBIT_SPEED * delta * (imported.value ? 0.65 : 1)
   }
   if (wingMotion) advanceWings(delta)
+  advanceScreenTurn(delta)
   // 收回之前先让镜头归中，避免斜着穿进背板。升降期间不改变镜头朝向。
   const canRetract = !head || foldTarget === 1 || foldProgress < 1 || head.park(delta, reducedMotion)
   // 机身翻到背面后再推进云台时间轴，翻面期间保持整机取景。
@@ -414,7 +446,7 @@ function tick(now) {
   }
   renderFrame()
   const needsPan = head && !trackingViewer && foldTarget === 1 && (autoPan.value || head.turning)
-  if (props.active && (moving || wingMotion || foldProgress !== foldTarget || canOrbit || needsPan)) {
+  if (props.active && (moving || wingMotion || screenTurn !== turnTarget.value || foldProgress !== foldTarget || canOrbit || needsPan)) {
     animationFrame = requestAnimationFrame(tick)
   }
 }
@@ -449,7 +481,11 @@ function onPointerDown(event) {
     gimbalTurn = null
     Object.assign(target, rotation)
   }
-  if (manualFold.value) {
+  drag.turning = canTurnScreen.value && event.shiftKey
+  if (drag.turning) {
+    holdPose = true
+    turnTarget.value = screenTurn
+  } else if (manualFold.value) {
     drag.wing = pickWing(event)
     overWing.value = Boolean(drag.wing)
     if (drag.wing) {
@@ -459,7 +495,9 @@ function onPointerDown(event) {
       const span = verticalFold.value
         ? modelSize.y * camera.projectionMatrix.elements[5] * canvas.clientHeight
         : modelSize.x * camera.projectionMatrix.elements[0] * canvas.clientWidth
-      const sign = verticalFold.value ? 1 : direction * (Math.cos(rotation.y) < 0 ? -1 : 1)
+      // 竖屏时左页转到了下方。一次拖动期间保持同一方向，即使途中已越过熄屏角度。
+      drag.foldVertically = verticalFold.value || portrait.value
+      const sign = verticalFold.value ? 1 : portrait.value ? -1 : direction * (Math.cos(rotation.y) < 0 ? -1 : 1)
       drag.degreesPerPixel = sign * 180 / Math.max(80, span * 0.57 / (2 * camera.position.z))
       adjustWing(drag.wing, angles[drag.wing])
       drag.angle = angles[drag.wing]
@@ -490,8 +528,13 @@ function onPointerMove(event) {
   const dy = event.clientY - drag.lastY
   drag.lastX = event.clientX
   drag.lastY = event.clientY
+  if (drag.turning) {
+    turnTarget.value = THREE.MathUtils.clamp(turnTarget.value - dy / (canvasRef.value.clientHeight * 0.38), 0, 1)
+    renderNow()
+    return
+  }
   if (drag.wing) {
-    drag.angle += (verticalFold.value ? dy : dx) * drag.degreesPerPixel
+    drag.angle += (drag.foldVertically ? dy : dx) * drag.degreesPerPixel
     adjustWing(drag.wing, drag.angle)
     if (Math.round(drag.angle) !== angles[drag.wing]) drag.angle = angles[drag.wing]
     return
@@ -507,6 +550,11 @@ function endDrag(event) {
   if (event && event.pointerId !== undefined && event.pointerId !== drag.pointerId) return
   const pointerId = drag.pointerId
   drag.active = false
+  if (drag.turning) {
+    drag.turning = false
+    turnTarget.value = portrait.value ? 1 : 0
+    if (props.active) startLoop()
+  }
   drag.wing = null
   dragging.value = false
   drag.pointerId = null
@@ -699,9 +747,9 @@ onBeforeUnmount(() => {
   cleanupScene()
 })
 
-// 静止的折叠屏也要准时换分钟；切回前台时重新读取设备时间，避免后台定时器延迟。
-watch([manualFold, () => props.active], ([enabled, active], _, onCleanup) => {
-  const updateClock = model?.userData.wings?.updateClock
+// 仅当前展示的模型需要刷新时间。切回前台时立即校准，避免后台定时器延迟。
+watch([imported, () => props.active], ([enabled, active], _, onCleanup) => {
+  const updateClock = model?.userData.updateClock
   if (!enabled || !active || !updateClock) return
   let timer
   function syncClock() {
@@ -782,7 +830,7 @@ watch(() => props.autoOrbit, (enabled) => {
       <canvas
         ref="canvasRef"
         class="model-canvas"
-        :class="{ 'is-dragging': dragging, 'over-wing': overWing, 'vertical-fold': verticalFold }"
+        :class="{ 'is-dragging': dragging, 'over-wing': overWing, 'vertical-fold': verticalFold || portrait, 'portrait-fold': portrait }"
         role="img"
         :tabindex="cameraOpen ? -1 : 0"
         :aria-label="modelLabel"
@@ -816,6 +864,7 @@ watch(() => props.autoOrbit, (enabled) => {
         hidden
         type="button"
         class="camera-launch"
+        aria-label="拍照"
         aria-haspopup="dialog"
         title="使用本机摄像头拍照"
         @click="cameraOpen = true"
@@ -837,9 +886,12 @@ watch(() => props.autoOrbit, (enabled) => {
       </div>
       <div class="model-controls" :class="{ 'gimbal-controls': panAvailable && folded }">
         <p v-if="!panAvailable || !folded" class="model-hint" aria-hidden="true">
-          {{ manualFold ? foldHint : imported ? '拖动旋转' : hintText }}
+          {{ manualFold ? foldHint : imported ? '拖动旋转' : hintText }}<span v-if="canTurnScreen" class="turn-hint">，Shift + 上下拖动转屏</span>
         </p>
         <button v-if="imported" type="button" class="fold-toggle" @click="turnAround">翻面</button>
+        <button v-if="canTurnScreen" type="button" class="fold-toggle" @click="turnScreen">
+          {{ portrait ? '转为横屏' : '转为竖屏' }}
+        </button>
         <button
           v-if="foldable || gimbal"
           type="button"
@@ -1009,6 +1061,24 @@ watch(() => props.autoOrbit, (enabled) => {
   background: #42424c;
 }
 
+.camera-launch.compact {
+  padding: 4px;
+}
+
+.camera-launch.compact span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.camera-launch.compact::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+
 .camera-launch svg {
   width: 1.15rem;
   height: 1.15rem;
@@ -1032,6 +1102,16 @@ watch(() => props.autoOrbit, (enabled) => {
 
 .model-canvas.over-wing.vertical-fold {
   cursor: ns-resize;
+}
+
+.model-canvas.portrait-fold {
+  touch-action: none;
+}
+
+@container (max-width: 32rem) {
+  .turn-hint {
+    display: none;
+  }
 }
 
 .model-canvas:focus-visible {
@@ -1103,6 +1183,7 @@ watch(() => props.autoOrbit, (enabled) => {
 
 .fold-toggle {
   pointer-events: auto;
+  white-space: nowrap;
   cursor: pointer;
   padding: 0.3rem 0.9rem;
   border: 1px solid var(--border-color);

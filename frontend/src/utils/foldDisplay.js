@@ -1,16 +1,14 @@
-import { CanvasTexture, MathUtils, SRGBColorSpace } from 'three'
+import { CanvasTexture, SRGBColorSpace } from 'three'
 import { createDuoScreen } from './iphoneDuoDisplay.js'
+import { desktops } from './foldHome.js'
+import { bindHandoff } from './foldHandoff.js'
+import { createXiaomiFold } from './xiaomiFoldDisplay.js'
 
 // 两块内屏共用完整壁纸的左右或上下区域，外屏有独立的尺寸和朝向。
-function createScreen(material, phone) {
+function prepareScreen(material) {
   const cover = material.name === 'Exterior'
-  const vertical = phone.form.axis === 'y'
-  const darkText = phone.slug === 'samsung-galaxy-z-fold-wide'
   const background = material.emissiveMap.image
-  const { width, height } = background
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
   const ctx = canvas.getContext('2d')
   const texture = new CanvasTexture(canvas)
   texture.flipY = false
@@ -19,42 +17,42 @@ function createScreen(material, phone) {
   material.emissiveMap.dispose()
   material.emissiveMap = texture
   material.toneMapped = false
+  return { material, ctx, background, cover, texture }
+}
+
+function createScreen({ material, ctx, background, cover, texture }, phone) {
+  const vertical = phone.form.axis === 'y'
+  const canvas = ctx.canvas
   if (phone.slug === 'apple-iphone-duo') return createDuoScreen(material, ctx, background, cover)
 
-  const size = Math.round(Math.min(width * 0.24, height * 0.16))
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.font = `500 ${size}px "Segoe UI", sans-serif`
-  ctx.fillStyle = darkText ? '#292239' : '#fff9f7'
-  let previousTime = ''
-  let previousLayout = -1
-  return function paint(time, angle) {
-    // 合盖时上盖会倒转，外屏在经过侧面时换向。内屏时钟提前移到固定半边。
-    const layout = cover ? Number(vertical && angle < 90) : MathUtils.smootherstep(angle, 12, 76)
-    if (previousTime === time && layout === previousLayout) return false
-    previousTime = time
-    previousLayout = layout
+  const desktop = desktops[phone.slug]
+  const widthUI = desktop.width * (cover || vertical ? 1 : 2)
+  const heightUI = desktop.height * (cover || !vertical ? 1 : 2)
+  canvas.width = widthUI * 2
+  canvas.height = heightUI * 2
+  ctx.scale(2, 2)
+  const fold = bindHandoff(material, cover, vertical)
+  let previous = ''
+  function paint(time, angle, now) {
+    const moved = fold.value !== angle
+    fold.value = angle
+    // 翻盖机越过侧面时翻正外屏，镜头避让区随之换边。
+    const reversed = cover && vertical && angle < 90
+    const key = now.toDateString() + time + reversed
+    if (key === previous) return moved
+    previous = key
     ctx.save()
-    if (cover && layout) {
-      ctx.translate(width, height)
+    if (reversed) {
+      ctx.translate(widthUI, heightUI)
       ctx.rotate(Math.PI)
     }
-    ctx.drawImage(background, 0, 0)
-    const shift = cover ? 0 : layout
-    const x = vertical ? 0.5 : 0.5 + 0.25 * shift
-    const y = cover && layout ? 0.7 : 0.22 + (vertical ? 0.49 * shift : 0)
-    ctx.translate(width * x, height * y)
-    if (!vertical) {
-      const scale = 1 - 0.39 * shift
-      ctx.scale(scale, scale)
-    }
-    ctx.shadowColor = darkText ? '#ffffff55' : '#140b2999'
-    ctx.shadowBlur = size * 0.12
-    ctx.fillText(time, 0, 0)
+    ctx.drawImage(background, 0, 0, widthUI, heightUI)
+    desktop.draw(ctx, now, time, cover, reversed)
     ctx.restore()
     texture.needsUpdate = true
     return true
   }
+  return { paint }
 }
 
 export async function createFoldDisplay(scene, phone) {
@@ -63,13 +61,16 @@ export async function createFoldDisplay(scene, phone) {
     const material = part.material
     if (material?.emissiveMap && ['Interior', 'Exterior'].includes(material.name)) materials.add(material)
   })
-  const screens = await Promise.all(Array.from(materials, material => createScreen(material, phone)))
-  return function updateDisplay(angle, now = new Date()) {
+  const prepared = Array.from(materials, prepareScreen)
+  if (phone.slug === 'xiaomi-18-fold') return createXiaomiFold(scene, prepared)
+  const screens = await Promise.all(prepared.map(screen => createScreen(screen, phone)))
+  function updateDisplay(angle, now = new Date()) {
     const time = [now.getHours(), now.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
     let changed = false
-    for (const paint of screens) {
+    for (const { paint } of screens) {
       if (paint(time, angle, now)) changed = true
     }
     return changed
   }
+  return { updateDisplay, setOrientation: screens.find(screen => screen.setOrientation)?.setOrientation }
 }

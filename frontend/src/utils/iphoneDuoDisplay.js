@@ -1,3 +1,7 @@
+import { MathUtils } from 'three'
+import { status as statusBar } from './foldHome.js'
+import { bindHandoff } from './foldHandoff.js'
+
 // 静态图标来源 https://www.apple.com/apps/ 。内外屏共用一套本地素材，日历和时钟按设备时间绘制。
 const apps = [
   ['facetime', 'FaceTime'], ['calendar', '日历'], ['photos', '照片'], ['camera', '相机'],
@@ -118,7 +122,7 @@ function searchIcon(ctx, x, y) {
   ctx.restore()
 }
 
-function home(ctx, images, now, time) {
+function dayCards(ctx, now) {
   box(ctx, 26, 56, 146, 144, 24, '#f9f9ffed')
   box(ctx, 190, 56, 146, 144, 24, '#fffffff0')
   box(ctx, 41, 74, 3, 11, 1.5, '#5450ab')
@@ -135,6 +139,10 @@ function home(ctx, images, now, time) {
   text(ctx, (now.getMonth() + 1) + ' 月', 288, 122, 18)
   box(ctx, 208, 144, 4, 34, 2, '#498bfb')
   text(ctx, '今日安排', 260, 167, 16)
+}
+
+function home(ctx, images, now, time) {
+  dayCards(ctx, now)
   status(ctx, time)
   box(ctx, 349, 217, 58, 310, 29, '#ffffff59')
   box(ctx, 350, 218, 56, 308, 28, '#eeeefa40')
@@ -144,7 +152,7 @@ function home(ctx, images, now, time) {
   searchIcon(ctx, 378, 566)
 }
 
-function widgets(ctx, now) {
+function weekCard(ctx, now) {
   box(ctx, 34, 56, 356, 144, 24, '#fffefdee')
   text(ctx, `${now.getMonth() + 1} 月`, 87, 92, 22, '#da5156', 650)
   for (let j = 0; j < 7; j++) {
@@ -154,6 +162,9 @@ function widgets(ctx, now) {
     if (j === now.getDay()) box(ctx, x - 18, 143, 36, 36, 18, '#f3535b')
     text(ctx, date.getDate(), x, 168, 19, j === now.getDay() ? '#fff' : '#2e3246')
   }
+}
+
+function activityCards(ctx) {
   // 电量、提醒和地图为桌面演示数据，不读取设备隐私信息。
   box(ctx, 34, 220, 168, 146, 24, '#353a394d')
   ctx.save()
@@ -176,6 +187,9 @@ function widgets(ctx, now) {
     box(ctx, 241.5, 271.5 + 28 * j, 11, 11, 6, '#fff')
     text(ctx, label, 297, 283 + 28 * j, 15)
   })
+}
+
+function mapCard(ctx) {
   box(ctx, 34, 386, 356, 144, 24, '#eef0e8')
   ctx.save()
   ctx.clip()
@@ -207,34 +221,61 @@ function widgets(ctx, now) {
   box(ctx, 126, 481, 5, 12, 2, '#fff')
 }
 
-// 只在分钟变化时重绘桌面。折叠时由显卡采样纹理的低分辨率层，右半内屏始终清晰。
-function bindHandoff(material, cover) {
-  const angle = { value: 0 }
-  material.customProgramCacheKey = () => cover ? 'duo-cover' : 'duo-inner'
-  material.onBeforeCompile = shader => {
-    shader.uniforms.duoAngle = angle
-    const transition = cover
-      ? `float opening = 180.0 - duoAngle;
-         float delay = (1.0 - uv.x) * 24.0;
-         float blur = smoothstep(delay, delay + 24.0, opening);
-         float light = 1.0 - smoothstep(5.0, 67.0, opening);`
-      : `float leftPage = 1.0 - step(0.5, uv.x);
-         float delay = (0.5 - uv.x) * 27.0;
-         float blur = leftPage * smoothstep(delay, delay + 35.0, duoAngle);
-         float light = 1.0 - leftPage * smoothstep(33.0, 100.0, duoAngle);`
-    shader.fragmentShader = 'uniform float duoAngle;\n' + shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `vec2 uv = vEmissiveMapUv;
-      ${transition}
-      vec3 color = texture2D(emissiveMap, uv).rgb;
-      if (blur > 0.0) {
-        vec3 soft = textureLod(emissiveMap, uv, 2.0 + blur * 3.7).rgb;
-        color = mix(color, soft, blur);
-      }
-      totalEmissiveRadiance *= color * light;`
-    )
+// 竖屏时将两页的卡片分成两行，避开横向折痕，右侧 Dock 移到底部。
+function portraitHome(ctx, images, now, time) {
+  ctx.save()
+  statusBar(ctx, 610, time)
+  ctx.restore()
+  function placeCard(draw, x, y, left, top, scale) {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(scale, scale)
+    ctx.translate(-left, -top)
+    draw(ctx, now)
+    ctx.restore()
   }
-  return angle
+  placeCard(weekCard, 27, 57, 34, 56, 0.78)
+  placeCard(dayCards, 320, 53, 26, 56, 0.85)
+  placeCard(activityCards, 27, 191, 34, 220, 0.78)
+  placeCard(mapCard, 320, 194, 34, 386, 0.74)
+  box(ctx, 93, 726, 424, 86, 39, '#ffffff65')
+  for (let i = 0; i < apps.length; i++) {
+    const inDock = i >= 16
+    ctx.save()
+    ctx.translate(inDock ? 152 + i % 4 * 102 : 95 + i % 4 * 140,
+      inDock ? 769 : 360 + Math.floor(i / 4) * 94)
+    const size = inDock ? 1.45 : 1.32
+    ctx.scale(size, size)
+    icon(ctx, images, i, 0, 0, now)
+    ctx.restore()
+  }
+  for (let i = 0; i < 3; i++) box(ctx, 287 + i * 15, 697, 6, 6, 3, i ? '#ffffff73' : '#fff')
+  box(ctx, 233, 827, 144, 5, 3, '#fff')
+}
+
+function innerHome(ctx, images, now, time, turn) {
+  ctx.translate(420, 305)
+  ctx.rotate(turn * Math.PI / 2)
+  const scale = 1 - 0.35 * Math.sin(turn * Math.PI)
+  ctx.scale(scale, scale)
+  // 保持壁纸贴合机身，两种布局交叉淡入淡出，手动停在中间也不会只剩壁纸。
+  const blend = MathUtils.smoothstep(turn, 0.32, 0.68)
+  if (blend < 1) {
+    ctx.save()
+    ctx.globalAlpha = 1 - blend
+    ctx.translate(-420, -305)
+    weekCard(ctx, now)
+    activityCards(ctx)
+    mapCard(ctx)
+    ctx.translate(420, 0)
+    home(ctx, images, now, time)
+    ctx.restore()
+  }
+  if (blend > 0) {
+    ctx.globalAlpha = blend
+    ctx.translate(-305, -420)
+    portraitHome(ctx, images, now, time)
+  }
 }
 
 export async function createDuoScreen(material, ctx, background, cover) {
@@ -247,12 +288,10 @@ export async function createDuoScreen(material, ctx, background, cover) {
   ctx.scale(2, 2)
   ctx.textAlign = 'center'
   let previous = ''
-  return function paint(time, degrees, now) {
-    const moved = angle.value !== degrees
-    angle.value = degrees
-    const key = now.toDateString() + time
-    if (previous === key) return moved
-    previous = key
+  let turn = 0
+  let time
+  let now
+  function draw() {
     ctx.drawImage(background, 0, 0, width, height)
     const sky = ctx.createLinearGradient(0, 0, 0, 390)
     sky.addColorStop(0, '#7998d9d9')
@@ -260,13 +299,46 @@ export async function createDuoScreen(material, ctx, background, cover) {
     sky.addColorStop(1, '#f6d4c100')
     box(ctx, 0, 0, width, height, 0, sky)
     ctx.save()
-    if (!cover) {
-      widgets(ctx, now)
-      ctx.translate(420, 0)
-    }
-    home(ctx, images, now, time)
+    if (cover) home(ctx, images, now, time)
+    else innerHome(ctx, images, now, time, turn)
     ctx.restore()
     material.emissiveMap.needsUpdate = true
+  }
+  function paint(clock, degrees, date) {
+    const moved = angle.value !== degrees
+    angle.value = degrees
+    const key = date.toDateString() + clock
+    if (previous === key) return moved
+    previous = key
+    time = clock
+    now = date
+    draw()
     return true
+  }
+  function setOrientation(value) {
+    const next = MathUtils.smootherstep(value, 0.5, 1)
+    if (turn === next) return
+    turn = next
+    draw()
+  }
+  return cover ? { paint } : { paint, setOrientation }
+}
+
+// 直板机的图标沿用同一组本地素材，底栏单独排成横向一行。
+export async function createIphoneGrid() {
+  const images = await loadIcons()
+  return (ctx, now) => {
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'alphabetic'
+    box(ctx, 13, 706, 358, 92, 38, '#ffffff52')
+    for (let i = 0; i < apps.length; i++) {
+      ctx.save()
+      ctx.translate(57 + i % 4 * 90, i >= 16 ? 752 : 298 + Math.floor(i / 4) * 99)
+      ctx.scale(1.42, 1.42)
+      icon(ctx, images, i, 0, 0, now)
+      ctx.restore()
+    }
+    ctx.restore()
   }
 }

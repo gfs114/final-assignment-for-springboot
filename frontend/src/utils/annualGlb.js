@@ -2,6 +2,7 @@ import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Raycaster, Vector3 } 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createMateXtDisplay } from './mateXtDisplay.js'
 import { createFoldDisplay } from './foldDisplay.js'
+import { createPhoneDisplay } from './phoneDisplay.js'
 
 // 横向大折叠的左页和竖向小折叠的上盖可拖动，另一半保留给整机旋转。
 async function createPairControls(scene, phone) {
@@ -13,9 +14,10 @@ async function createPairControls(scene, phone) {
   const rotationAxis = vertical ? 'x' : 'y'
   const span = new Box3().setFromObject(scene).getSize(new Vector3())[axis]
   const ray = new Raycaster()
-  const updateDisplay = await createFoldDisplay(scene, phone)
+  const { updateDisplay, setOrientation } = await createFoldDisplay(scene, phone)
   updateDisplay(0)
   return {
+    setOrientation,
     updateClock(now) {
       return updateDisplay(Math.abs(MathUtils.radToDeg(panel.rotation[rotationAxis])), now)
     },
@@ -218,6 +220,7 @@ export async function loadAnnualGlb(phone) {
   scene.scale.multiplyScalar(6.35 / Math.max(size.x, size.y))
   root.userData = {
     motion: phone.model.motion,
+    updateClock: wings ? wings.updateClock : await createPhoneDisplay(scene, phone),
     wings,
     gimbal,
     duration,

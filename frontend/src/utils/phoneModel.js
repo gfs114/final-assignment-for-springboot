@@ -933,6 +933,7 @@ export function buildPhoneModel(phone) {
 /** 递归释放模型相关的几何体、材质与纹理资源。 */
 export function disposePhoneModel(object) {
   if (!object) return
+  object.userData.release?.()
   object.traverse((child) => {
     if (child.geometry) child.geometry.dispose()
     if (child.material) {

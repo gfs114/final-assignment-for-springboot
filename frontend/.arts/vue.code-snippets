@@ -1,0 +1,22 @@
+{
+  "Vue 3 Script Setup SFC": {
+    "scope": "vue",
+    "prefix": "vue",
+    "body": [
+      "<script setup>",
+      "$1",
+      "</script>",
+      "",
+      "<template>",
+      "  <div>",
+      "    $0",
+      "  </div>",
+      "</template>",
+      "",
+      "<style scoped>",
+      "",
+      "</style>"
+    ],
+    "description": "Vue 3 script setup template"
+  }
+}

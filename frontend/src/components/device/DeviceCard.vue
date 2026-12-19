@@ -281,7 +281,7 @@ async function toggleFavorite() {
 
 .favorite-toggle.active {
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--color-primary-ink);
 }
 
 .favorite-toggle:disabled {
@@ -485,7 +485,7 @@ async function toggleFavorite() {
 
   .favorite-toggle:hover:not(:disabled) {
     border-color: var(--color-primary);
-    color: var(--color-primary);
+    color: var(--color-primary-ink);
   }
 
   .device-card.is-ranked:hover .rank-numeral text {

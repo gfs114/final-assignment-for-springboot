@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
   container-type: inline-size;
   display: grid;
   grid-template-rows: 16% 55% 22% 7%;
-  color: #fafafa;
+  color: #eaf8ff;
   background: #101014;
   text-align: center;
   user-select: none;
@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
   font-size: clamp(11px, 4.9cqw, 17px);
   text-decoration: none;
   cursor: pointer;
-  color: white;
+  color: #eaf8ff;
   background: #ffffff1a;
   white-space: nowrap;
 }
@@ -407,12 +407,12 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 3cqw;
   font-size: 4.5cqw;
-  color: #ffda73;
+  color: #9fdcff;
 }
 
 .phone-screen a, .phone-screen .shutter {
   background: white;
-  color: #17171b;
+  color: #14384a;
 }
 
 .phone-screen .shutter {
@@ -451,7 +451,7 @@ onBeforeUnmount(() => {
 
 .camera-note {
   margin: 0;
-  color: #b7b7c1;
+  color: #9fc9df;
   font-size: clamp(9px, 4cqw, 14px);
 }
 </style>

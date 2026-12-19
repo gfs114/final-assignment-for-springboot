@@ -998,7 +998,7 @@ watch(() => props.autoOrbit, (enabled) => {
   border: 0;
   border-radius: 999px;
   background: #19191ee8;
-  color: white;
+  color: #eaf8ff;
   box-shadow: 0 0 0 1px #ffffff5c, 0 2px 8px #08081821;
   font: inherit;
   font-size: 0.8125rem;
@@ -1118,7 +1118,7 @@ watch(() => props.autoOrbit, (enabled) => {
 
 .fold-toggle:hover {
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--color-primary-ink);
 }
 
 .fold-toggle:focus-visible {

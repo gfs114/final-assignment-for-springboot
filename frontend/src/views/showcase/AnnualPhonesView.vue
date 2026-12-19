@@ -40,7 +40,8 @@ function slideStyle(phone) {
   return {
     '--slide-accent': phone.palette.accent,
     '--slide-back': phone.palette.back,
-    '--slide-frame': phone.palette.frame
+    '--slide-frame': phone.palette.frame,
+    '--slide-ink-base': phone.palette.ink
   }
 }
 
@@ -260,7 +261,7 @@ watch(() => route.query.slide, (value) => {
       </section>
     </div>
 
-    <footer class="deck-bar">
+    <footer class="deck-bar" :style="slideStyle(activePhone)">
       <div class="deck-bar-info">
         <span class="deck-bar-label">2026 年度手机</span>
         <span class="deck-bar-divider" aria-hidden="true"></span>
@@ -332,6 +333,24 @@ watch(() => route.query.slide, (value) => {
 
 .deck-scroll::-webkit-scrollbar {
   display: none;
+}
+
+.phone-slide,
+.deck-bar {
+  --slide-ink: var(--slide-ink-base);
+  --text-primary: var(--slide-ink);
+  --text-secondary: color-mix(in srgb, var(--slide-ink) 88%, var(--bg-page));
+  --text-muted: color-mix(in srgb, var(--slide-ink) 72%, var(--bg-page));
+}
+
+@supports (color: light-dark(#fff, #000)) {
+  .phone-slide,
+  .deck-bar {
+    --slide-ink: light-dark(
+      color-mix(in srgb, var(--slide-ink-base) 45%, #000),
+      color-mix(in srgb, var(--slide-ink-base) 45%, #fff)
+    );
+  }
 }
 
 .phone-slide {
@@ -574,6 +593,9 @@ watch(() => route.query.slide, (value) => {
 .detail-link {
   display: inline-flex;
   align-items: center;
+  border-color: color-mix(in srgb, var(--slide-accent) 55%, var(--border-color));
+  background: color-mix(in srgb, var(--slide-accent) 20%, var(--bg-surface));
+  color: var(--slide-ink);
   text-decoration: none;
 }
 

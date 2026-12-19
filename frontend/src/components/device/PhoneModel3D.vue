@@ -1035,7 +1035,7 @@ watch(() => props.autoOrbit, (enabled) => {
 }
 
 .model-canvas:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 4px;
   border-radius: var(--radius-md);
 }
@@ -1122,7 +1122,7 @@ watch(() => props.autoOrbit, (enabled) => {
 }
 
 .fold-toggle:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

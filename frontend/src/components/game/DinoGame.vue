@@ -247,7 +247,7 @@ onBeforeUnmount(() => {
 }
 
 .dino-canvas:focus-visible {
-  outline: 3px solid var(--color-primary);
+  outline: 3px solid var(--color-selection);
   outline-offset: -3px;
 }
 

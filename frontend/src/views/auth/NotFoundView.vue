@@ -122,7 +122,7 @@ function goBack() {
 }
 
 .not-found-link-action:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 3px;
 }
 

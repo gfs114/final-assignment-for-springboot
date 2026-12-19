@@ -650,7 +650,7 @@ onBeforeUnmount(() => {
 .clear-recent-btn:focus-visible,
 .mine-tabs button:focus-visible,
 .empty-guide-link:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 
@@ -734,7 +734,7 @@ onBeforeUnmount(() => {
 }
 
 .admin-entry:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 3px;
 }
 
@@ -805,8 +805,8 @@ onBeforeUnmount(() => {
 }
 
 .mine-tabs button.active {
-  border-block-end-color: var(--color-primary);
-  color: var(--color-primary-ink);
+  border-block-end-color: var(--color-selection);
+  color: var(--color-selection-strong);
 }
 
 .mine-tabs button:active {
@@ -842,8 +842,8 @@ onBeforeUnmount(() => {
 }
 
 .favorite-card:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-soft);
+  border-color: var(--color-selection);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
 }
 
 .favorite-link {
@@ -855,7 +855,7 @@ onBeforeUnmount(() => {
 }
 
 .favorite-link:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: -3px;
 }
 

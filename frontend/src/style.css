@@ -31,6 +31,12 @@
     --color-primary-soft: #fdebed;
     --color-primary-ink: #1d6f96;
     --color-on-primary: #eaf8ff;
+    --color-selection: #2f83a8;
+    --color-selection-strong: #1d6f96;
+    --color-selection-soft: #e8f5fc;
+    --color-selection-surface: linear-gradient(135deg, var(--color-selection-soft), color-mix(in srgb, var(--color-selection) 8%, var(--bg-surface)));
+    --color-selection-ring: rgb(47 131 168 / 16%);
+    --color-on-selection: #f5fbff;
     --color-diff-bg: #fff4d6;
     --color-danger: #c8101a;
     --color-success: #1f7a3d;
@@ -49,7 +55,7 @@
     --dur-press: 140ms;
     --dur-fast: 180ms;
     --dur-normal: 240ms;
-    accent-color: var(--color-primary);
+    accent-color: var(--color-selection);
     scrollbar-color: #a3a3a3 transparent;
   }
 
@@ -78,6 +84,12 @@
     --color-primary-soft: #361215;
     --color-primary-ink: #7dd3fc;
     --color-on-primary: #eaf8ff;
+    --color-selection: #7dd3fc;
+    --color-selection-strong: #b9e6ff;
+    --color-selection-soft: rgb(125 211 252 / 12%);
+    --color-selection-surface: linear-gradient(135deg, var(--color-selection-soft), color-mix(in srgb, var(--color-selection) 8%, var(--bg-surface)));
+    --color-selection-ring: rgb(125 211 252 / 20%);
+    --color-on-selection: #082f49;
     --color-diff-bg: #2f2414;
     --color-danger: #ff4d58;
     --color-success: #46d369;
@@ -105,6 +117,11 @@
       --color-primary-soft: light-dark(#fdebed, #361215);
       --color-primary-ink: light-dark(#1d6f96, #7dd3fc);
       --color-on-primary: #eaf8ff;
+      --color-selection: light-dark(#2f83a8, #7dd3fc);
+      --color-selection-strong: light-dark(#1d6f96, #b9e6ff);
+      --color-selection-soft: light-dark(#e8f5fc, rgb(125 211 252 / 12%));
+      --color-selection-ring: light-dark(rgb(47 131 168 / 16%), rgb(125 211 252 / 20%));
+      --color-on-selection: light-dark(#f5fbff, #082f49);
       --color-diff-bg: light-dark(#fff4d6, #2f2414);
       --color-danger: light-dark(#c8101a, #ff4d58);
       --color-success: light-dark(#1f7a3d, #46d369);
@@ -192,7 +209,7 @@
   }
 
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 3px solid var(--color-primary);
+    outline: 3px solid var(--color-selection);
     outline-offset: 3px;
   }
 
@@ -205,8 +222,8 @@
   }
 
   ::selection {
-    background: var(--color-primary-soft);
-    color: var(--text-primary);
+    background: var(--color-selection-soft);
+    color: var(--color-selection-strong);
   }
 
   #app {
@@ -456,8 +473,58 @@ html[data-theme="dark"] {
   }
 }
 
-html.dark .el-pagination.is-background .el-pager li.is-active {
-  color: var(--color-on-primary);
+.el-checkbox__input.is-checked .el-checkbox__inner,
+.el-checkbox__input.is-indeterminate .el-checkbox__inner {
+  border-color: var(--color-selection);
+  background-color: var(--color-selection);
+}
+
+.el-checkbox__input.is-checked:not(.is-disabled) .el-checkbox__inner::after {
+  border-color: var(--color-on-selection);
+}
+
+.el-checkbox__input.is-checked + .el-checkbox__label,
+.el-checkbox__input.is-indeterminate + .el-checkbox__label {
+  color: var(--color-selection-strong);
+}
+
+.el-checkbox__input.is-focus .el-checkbox__inner {
+  border-color: var(--color-selection);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+}
+
+.el-switch.is-checked .el-switch__core {
+  border-color: var(--color-selection);
+  background-color: var(--color-selection);
+}
+
+.el-select__wrapper.is-focused,
+.el-input__wrapper.is-focus {
+  box-shadow: 0 0 0 1px var(--color-selection) inset;
+}
+
+.el-select-dropdown__item.is-selected {
+  color: var(--color-selection-strong);
+}
+
+.el-select-dropdown.is-multiple .el-select-dropdown__item.is-selected::after {
+  background-color: var(--color-selection);
+}
+
+.el-tabs__item.is-active {
+  color: var(--color-selection-strong);
+}
+
+.el-tabs__active-bar {
+  background-color: var(--color-selection);
+}
+
+.el-pagination.is-background .el-pager li.is-active,
+.el-pagination.is-background .el-pager li.is-active:hover {
+  border-color: var(--color-selection);
+  background: var(--color-selection);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-on-selection);
   font-weight: 700;
 }
 

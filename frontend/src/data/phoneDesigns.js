@@ -342,26 +342,27 @@ export const PHONE_DESIGNS = {
 
   'xiaomi-18-pro-max': {
     body: { width: 76, height: 163, thickness: 8.5, radius: 10, edge: 'flat' },
-    frame: { color: '#b6b6c2' },
-    back: { color: '#2a34b8', finish: 'glass', color2: '#1a1d78' },
+    frame: { color: '#27366f' },
+    back: { color: '#22357f', finish: 'glass', color2: '#141d4d' },
     screen: { a: '#0d1a8a', b: '#6a78ff' },
     bezel: 1.4,
     cutout: { type: 'punch', fromTop: 7, r: 1.7 },
     camera: {
       shape: 'rect',
-      x: -13,
-      fromTop: 26,
-      width: 44,
-      height: 38,
+      x: 0,
+      fromTop: 26.5,
+      width: 68,
+      height: 43,
       radius: 8,
       raise: 1.8,
-      finish: 'black',
+      finish: 'back',
       lenses: [
-        { x: -11, y: 8.5, r: 6.2 },
-        { x: -11, y: -8.5, r: 6.2 }
+        { x: -23, y: 10, r: 8 },
+        { x: -23, y: -10, r: 8 },
+        { x: 24, y: 0, r: 8 }
       ],
-      display: { x: 8.5, y: 1, w: 17, h: 26, radius: 4, a: '#141d78', b: '#7f8cff' },
-      pill: { x: 0, y: -23.5, w: 20, h: 6.5, radius: 3.25 }
+      display: { x: 5, y: 0, w: 32, h: 39, radius: 4, a: '#141d78', b: '#7f8cff' },
+      pill: { x: -22, y: -29, w: 14, h: 5.6, radius: 2.8 }
     },
     buttons: [
       { side: 'right', y: 38, length: 20 },
@@ -598,26 +599,28 @@ export const PHONE_DESIGNS = {
 
   'redmi-k100-pro-max': {
     body: { width: 76, height: 163, thickness: 8.5, radius: 10, edge: 'flat' },
-    frame: { color: '#a9787f' },
-    back: { color: '#b64a5c', finish: 'matte' },
+    frame: { color: '#8f3a4b' },
+    back: { color: '#7f2338', finish: 'matte' },
     screen: { a: '#2c0b11', b: '#d24d62' },
     bezel: 1.4,
     cutout: { type: 'punch', fromTop: 7, r: 1.7 },
     camera: {
       shape: 'rect',
-      x: -15,
-      fromTop: 25,
-      width: 40,
-      height: 40,
+      x: -11,
+      fromTop: 28.5,
+      width: 43,
+      height: 43,
       radius: 9,
       raise: 1.8,
-      finish: 'black',
+      finish: 'back',
       lenses: [
-        { x: -9, y: 9, r: 6.3 },
-        { x: 9, y: 9, r: 6.3 },
-        { x: -9, y: -9, r: 6.3 },
-        { x: 9, y: -9, r: 6.3 }
-      ]
+        { x: -11, y: 9, r: 7.2 },
+        { x: 4, y: 9, r: 7.2 },
+        { x: -11, y: -9, r: 7.2 },
+        { x: 4, y: -9, r: 7.2 }
+      ],
+      speaker: { x: 16.5, y: 9.5, r: 4 },
+      flash: { x: 16.5, y: -9.5, r: 1.8, ring: true }
     },
     buttons: [
       { side: 'right', y: 38, length: 20 },

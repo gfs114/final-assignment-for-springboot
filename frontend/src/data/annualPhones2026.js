@@ -306,8 +306,8 @@ export const annualPhones2026 = [
     camera: 'square',
     image: 'images/phones/xiaomi-18-pro-max.jpg',
     palette: {
-      frame: '#b6b6c2',
-      back: '#2a34b8',
+      frame: '#27366f',
+      back: '#22357f',
       camera: '#101116',
       screenA: '#0d1a8a',
       screenB: '#6a78ff',
@@ -531,8 +531,8 @@ export const annualPhones2026 = [
     camera: 'square',
     image: 'images/phones/redmi-k100-pro-max.jpg',
     palette: {
-      frame: '#a9787f',
-      back: '#b64a5c',
+      frame: '#8f3a4b',
+      back: '#7f2338',
       camera: '#121014',
       screenA: '#2c0b11',
       screenB: '#d24d62',

@@ -1401,9 +1401,10 @@ onBeforeUnmount(() => {
 }
 
 .hero-secondary.is-active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .billboard-stage-wrap {
@@ -1554,9 +1555,11 @@ onBeforeUnmount(() => {
 }
 
 .dock-tab[aria-current="true"] {
-  border-color: var(--color-primary);
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
+  font-weight: 700;
 }
 
 .dock-tab-index {
@@ -1568,7 +1571,7 @@ onBeforeUnmount(() => {
 }
 
 .dock-tab[aria-current="true"] .dock-tab-index {
-  color: var(--color-primary);
+  color: var(--color-selection);
 }
 
 .dock-tab-name {
@@ -1593,7 +1596,7 @@ onBeforeUnmount(() => {
   display: block;
   inline-size: 0;
   block-size: 100%;
-  background: var(--color-primary);
+  background: var(--color-selection);
   animation: hero-dock-fill 6s linear forwards;
 }
 
@@ -1795,9 +1798,10 @@ onBeforeUnmount(() => {
 }
 
 .hot-tab.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  border-color: var(--color-selection);
+  background: var(--color-selection);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-on-selection);
 }
 
 .hot-board-grid {
@@ -1967,9 +1971,10 @@ onBeforeUnmount(() => {
 }
 
 .rank-compare-btn.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .rank-detail-link {
@@ -2086,9 +2091,10 @@ onBeforeUnmount(() => {
 }
 
 .sub-compare-btn.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
+  border-color: var(--color-selection);
+  background: var(--color-selection-surface);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  color: var(--color-selection-strong);
 }
 
 .media-fallback {
@@ -2665,7 +2671,7 @@ onBeforeUnmount(() => {
   }
 
   .dock-tab[aria-current="true"] .dock-bar {
-    background: var(--color-primary);
+    background: var(--color-selection);
   }
 
   .ruler-cell::after,

@@ -261,7 +261,7 @@ watch(() => route.query.slide, (value) => {
       </section>
     </div>
 
-    <footer class="deck-bar" :style="slideStyle(activePhone)">
+    <footer class="deck-bar" :style="slideStyle(activePhone)" aria-label="年度手机导航">
       <div class="deck-bar-info">
         <span class="deck-bar-label">2026 年度手机</span>
         <span class="deck-bar-divider" aria-hidden="true"></span>
@@ -310,8 +310,10 @@ watch(() => route.query.slide, (value) => {
 
 <style scoped>
 .annual-deck {
+  --dock-clearance: clamp(4.9rem, 8vh, 5.75rem);
+  position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   block-size: calc(100dvh - var(--header-height));
   min-block-size: 0;
   overflow: hidden;
@@ -323,12 +325,15 @@ watch(() => route.query.slide, (value) => {
 
 .deck-scroll {
   position: relative;
+  block-size: 100%;
   min-block-size: 0;
+  padding-block-end: var(--dock-clearance);
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
   -ms-overflow-style: none;
+  box-sizing: border-box;
 }
 
 .deck-scroll::-webkit-scrollbar {
@@ -659,13 +664,44 @@ watch(() => route.query.slide, (value) => {
 }
 
 .deck-bar {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: max(0.85rem, env(safe-area-inset-bottom));
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 1rem;
-  min-block-size: 3.1rem;
-  padding-inline: clamp(1rem, 4vw, 2.5rem);
-  border-block-start: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  inline-size: min(calc(100% - 1.5rem), 68rem);
+  min-block-size: 3.65rem;
+  padding: 0.55rem 0.6rem 0.55rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--slide-accent) 38%, var(--border-color));
+  border-radius: 1.2rem;
+  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
+  box-shadow:
+    0 1.25rem 3rem rgb(0 0 0 / 18%),
+    0 0.25rem 0.75rem rgb(0 0 0 / 10%),
+    inset 0 1px 0 rgb(255 255 255 / 38%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  transform: translateX(-50%);
+}
+
+.deck-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--slide-accent) 15%, transparent),
+    transparent 42%
+  );
+  pointer-events: none;
+}
+
+.deck-bar > * {
+  position: relative;
+  z-index: 1;
 }
 
 .deck-bar-info {
@@ -689,7 +725,7 @@ watch(() => route.query.slide, (value) => {
   flex: none;
   inline-size: 1px;
   block-size: 0.9rem;
-  background: var(--border-color);
+  background: color-mix(in srgb, var(--slide-accent) 45%, var(--border-color));
 }
 
 .deck-bar-name {
@@ -705,7 +741,7 @@ watch(() => route.query.slide, (value) => {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  flex: 1 1 0;
+  flex: 1.2 1 0;
   min-inline-size: 0;
   max-inline-size: 28rem;
 }
@@ -713,9 +749,9 @@ watch(() => route.query.slide, (value) => {
 .deck-progress-track {
   position: relative;
   flex: 1;
-  block-size: 2px;
-  border-radius: 2px;
-  background: var(--border-subtle);
+  block-size: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--slide-accent) 18%, var(--border-subtle));
   overflow: hidden;
 }
 
@@ -723,58 +759,87 @@ watch(() => route.query.slide, (value) => {
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
-  border-radius: 2px;
-  background: var(--color-primary);
+  border-radius: inherit;
+  background: var(--slide-accent);
+  box-shadow: 0 0 0.75rem color-mix(in srgb, var(--slide-accent) 55%, transparent);
   transition: inline-size var(--dur-normal) var(--ease-out);
 }
 
 .deck-progress-count {
   flex: none;
-  color: var(--text-secondary);
+  min-inline-size: 3.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--slide-accent) 24%, var(--border-subtle));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--slide-accent) 10%, var(--bg-surface));
+  color: var(--text-primary);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .deck-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.375rem;
-  flex: 1 1 0;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  padding-inline-start: 0.9rem;
+  border-inline-start: 1px solid color-mix(in srgb, var(--slide-accent) 24%, var(--border-subtle));
 }
 
 .deck-button {
   display: inline-grid;
   place-items: center;
   flex: none;
-  inline-size: 2.25rem;
-  block-size: 2.25rem;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
   padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: 50%;
-  background: var(--bg-surface);
+  border: 1px solid color-mix(in srgb, var(--slide-accent) 42%, var(--border-color));
+  border-radius: 0.75rem;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--bg-surface) 92%, var(--slide-accent) 8%),
+    color-mix(in srgb, var(--bg-surface) 82%, var(--slide-accent) 18%)
+  );
+  box-shadow:
+    0 0.35rem 0.8rem rgb(0 0 0 / 10%),
+    inset 0 1px 0 rgb(255 255 255 / 42%);
   color: var(--text-primary);
   cursor: pointer;
   transition:
     transform var(--dur-press) var(--ease-out),
     border-color var(--dur-fast) ease,
     color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease;
+    background-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
 }
 
 .deck-button:disabled {
   cursor: not-allowed;
   opacity: 0.35;
+  box-shadow: none;
 }
 
 .deck-button:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-selection);
+  outline-offset: 3px;
 }
 
 .deck-button:active:not(:disabled) {
-  transform: scale(0.95);
+  transform: scale(0.94);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .deck-button:hover:not(:disabled) {
+    border-color: var(--slide-accent);
+    box-shadow:
+      0 0.65rem 1.1rem rgb(0 0 0 / 16%),
+      inset 0 1px 0 rgb(255 255 255 / 48%);
+    color: var(--slide-ink);
+    transform: translateY(-2px);
+  }
 }
 
 @media (max-height: 720px) and (min-width: 56.01rem) {
@@ -799,10 +864,17 @@ watch(() => route.query.slide, (value) => {
 }
 
 @media (max-width: 56rem) {
+  .annual-deck {
+    --dock-clearance: 4.75rem;
+  }
+
   .deck-bar {
-    gap: 0.5rem;
-    min-block-size: 2.75rem;
-    padding-inline: 0.75rem;
+    gap: 0.55rem;
+    inline-size: calc(100% - 1rem);
+    min-block-size: 3.35rem;
+    padding: 0.45rem;
+    border-radius: 1rem;
+    inset-block-end: max(0.6rem, env(safe-area-inset-bottom));
   }
 
   .deck-bar-info {
@@ -810,16 +882,26 @@ watch(() => route.query.slide, (value) => {
   }
 
   .deck-progress {
+    flex: 1 1 auto;
     max-inline-size: none;
+    padding-inline-start: 0.35rem;
+  }
+
+  .deck-progress-count {
+    min-inline-size: 3.4rem;
+    padding-inline: 0.4rem;
   }
 
   .deck-actions {
     flex: none;
+    gap: 0.35rem;
+    padding-inline-start: 0.55rem;
   }
 
   .deck-button {
-    inline-size: 2.1rem;
-    block-size: 2.1rem;
+    inline-size: 2.35rem;
+    block-size: 2.35rem;
+    border-radius: 0.7rem;
   }
 
   .slide-main {
@@ -922,12 +1004,21 @@ watch(() => route.query.slide, (value) => {
   }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .deck-bar {
+    background: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .deck-progress-fill {
     transition: none;
   }
 
-  .deck-button:active:not(:disabled) {
+  .deck-button:active:not(:disabled),
+  .deck-button:hover:not(:disabled) {
     transform: none;
   }
 }

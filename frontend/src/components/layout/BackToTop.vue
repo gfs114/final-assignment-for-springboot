@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
 }
 
 .back-to-top:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

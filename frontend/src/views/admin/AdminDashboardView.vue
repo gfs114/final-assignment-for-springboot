@@ -283,7 +283,7 @@ onMounted(loadDashboard)
 .stat-card:focus-visible,
 .panel-more-link:focus-visible,
 .recent-edit-link:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
 

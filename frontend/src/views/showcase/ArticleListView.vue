@@ -73,6 +73,11 @@ async function fetchArticles() {
   try {
     const data = await pageArticles(params)
     if (seq !== requestSeq) return
+    const current = Number(data?.pageNum)
+    if (current > 0 && current !== page.value) {
+      page.value = current
+      router.replace({ query: { ...route.query, page: current === 1 ? undefined : String(current) } })
+    }
     articles.value = data?.records || []
     total.value = data?.total || 0
   } catch {

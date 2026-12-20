@@ -10,7 +10,8 @@ import {
   normalizeAssetUrl
 } from '../../utils/format.js'
 
-const loading = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
 const cacheLoading = ref(false)
 const flushing = ref(false)
 const failedDeviceThumbs = ref(new Set())
@@ -76,8 +77,10 @@ async function loadDashboard() {
   loading.value = true
   try {
     dashboard.value = await getDashboard()
+    loadFailed.value = false
     failedDeviceThumbs.value = new Set()
   } catch {
+    loadFailed.value = true
   } finally {
     loading.value = false
   }
@@ -89,6 +92,7 @@ async function refreshCache() {
     const cacheStats = await getCacheStats()
     dashboard.value.cacheStats = cacheStats
   } catch {
+    dashboard.value.cacheStats = null
   } finally {
     cacheLoading.value = false
   }
@@ -134,7 +138,11 @@ onMounted(loadDashboard)
       </router-link>
     </div>
 
-    <ul class="stats-grid" aria-label="核心统计">
+    <p v-if="loadFailed" role="alert">
+      概览加载失败
+      <button type="button" class="secondary-action" @click="loadDashboard">重新加载</button>
+    </p>
+    <ul v-if="!loading && !loadFailed" class="stats-grid" aria-label="核心统计">
       <li v-for="card in cards" :key="card.label">
         <router-link :to="card.to" class="stat-card surface-panel">
           <span>{{ card.label }}</span>
@@ -143,7 +151,7 @@ onMounted(loadDashboard)
       </li>
     </ul>
 
-    <section class="dashboard-panel surface-panel" aria-labelledby="category-title">
+    <section v-if="!loading && !loadFailed" class="dashboard-panel surface-panel" aria-labelledby="category-title">
       <h2 id="category-title">品类分布</h2>
       <ul class="category-list">
         <li v-for="category in categories" :key="category.value">
@@ -160,7 +168,7 @@ onMounted(loadDashboard)
       </ul>
     </section>
 
-    <div class="recent-grid">
+    <div v-if="!loading && !loadFailed" class="recent-grid">
       <section class="dashboard-panel surface-panel" aria-labelledby="recent-devices-title">
         <div class="panel-heading">
           <h2 id="recent-devices-title">最近更新的设备</h2>
@@ -225,7 +233,7 @@ onMounted(loadDashboard)
       </section>
     </div>
 
-    <section class="dashboard-panel surface-panel" aria-labelledby="cache-title">
+    <section v-if="!loading && !loadFailed" class="dashboard-panel surface-panel" aria-labelledby="cache-title">
       <div class="panel-heading">
         <h2 id="cache-title">Redis 缓存</h2>
         <div class="cache-actions">
@@ -247,7 +255,8 @@ onMounted(loadDashboard)
           </button>
         </div>
       </div>
-      <dl class="cache-grid">
+      <p v-if="!dashboard.cacheStats" role="status">Redis 缓存统计暂不可用</p>
+      <dl v-else class="cache-grid">
         <div v-for="item in cacheItems" :key="item.label">
           <dt>{{ item.label }}</dt>
           <dd>{{ Number(item.value || 0).toLocaleString() }}</dd>

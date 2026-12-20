@@ -105,11 +105,14 @@ async function handleCheckUsername() {
   if (checking.value || loading.value) return
   usernameError.value = ''
   loginError.value = ''
+  const username = form.username.trim()
   const valid = await formRef.value?.validateField('username').then(() => true).catch(() => false)
-  if (!valid) return
+  if (!valid || username !== form.username.trim() || checking.value) return
   checking.value = true
   try {
-    const res = await checkUsername(form.username.trim())
+    const res = await checkUsername(username)
+    // 输入框允许继续修改，只接受当前用户名的校验结果。
+    if (username !== form.username.trim()) return
     if (res?.exists) {
       checkedUsername.value = form.username
       step.value = 'password'
@@ -131,7 +134,7 @@ async function handleCheckUsername() {
       await triggerShake()
     }
   } catch {
-    usernameError.value = 'network'
+    if (username === form.username.trim()) usernameError.value = 'network'
   } finally {
     checking.value = false
   }

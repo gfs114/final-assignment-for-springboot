@@ -28,6 +28,17 @@ export function listBrands(params) {
   return http.get('/admin/brands', { params: { pageSize: 100, ...params } })
 }
 
+// 后端每页最多返回 100 条，编辑器需要完整品牌集合来推导父子关系。
+export async function listAllBrands() {
+  const records = []
+  for (let pageNum = 1; ; pageNum++) {
+    const page = await listBrands({ pageNum, pageSize: 100 })
+    const rows = page?.records || []
+    records.push(...rows)
+    if (!rows.length || records.length >= (page?.total ?? 0)) return records
+  }
+}
+
 export function createBrand(data) {
   return http.post('/admin/brands', data)
 }

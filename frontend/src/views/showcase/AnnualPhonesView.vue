@@ -1,7 +1,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import gsap from 'gsap'
+import { theme, toggleTheme } from '../../utils/theme.js'
+import { ArrowDown, ArrowRight, ArrowUp, Back, Grid, Moon, RefreshRight, Sunny } from '@element-plus/icons-vue'
 import { annualPhones2026 } from '../../data/annualPhones2026.js'
 import PhoneModel3D from '../../components/device/PhoneModel3D.vue'
 import harmonyLicense from '../../assets/harmonyos-sans/LICENSE.txt?url'
@@ -14,7 +16,6 @@ const route = useRoute()
 const router = useRouter()
 const scrollerRef = ref(null)
 const activeIndex = ref(normalizeSlide(route.query.slide))
-const scrollPosition = ref(activeIndex.value)
 const slideElements = []
 
 let scrollFrame = null
@@ -23,24 +24,70 @@ let wheelTriggered = false
 let wheelEndTimer = null
 let navigationLockedUntil = 0
 
-const activePhone = computed(() => annualPhones2026[activeIndex.value] || annualPhones2026[0])
-const progressStyle = computed(() => ({
-  inlineSize: `${((scrollPosition.value + 1) / TOTAL) * 100}%`
-}))
-const deckStyle = computed(() => {
-  const position = Math.min(TOTAL - 1, Math.max(0, scrollPosition.value))
-  const fromIndex = Math.floor(position)
-  const toIndex = Math.min(TOTAL - 1, fromIndex + 1)
-  const amount = position - fromIndex
-  const from = annualPhones2026[fromIndex].palette
-  const to = annualPhones2026[toIndex].palette
-  return {
-    '--slide-accent': mixColor(from.accent, to.accent, amount),
-    '--slide-back': mixColor(from.back, to.back, amount),
-    '--slide-frame': mixColor(from.frame, to.frame, amount),
-    '--slide-ink-base': mixColor(from.ink, to.ink, amount)
-  }
-})
+const activePhone = computed(() => annualPhones2026[activeIndex.value])
+const catalogOpen = ref(false)
+const catalogRef = ref(null)
+const replay = ref(0)
+let motion
+
+function leaveShowcase() {
+  if (window.history.state?.back) router.back()
+  else router.replace('/')
+}
+
+function selectPhone(index) {
+  catalogOpen.value = false
+  goTo(index, true)
+}
+
+function focusCurrentPhone() {
+  const list = catalogRef.value
+  const current = list?.querySelector('[aria-current="true"]')
+  if (!current) return
+  // 按完整行定位，避免双列目录居中时上下各露出半行字。
+  const rowsBefore = Math.max(0, Math.floor((list.clientHeight / current.offsetHeight - 1) / 2))
+  list.scrollTop = current.offsetTop - rowsBefore * current.offsetHeight
+  current.focus({ preventScroll: true })
+}
+
+// 型号后缀和代数一起换行，避免 Max 或单个数字落在下一行。
+function displayName(name) {
+  return name.replace(/Pro Max|XT 2|90 RS|Z Fold Wide|1 VIII/g, part => part.replaceAll(' ', '\u00a0'))
+}
+
+// 翻页中断时先还原上一款，避免快速切换后再返回时保留半透明或缩放状态。
+function enterSlide(index, previous, replaying = false) {
+  motion?.revert()
+  const slide = slideElements[index]
+  if (!slide) return
+  const direction = index < previous ? -1 : 1
+  motion = gsap.matchMedia()
+  motion.add('(prefers-reduced-motion: no-preference)', () => {
+    const timeline = gsap.timeline({ defaults: { ease: 'power3.out' } })
+    if (!replaying) {
+      timeline.from('.award, .phone-name, .reason, .highlights, .slide-actions', {
+        y: direction * 14, opacity: previous == null ? 0 : 0.65, duration: 0.36, stagger: 0.045
+      }, 0.03)
+    }
+    timeline.from('.engraving', { rotation: -12 * direction, scale: 0.82, opacity: 0, duration: 1.25 }, 0)
+      .from('.laurel', { scale: 0.65, opacity: 0, duration: 0.48 }, 0.1)
+    const counter = slide.querySelector('.capacity')
+    if (counter) {
+      const capacity = counter.dataset.value
+      timeline.fromTo(counter, { textContent: 0 }, {
+        textContent: Number(capacity), snap: { textContent: 1 }, duration: 1.45, ease: 'power2.out'
+      }, 0.22)
+      timeline.fromTo('.halo', { scale: 0.4, opacity: 0.25 }, { scale: 1, opacity: 1, duration: 1.65 }, 0)
+      // 用户可能在数字递增到一半时翻页或开启减少动态效果。
+      return () => { counter.textContent = capacity }
+    }
+  }, slide)
+}
+
+function replayMotion() {
+  replay.value++
+  enterSlide(activeIndex.value, activeIndex.value, true)
+}
 
 function normalizeSlide(value) {
   const raw = Array.isArray(value) ? value[0] : value
@@ -53,55 +100,6 @@ function pad(value) {
   return String(value).padStart(2, '0')
 }
 
-function clamp01(value) {
-  return Math.min(1, Math.max(0, value))
-}
-
-function parseColor(value) {
-  if (typeof value !== 'string') return null
-  const hex = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
-  if (hex) {
-    const digits = hex[1].length === 3
-      ? hex[1].split('').map((digit) => digit + digit).join('')
-      : hex[1]
-    const parsed = Number.parseInt(digits, 16)
-    return [(parsed >> 16) & 255, (parsed >> 8) & 255, parsed & 255]
-  }
-  const rgb = value.trim().match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i)
-  return rgb ? rgb.slice(1, 4).map(Number) : null
-}
-
-function mixColor(from, to, amount) {
-  const fromRgb = parseColor(from)
-  const toRgb = parseColor(to)
-  const ratio = clamp01(amount)
-  if (!fromRgb || !toRgb) {
-    return `color-mix(in srgb, ${from}, ${to} ${ratio * 100}%)`
-  }
-  const channels = fromRgb.map((channel, index) => (
-    Math.round(channel + (toRgb[index] - channel) * ratio)
-  ))
-  return `rgb(${channels.join(', ')})`
-}
-
-function slideStyle(phone) {
-  return {
-    '--slide-accent': phone.palette.accent,
-    '--slide-back': phone.palette.back,
-    '--slide-frame': phone.palette.frame,
-    '--slide-ink-base': phone.palette.ink
-  }
-}
-
-function specRows(phone) {
-  return [
-    { label: '处理器', value: phone.processor },
-    { label: '屏幕', value: phone.display },
-    { label: '内存 / 存储', value: phone.memory },
-    { label: '电池 / 充电', value: phone.battery }
-  ]
-}
-
 function detailPath(phone) {
   return `/device/${encodeURIComponent(phone.slug)}`
 }
@@ -110,28 +108,17 @@ function setSlideRef(element, index) {
   slideElements[index] = element
 }
 
-function getScrollPosition(scroller) {
-  const firstSlide = slideElements[0]
-  if (!firstSlide) return activeIndex.value
-  if (scroller.scrollTop <= firstSlide.offsetTop) return 0
-  for (let index = 1; index < slideElements.length; index += 1) {
-    const slide = slideElements[index]
-    const previousSlide = slideElements[index - 1]
-    if (!slide || !previousSlide) continue
-    if (scroller.scrollTop < slide.offsetTop) {
-      const distance = slide.offsetTop - previousSlide.offsetTop
-      if (distance <= 0) return index - 1
-      return index - 1 + clamp01((scroller.scrollTop - previousSlide.offsetTop) / distance)
-    }
-  }
-  return TOTAL - 1
-}
-
 function updateScrollState() {
   const scroller = scrollerRef.value
-  if (!scroller) return
-  const position = getScrollPosition(scroller)
-  scrollPosition.value = position
+  if (!scroller?.clientHeight) return
+  // 每款机型正好占满滚动区，跨过半屏后更新目录、进度和相邻模型。
+  const position = scroller.scrollTop / scroller.clientHeight
+  // 只更新相邻两屏。跟手滚动时机身向后退，底纹移动得慢，反向滑动自然复原。
+  const first = Math.max(0, Math.floor(position))
+  for (let index = first; index <= Math.min(TOTAL - 1, first + 1); index++) {
+    const offset = position - index
+    slideElements[index]?.style.setProperty('--offset', offset.toFixed(4))
+  }
   const nearest = Math.min(TOTAL - 1, Math.max(0, Math.round(position)))
   if (nearest !== activeIndex.value) activeIndex.value = nearest
 }
@@ -144,7 +131,7 @@ function onScroll() {
   })
 }
 
-function goTo(index) {
+function goTo(index, instant = false) {
   const scroller = scrollerRef.value
   if (!scroller) return
   const next = Math.min(TOTAL - 1, Math.max(0, index))
@@ -154,7 +141,7 @@ function goTo(index) {
   const distance = Math.abs(next - activeIndex.value)
   scroller.scrollTo({
     top: slide.offsetTop,
-    behavior: reduced || distance > 1 ? 'auto' : 'smooth'
+    behavior: instant || reduced || distance > 1 ? 'auto' : 'smooth'
   })
 }
 
@@ -164,6 +151,7 @@ function normalizeWheelDelta(event) {
   return event.deltaY
 }
 
+// 触控板有惯性尾段，同一次连续滚动只触发一次翻页。
 function onWheel(event) {
   if (event.ctrlKey || event.deltaY === 0) return
   if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
@@ -197,7 +185,7 @@ function isTypingTarget(target) {
 }
 
 function onKeydown(event) {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+  if (catalogOpen.value || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
   if (isTypingTarget(event.target)) return
   if (event.key === 'ArrowDown' || event.key === 'PageDown') {
     event.preventDefault()
@@ -221,6 +209,7 @@ onMounted(async () => {
   const initialSlide = slideElements[activeIndex.value]
   if (initialSlide) scroller.scrollTop = initialSlide.offsetTop
   updateScrollState()
+  enterSlide(activeIndex.value)
   scroller.addEventListener('scroll', onScroll, { passive: true })
   scroller.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('keydown', onKeydown)
@@ -228,6 +217,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  motion?.revert()
   if (scrollFrame !== null) {
     cancelAnimationFrame(scrollFrame)
     scrollFrame = null
@@ -243,10 +233,11 @@ onBeforeUnmount(() => {
 })
 
 // 翻页只更新当前历史记录，退出探索时可直接回到原机型。
-watch(activeIndex, (index) => {
+watch(activeIndex, (index, previous) => {
+  enterSlide(index, previous)
   if (normalizeSlide(route.query.slide) === index) return
   router.replace({ query: { ...route.query, slide: index + 1 } })
-})
+}, { flush: 'post' })
 
 watch(() => route.query.slide, (value) => {
   const scroller = scrollerRef.value
@@ -261,910 +252,583 @@ watch(() => route.query.slide, (value) => {
 </script>
 
 <template>
-  <div class="annual-deck">
-    <div
-      ref="scrollerRef"
-      class="deck-scroll"
-      role="region"
-      aria-label="2026 年度手机，共 20 页，可使用上下方向键或滚动切换"
-    >
-      <h1 class="visually-hidden">2026 年度手机</h1>
+  <main class="annual-deck" :style="{ '--accent': activePhone.palette.accent }">
+    <header class="masthead">
+      <button type="button" class="back" aria-label="返回" @click="leaveShowcase">
+        <el-icon><Back /></el-icon><span>返回</span>
+      </button>
+      <h1><b>2026</b> 年度手机</h1>
+      <nav aria-label="专题工具">
+        <button type="button" class="theme" :aria-label="theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'" @click="toggleTheme">
+          <el-icon><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
+        </button>
+        <button type="button" aria-haspopup="dialog" @click="catalogOpen = true">
+          <el-icon><Grid /></el-icon>获奖目录
+        </button>
+      </nav>
+    </header>
+
+    <div ref="scrollerRef" class="deck-scroll" role="region" aria-label="年度手机，可上下滚动或使用方向键切换">
       <section
         v-for="(phone, index) in annualPhones2026"
         :key="phone.slug"
         :ref="(element) => setSlideRef(element, index)"
         class="phone-slide"
         :class="{ 'is-active': index === activeIndex }"
-        :style="slideStyle(phone)"
-        role="group"
-        aria-roledescription="幻灯片"
+        :style="{ '--accent': phone.palette.accent }"
         :aria-label="`第 ${index + 1} 页，共 ${TOTAL} 页：${phone.name}`"
-        :aria-hidden="index === activeIndex ? undefined : 'true'"
-        :inert="index === activeIndex ? null : ''"
+        :inert="index !== activeIndex"
       >
-        <div class="slide-frame">
-          <header class="slide-topline">
-            <span class="topline-title">2026 年度手机<span :class="{ 'credit-suffix': phone.brand === 'HUAWEI' }"> · 年度之选</span></span>
-            <a v-if="phone.brand === 'HUAWEI'" class="font-credit" :href="harmonyLicense" target="_blank" rel="noopener">
-              <span class="credit-suffix">屏幕字体 </span>HarmonyOS Sans
-            </a>
-            <span class="topline-count"><strong>{{ pad(phone.rank) }}</strong> / {{ pad(TOTAL) }}</span>
-          </header>
-
-          <div class="slide-main">
-            <div class="slide-copy">
-              <div class="slide-meta">
-                <span class="award-badge">{{ phone.award }}</span>
-                <span class="slide-brand">{{ phone.brand }}</span>
-                <span class="slide-release">{{ phone.released }}</span>
-              </div>
-              <h2 class="phone-name">{{ phone.name }}</h2>
-              <p class="phone-tagline">{{ phone.tagline }}</p>
-              <p class="phone-desc">{{ phone.description }}</p>
-              <ul class="phone-highlights" aria-label="核心亮点">
-                <li v-for="item in phone.highlights" :key="item">{{ item }}</li>
-              </ul>
-              <dl class="spec-grid">
-                <div v-for="spec in specRows(phone)" :key="spec.label" class="spec-item">
-                  <dt>{{ spec.label }}</dt>
-                  <dd>{{ spec.value }}</dd>
-                </div>
-              </dl>
-              <div class="slide-actions">
-                <router-link class="primary-action detail-link" :to="detailPath(phone)">
-                  查看完整参数
-                </router-link>
-                <span class="slide-price">
-                  <small>参考价</small>
-                  <span>{{ phone.price }}</span>
+        <div class="slide-copy">
+          <div class="award">
+            <span class="award-title">
+              <svg v-for="side in ['left', 'right']" :key="side" class="laurel" :class="side" viewBox="0 0 24 40" aria-hidden="true">
+                <path fill="none" stroke="currentColor" stroke-width="1.1" d="M22 38C5 33 2 16 10 5"/>
+                <path fill="currentColor" d="M8 10Q8 3 15 1Q14 7 8 10M6 16Q1 12 4 5Q8 11 6 16M6 22Q0 19 1 12Q6 16 6 22M9 29Q2 27 1 21Q7 23 9 29M15 35Q7 35 4 29Q11 30 15 35M7 16Q8 10 15 9Q13 15 7 16M7 22Q8 16 14 15Q13 20 7 22M10 28Q9 22 14 20Q15 25 10 28M16 34Q11 29 16 25Q19 29 16 34M22 37Q17 34 19 29Q23 31 22 37"/>
+              </svg>
+              {{ phone.award }}
+            </span>
+            <time :datetime="phone.released.replace('.', '-')">{{ phone.released }} 发布</time>
+          </div>
+          <h2 class="phone-name">{{ displayName(phone.name) }}</h2>
+          <p class="reason">{{ phone.tagline }}</p>
+          <dl class="highlights" aria-label="核心亮点">
+            <div v-for="item in phone.highlights" :key="item.label">
+              <dt>{{ item.label }}</dt>
+              <dd v-if="phone.showcase === 'battery' && item.label === '电池容量'">
+                <span class="visually-hidden">{{ item.value }}</span>
+                <span aria-hidden="true">
+                  <span class="capacity" :data-value="parseInt(item.value, 10)">{{ parseInt(item.value, 10) }}</span> mAh
                 </span>
-              </div>
+              </dd>
+              <dd v-else>{{ item.value }}</dd>
             </div>
-
-            <div class="slide-stage">
-              <span class="stage-rank" aria-hidden="true">{{ pad(phone.rank) }}</span>
-              <span class="stage-halo" aria-hidden="true"></span>
-              <PhoneModel3D
-                v-if="Math.abs(activeIndex - index) <= 1"
-                preview
-                :phone="phone"
-                :active="index === activeIndex"
-              />
-              <router-link
-                class="explore-link"
-                :to="{ name: 'annual-phone-explore', params: { slug: phone.slug } }"
-                :aria-label="`点击探索 ${phone.name}`"
-              >
-                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-                  <path d="M10 10A20 20 0 0 1 44 24l-5-4M38 38A20 20 0 0 1 4 24l5 4" />
-                  <path d="m24 13 10 5.5v11L24 35l-10-5.5v-11zM14 18.5 24 24l10-5.5M24 24v11" />
-                </svg>
-                点击探索
-              </router-link>
-            </div>
+          </dl>
+          <div class="slide-actions">
+            <router-link class="explore-link" :to="{ name: 'annual-phone-explore', params: { slug: phone.slug } }">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                <path d="m12 2 8 4.5v9L12 20l-8-4.5v-9zM4 6.5l8 4.5 8-4.5M12 11v9"/>
+                <path d="M2 13q-2 10 14 8.5m-3-2.5 3 2.5-3 2"/>
+              </svg>
+              3D 探索
+            </router-link>
+            <router-link class="detail-link" :to="detailPath(phone)">
+              完整参数<el-icon><ArrowRight /></el-icon>
+            </router-link>
+            <span class="price"><span class="visually-hidden">参考价</span>{{ phone.price }}</span>
           </div>
         </div>
+
+        <div class="slide-stage" :class="{ 'close-up': phone.showcase === 'camera' || phone.showcase === 'ai' || phone.model.motion === 'gimbal' }">
+          <div v-if="Math.abs(activeIndex - index) <= 1" class="stage-art" :class="{ spread: phone.form?.axis === 'x' }" aria-hidden="true">
+            <div class="halo"></div>
+            <svg class="engraving" viewBox="-400 -350 800 700" fill="none" stroke="currentColor">
+              <ellipse v-for="line in 32" :key="line" :rx="326 + line * 1.9" :ry="278 - line * 3.6"
+                :transform="`rotate(${-7 - line * 0.84})`" />
+            </svg>
+          </div>
+          <PhoneModel3D
+            v-if="Math.abs(activeIndex - index) <= 1"
+            preview
+            :replay="index === activeIndex ? replay : 0"
+            :phone="phone"
+            :active="index === activeIndex"
+          />
+          <router-link
+            class="stage-link"
+            :to="{ name: 'annual-phone-explore', params: { slug: phone.slug } }"
+            :aria-label="`探索 ${phone.name} 立体模型`"
+            tabindex="-1"
+          />
+        </div>
+        <a v-if="phone.brand === 'HUAWEI'" class="font-credit" :href="harmonyLicense" target="_blank" rel="noopener">
+          屏幕字体 HarmonyOS Sans
+        </a>
       </section>
     </div>
 
-    <footer class="deck-bar" :style="deckStyle" aria-label="年度手机导航">
-      <div class="deck-bar-info">
-        <span class="deck-bar-label">2026 年度手机</span>
-        <span class="deck-bar-divider" aria-hidden="true"></span>
-        <span class="deck-bar-name">{{ activePhone.name }}</span>
+    <footer class="deck-bar">
+      <span class="count">{{ pad(activeIndex + 1) }} <small>/ {{ pad(TOTAL) }}</small></span>
+      <div class="progress" role="progressbar" aria-label="浏览进度" :aria-valuemin="1" :aria-valuemax="TOTAL" :aria-valuenow="activeIndex + 1">
+        <i v-for="step in TOTAL" :key="step" :class="{ filled: step <= activeIndex + 1 }"></i>
       </div>
-      <div
-        class="deck-progress"
-        role="progressbar"
-        aria-label="浏览进度"
-        :aria-valuemin="1"
-        :aria-valuemax="TOTAL"
-        :aria-valuenow="activeIndex + 1"
-        :aria-valuetext="`第 ${activeIndex + 1} 页，共 ${TOTAL} 页`"
-      >
-        <span class="deck-progress-track" aria-hidden="true">
-          <span class="deck-progress-fill" :style="progressStyle"></span>
-        </span>
-        <span class="deck-progress-count">{{ pad(activeIndex + 1) }} / {{ pad(TOTAL) }}</span>
-      </div>
-      <div class="deck-actions">
-        <button
-          type="button"
-          class="deck-button"
-          :disabled="activeIndex === 0"
-          aria-label="上一部手机"
-          @click="goTo(activeIndex - 1)"
-        >
-          <el-icon aria-hidden="true"><ArrowUp /></el-icon>
+      <button v-if="activeIndex < TOTAL - 1" class="next-name" type="button" @click="goTo(activeIndex + 1)">
+        <span>下一款</span>{{ annualPhones2026[activeIndex + 1].name }}
+      </button>
+      <button v-else class="next-name" type="button" @click="goTo(0)">回到第一款</button>
+      <div class="arrows">
+        <button type="button" class="replay" aria-label="重播展示动效" title="重播展示动效" @click="replayMotion">
+          <el-icon><RefreshRight /></el-icon>
         </button>
-        <button
-          type="button"
-          class="deck-button"
-          :disabled="activeIndex === TOTAL - 1"
-          aria-label="下一部手机"
-          @click="goTo(activeIndex + 1)"
-        >
-          <el-icon aria-hidden="true"><ArrowDown /></el-icon>
+        <button type="button" :disabled="activeIndex === 0" aria-label="上一部手机" @click="goTo(activeIndex - 1)">
+          <el-icon><ArrowUp /></el-icon>
+        </button>
+        <button type="button" :disabled="activeIndex === TOTAL - 1" aria-label="下一部手机" @click="goTo(activeIndex + 1)">
+          <el-icon><ArrowDown /></el-icon>
         </button>
       </div>
     </footer>
     <p class="visually-hidden" role="status" aria-live="polite">
       第 {{ activeIndex + 1 }} 页，共 {{ TOTAL }} 页：{{ activePhone.name }}
     </p>
-  </div>
+
+    <el-dialog v-model="catalogOpen" class="award-dialog" title="获奖目录" width="min(55rem, 94%)" align-center @opened="focusCurrentPhone">
+      <template #header="{ titleId }">
+        <h2 :id="titleId" class="catalog-title">获奖目录 <small>共 {{ TOTAL }} 款</small></h2>
+      </template>
+      <div ref="catalogRef" class="catalog">
+        <button
+          v-for="(phone, index) in annualPhones2026"
+          :key="phone.slug"
+          type="button"
+          :aria-current="index === activeIndex ? 'true' : undefined"
+          @click="selectPhone(index)"
+        >
+          <b>{{ pad(phone.rank) }}</b>
+          <span>{{ phone.award }}<strong>{{ phone.name }}</strong></span>
+          <span v-if="index === activeIndex" class="current-mark">当前</span>
+        </button>
+      </div>
+    </el-dialog>
+  </main>
 </template>
 
 <style scoped>
 .annual-deck {
-  --dock-clearance: clamp(4.9rem, 8vh, 5.75rem);
-  position: relative;
+  --text-primary: light-dark(#1b1b20, #fbfaf8);
+  --text-muted: light-dark(#5c5c62, #c3c2c7);
+  --paper: light-dark(#fcfbf9, #0e0e11);
+  --rule: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  --tone: light-dark(color-mix(in srgb, var(--accent) 45%, #18120f), var(--accent));
+  --gutter: max(5.6vw, (100vw - 90rem) / 2);
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
-  block-size: calc(100dvh - var(--header-height));
-  min-block-size: 0;
-  overflow: hidden;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: 100dvh;
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  background: var(--paper);
+  color: var(--text-primary);
 }
 
-:global(body:has(.annual-deck)) {
-  overflow: hidden;
+button, .slide-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 2.75rem;
+  gap: 0.55rem;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font-size: 0.95rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 160ms, background-color 160ms, transform 180ms ease-out;
+}
+
+button:not(:disabled):hover, .detail-link:hover {
+  color: var(--tone);
+}
+
+button:not(:disabled):active, .slide-actions a:active { transform: scale(0.96); }
+
+.masthead, .deck-bar {
+  margin-inline: var(--gutter);
+  display: flex;
+  align-items: center;
+}
+
+.masthead {
+  position: relative;
+  justify-content: space-between;
+  min-block-size: clamp(4rem, 9dvh, 5.5rem);
+  border-block-end: 1px solid var(--rule);
+}
+
+.masthead h1 {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  font-size: 1.16rem;
+  white-space: nowrap;
+  letter-spacing: 0.08em;
+}
+
+.masthead b {
+  display: inline-block;
+  vertical-align: -0.06em;
+  font: italic 700 1.65rem Georgia, serif;
+  letter-spacing: -0.055em;
+  margin-inline-end: 0.15rem;
+}
+
+nav, .arrows {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.masthead .el-icon, .arrows .el-icon {
+  font-size: 1.2rem;
+}
+
+.back, .theme {
+  min-inline-size: 2.75rem;
 }
 
 .deck-scroll {
   position: relative;
-  block-size: 100%;
-  min-block-size: 0;
-  background: var(--bg-page);
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
-  -ms-overflow-style: none;
-  box-sizing: border-box;
-}
-
-.deck-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.phone-slide,
-.deck-bar {
-  --slide-ink: var(--slide-ink-base);
-  --text-primary: var(--slide-ink);
-  --text-secondary: color-mix(in srgb, var(--slide-ink) 88%, var(--bg-page));
-  --text-muted: color-mix(in srgb, var(--slide-ink) 72%, var(--bg-page));
-}
-
-@supports (color: light-dark(#fff, #000)) {
-  .phone-slide,
-  .deck-bar {
-    --slide-ink: light-dark(
-      color-mix(in srgb, var(--slide-ink-base) 45%, #000),
-      color-mix(in srgb, var(--slide-ink-base) 45%, #fff)
-    );
-  }
 }
 
 .phone-slide {
+  --tint: color-mix(in srgb, var(--accent) 52%, var(--text-primary));
+  --offset: 0;
+  --distance: min(1, max(var(--offset), calc(-1 * var(--offset))));
   position: relative;
-  display: flow-root;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 45% minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   block-size: 100%;
-  min-block-size: 100%;
-  overflow: hidden;
+  padding-inline: var(--gutter);
   scroll-snap-align: start;
   scroll-snap-stop: always;
-  background:
-    radial-gradient(
-      75% 85% at 78% 42%,
-      color-mix(in srgb, var(--slide-accent) 22%, transparent),
-      transparent 65%
-    ),
-    radial-gradient(
-      60% 70% at 6% 100%,
-      color-mix(in srgb, var(--slide-back) 14%, transparent),
-      transparent 68%
-    ),
-    var(--bg-page);
-  isolation: isolate;
-}
-
-.phone-slide::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background-image: linear-gradient(
-    115deg,
-    transparent 0 62%,
-    color-mix(in srgb, var(--slide-accent) 6%, transparent) 62% 62.4%,
-    transparent 62.4% 100%
-  );
-  pointer-events: none;
-}
-
-.slide-frame {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: clamp(0.55rem, 1.6vh, 1.25rem);
-  inline-size: min(100%, var(--container-max));
-  block-size: 100%;
-  margin-inline: auto;
-  padding: clamp(0.9rem, 2.4vh, 1.75rem) clamp(1rem, 4vw, 3rem) calc(clamp(1rem, 2.8vh, 2rem) + var(--dock-clearance));
-  box-sizing: border-box;
-}
-
-.slide-topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-
-.topline-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.topline-count {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-}
-
-.font-credit {
-  flex: none;
-  color: inherit;
-  letter-spacing: normal;
-  text-underline-offset: 0.18em;
-}
-
-@media (max-width: 520px) {
-  .credit-suffix {
-    display: none;
-  }
-}
-
-.topline-count strong {
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: 800;
-}
-
-.slide-main {
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  align-items: stretch;
-  gap: clamp(1rem, 3vw, 3rem);
-  min-block-size: 0;
+  overflow: clip;
 }
 
 .slide-copy {
-  display: grid;
-  align-content: center;
-  gap: clamp(0.5rem, 1.15vh, 0.95rem);
+  z-index: 1;
   min-inline-size: 0;
-  max-inline-size: 42rem;
 }
 
-.slide-meta {
+.award {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 0.75rem;
-  min-inline-size: 0;
+  gap: 1.25rem;
+  font-size: clamp(1rem, 1.4vw, 1.4rem);
 }
 
-.award-badge {
+.award-title {
   display: inline-flex;
   align-items: center;
-  padding: 0.25rem 0.6rem;
-  border: 1px solid color-mix(in srgb, var(--slide-accent) 42%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--slide-accent) 16%, var(--bg-surface));
-  color: var(--text-primary);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  white-space: nowrap;
+  gap: 0.32em;
+  color: var(--tone);
+  font-weight: 600;
+  letter-spacing: 0.06em;
 }
 
-.slide-brand {
-  color: var(--text-primary);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
+.laurel { width: 1em; height: 1.66em; }
+.laurel.right { order: 1; scale: -1 1; }
 
-.slide-release {
+.award time {
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
-}
-
-.slide-release::before {
-  content: "·";
-  margin-inline-end: 0.4rem;
+  letter-spacing: 0.04em;
 }
 
 .phone-name {
-  min-inline-size: 0;
-  font-size: clamp(1.8rem, 1.2rem + 2vw, 2.9rem);
-  font-weight: 800;
-  line-height: 1.08;
-  letter-spacing: -0.015em;
-  text-wrap: balance;
-  overflow-wrap: break-word;
+  margin-block: clamp(0.75rem, 2.4vh, 1.75rem);
+  font-size: clamp(2.15rem, min(4.55vw, 8.4dvh), 5rem);
+  line-height: 1.14;
+  font-weight: 700;
+  word-break: keep-all;
+  text-wrap: wrap;
 }
 
-.phone-tagline {
-  color: var(--text-secondary);
-  font-size: clamp(0.95rem, 0.9rem + 0.3vw, 1.15rem);
-  font-weight: 600;
-  line-height: 1.45;
-  text-wrap: pretty;
-}
-
-.phone-desc {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
-  overflow: hidden;
-  max-inline-size: 52ch;
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.75;
-  overflow-wrap: break-word;
-  text-wrap: pretty;
-}
-
-.phone-highlights {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.phone-highlights li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.28rem 0.6rem;
-  border: 1px solid color-mix(in srgb, var(--slide-accent) 36%, var(--border-subtle));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-surface) 58%, transparent);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.phone-highlights li::before {
-  content: "";
-  flex: none;
-  inline-size: 0.38rem;
-  block-size: 0.38rem;
-  border-radius: 50%;
-  background: var(--slide-accent);
-}
-
-.spec-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.6rem 1.25rem;
-  margin: 0;
-  padding-block-start: 0.8rem;
-  border-block-start: 1px solid color-mix(in srgb, var(--border-color) 68%, transparent);
-}
-
-.spec-item {
-  display: grid;
-  gap: 0.15rem;
-  min-inline-size: 0;
-}
-
-.spec-item dt {
+.reason {
+  max-inline-size: 27em;
   color: var(--text-muted);
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
+  font-size: clamp(1rem, 1.34vw, 1.3rem);
+  line-height: 1.75;
+  text-wrap: balance;
 }
 
-.spec-item dd {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+.highlights {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: start;
+  margin: clamp(1rem, 4.8dvh, 3.5rem) 0;
+  font-size: clamp(0.9rem, 1.55vw, 1.6rem);
 }
+
+.highlights div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: end;
+  gap: 0.28rem;
+}
+
+.highlights div + div {
+  border-inline-start: 1px solid var(--rule);
+  margin-inline-start: 1.25em;
+  padding-inline-start: 1.25em;
+}
+
+.highlights dt { font-size: 0.84rem; color: var(--text-muted); }
+.highlights dd { margin: 0; font-weight: 500; line-height: 1.3; }
+.capacity { display: inline-grid; font-variant-numeric: tabular-nums; }
+.capacity::after { content: attr(data-value); height: 0; visibility: hidden; }
 
 .slide-actions {
   display: flex;
+  align-items: center;
+  gap: clamp(1rem, 2vw, 2rem);
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.85rem 1.1rem;
-  margin-block-start: 0.15rem;
 }
 
-.detail-link {
-  display: inline-flex;
-  align-items: center;
-  border-color: color-mix(in srgb, var(--slide-accent) 55%, var(--border-color));
-  background: color-mix(in srgb, var(--slide-accent) 20%, var(--bg-surface));
-  color: var(--slide-ink);
-  text-decoration: none;
+.slide-actions .explore-link {
+  padding: 0 1.55rem;
+  min-block-size: 3.2rem;
+  background: color-mix(in srgb, var(--text-primary) 92%, var(--accent));
+  color: var(--paper);
+  border-radius: 2rem;
+  font-weight: 600;
+  font-size: 1rem;
 }
 
-.slide-price {
-  display: grid;
-  gap: 0.05rem;
-  color: var(--text-primary);
-  font-size: var(--text-base);
-  font-weight: 800;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-
-.slide-price small {
-  color: var(--text-muted);
-  font-size: 0.7rem;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-}
+.explore-link svg { inline-size: 1.35rem; transition: transform 260ms ease-out; }
+.explore-link:hover svg { transform: rotate(-12deg); }
+.explore-link:hover { background: color-mix(in srgb, var(--tint) 56%, var(--text-primary)); }
+.slide-actions .detail-link { gap: 0.25rem; }
+.price { font-size: 0.98rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 .slide-stage {
   position: relative;
-  display: grid;
-  place-items: center;
-  min-block-size: 0;
-  min-inline-size: 0;
+  height: 92%;
+  margin-inline: -1vw -2.5vw;
 }
 
-.stage-halo {
+.stage-art {
   position: absolute;
-  inset: 10% 5%;
-  z-index: 0;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--slide-accent) 30%, transparent),
-    transparent 72%
-  );
-  filter: blur(8px);
+  inset: 0;
   pointer-events: none;
 }
 
-.stage-rank {
+.stage-art.spread { inset: -8% -6%; }
+
+.engraving {
   position: absolute;
-  inset-inline-end: 1%;
-  inset-block-end: -6%;
-  z-index: 0;
-  color: color-mix(in srgb, var(--slide-accent) 17%, transparent);
-  font-size: clamp(7rem, 17vw, 15rem);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.08em;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-  user-select: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--tone);
+  opacity: 0.18;
+  stroke-width: 0.75;
+  mask-image: linear-gradient(125deg, transparent 4%, black 30%, transparent 52%, black 74%, transparent 95%);
 }
 
-.slide-stage > :deep(.phone-model) {
-  position: relative;
-  z-index: 1;
-}
-
-.explore-link {
+.halo {
   position: absolute;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  inline-size: clamp(5.5rem, 13dvh, 7.5rem);
-  aspect-ratio: 1;
-  gap: 0.28em;
-  border-radius: 50%;
-  background: rgb(232 233 235 / 68%);
-  backdrop-filter: blur(3px);
-  box-shadow: inset 0 0 0 1px #fff5, 0 3px 16px #0001;
-  color: #292b30;
-  font-size: clamp(0.82rem, 1.85dvh, 1.05rem);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: 0.04em;
-  text-decoration: none;
-  transition: background var(--dur-fast);
+  inset: -12% -15%;
+  background: radial-gradient(ellipse at 52% 50%, color-mix(in srgb, var(--accent) 44%, transparent), transparent 68%);
 }
 
-.explore-link svg {
-  inline-size: 46%;
+@media (prefers-reduced-motion: no-preference) {
+  .stage-art { transform: translateY(calc(var(--offset) * 23%)); }
+  .slide-stage :deep(.phone-model) {
+    transform: translateY(calc(var(--offset) * 6%)) scale(calc(1 - 0.2 * var(--distance)));
+  }
 }
 
-.explore-link:hover,
-.explore-link:focus-visible {
-  color: #15171a;
-  background: rgb(248 249 250 / 90%);
+.slide-stage :deep(.model-canvas) {
+  filter: drop-shadow(0 1.5rem 1.2rem rgb(22 16 11 / 14%));
 }
 
-.explore-link:focus-visible {
-  outline: 3px solid var(--color-selection);
-  outline-offset: 3px;
+.close-up :deep(.phone-model) {
+  mask-image: linear-gradient(black 94%, transparent);
+}
+
+.stage-link {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y pinch-zoom;
+  cursor: zoom-in;
+}
+
+.font-credit {
+  position: absolute;
+  inset: auto var(--gutter) 1rem auto;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-underline-offset: 0.25em;
 }
 
 .deck-bar {
-  position: absolute;
-  inset-inline-start: 50%;
-  inset-block-end: max(0.85rem, env(safe-area-inset-bottom));
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  inline-size: min(calc(100% - 1.5rem), 68rem);
-  min-block-size: 3.65rem;
-  padding: 0.55rem 0.6rem 0.55rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--slide-accent) 38%, var(--border-color));
-  border-radius: 1.2rem;
-  background: linear-gradient(
-    110deg,
-    color-mix(in srgb, var(--slide-accent) 20%, var(--bg-surface) 80%),
-    color-mix(in srgb, var(--slide-back) 14%, var(--bg-surface) 86%)
-  );
-  box-shadow:
-    0 1.25rem 3rem rgb(0 0 0 / 18%),
-    0 0.25rem 0.75rem rgb(0 0 0 / 10%),
-    inset 0 1px 0 rgb(255 255 255 / 38%);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  transform: translateX(-50%);
+  gap: 2.2vw;
+  min-block-size: clamp(4.5rem, 10.5dvh, 6.5rem);
+  border-block-start: 1px solid var(--rule);
 }
 
-.deck-bar::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    110deg,
-    color-mix(in srgb, var(--slide-accent) 15%, transparent),
-    transparent 42%
-  );
-  pointer-events: none;
-}
-
-.deck-bar > * {
-  position: relative;
-  z-index: 1;
-}
-
-.deck-bar-info {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  flex: 1 1 0;
-  min-inline-size: 0;
-  overflow: hidden;
-}
-
-.deck-bar-label {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.deck-bar-divider {
-  flex: none;
-  inline-size: 1px;
-  block-size: 0.9rem;
-  background: color-mix(in srgb, var(--slide-accent) 45%, var(--border-color));
-}
-
-.deck-bar-name {
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-overflow: ellipsis;
+.count {
+  font: 700 1.4rem Consolas, monospace;
   white-space: nowrap;
 }
 
-.deck-progress {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex: 1.2 1 0;
-  min-inline-size: 0;
-  max-inline-size: 28rem;
+.count small, .next-name span {
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
-.deck-progress-track {
-  position: relative;
+.progress {
+  display: flex;
+  gap: 0.3rem;
+  flex: 1;
+}
+
+.progress i {
   flex: 1;
   block-size: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--slide-accent) 18%, var(--border-subtle));
-  overflow: hidden;
+  background: var(--rule);
+  transition: background-color 240ms;
 }
 
-.deck-progress-fill {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  border-radius: inherit;
-  background: var(--slide-accent);
-  box-shadow: 0 0 0.75rem color-mix(in srgb, var(--slide-accent) 55%, transparent);
-}
-
-.deck-progress-count {
-  flex: none;
-  min-inline-size: 3.75rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--slide-accent) 24%, var(--border-subtle));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--slide-accent) 10%, var(--bg-surface));
-  color: var(--text-primary);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.deck-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  flex: 0 0 auto;
-  padding-inline-start: 0.9rem;
-  border-inline-start: 1px solid color-mix(in srgb, var(--slide-accent) 24%, var(--border-subtle));
-}
-
-.deck-button {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--slide-accent) 42%, var(--border-color));
-  border-radius: 0.75rem;
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--bg-surface) 92%, var(--slide-accent) 8%),
-    color-mix(in srgb, var(--bg-surface) 82%, var(--slide-accent) 18%)
-  );
-  box-shadow:
-    0 0.35rem 0.8rem rgb(0 0 0 / 10%),
-    inset 0 1px 0 rgb(255 255 255 / 42%);
-  color: var(--text-primary);
-  cursor: pointer;
-  transition:
-    transform var(--dur-press) var(--ease-out),
-    border-color var(--dur-fast) ease,
-    color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
-}
-
-.deck-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.35;
-  box-shadow: none;
-}
-
-.deck-button:focus-visible {
-  outline: 2px solid var(--color-selection);
-  outline-offset: 3px;
-}
-
-.deck-button:active:not(:disabled) {
-  transform: scale(0.94);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .deck-button:hover:not(:disabled) {
-    border-color: var(--slide-accent);
-    box-shadow:
-      0 0.65rem 1.1rem rgb(0 0 0 / 16%),
-      inset 0 1px 0 rgb(255 255 255 / 48%);
-    color: var(--slide-ink);
-    transform: translateY(-2px);
-  }
-}
-
-@media (max-height: 720px) and (min-width: 56.01rem) {
-  .slide-frame {
-    padding-block: 0.9rem calc(1.05rem + var(--dock-clearance));
-    gap: 0.7rem;
-  }
-
-  .slide-copy {
-    gap: 0.5rem;
-  }
-
-  .phone-desc {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-  }
-
-  .spec-grid {
-    gap: 0.4rem 1rem;
-    padding-block-start: 0.55rem;
-  }
-}
-
-@media (max-width: 56rem) {
-  .annual-deck {
-    --dock-clearance: 4.75rem;
-  }
-
-  .deck-bar {
-    gap: 0.55rem;
-    inline-size: calc(100% - 1rem);
-    min-block-size: 3.35rem;
-    padding: 0.45rem;
-    border-radius: 1rem;
-    inset-block-end: max(0.6rem, env(safe-area-inset-bottom));
-  }
-
-  .deck-bar-info {
-    display: none;
-  }
-
-  .deck-progress {
-    flex: 1 1 auto;
-    max-inline-size: none;
-    padding-inline-start: 0.35rem;
-  }
-
-  .deck-progress-count {
-    min-inline-size: 3.4rem;
-    padding-inline: 0.4rem;
-  }
-
-  .deck-actions {
-    flex: none;
-    gap: 0.35rem;
-    padding-inline-start: 0.55rem;
-  }
-
-  .deck-button {
-    inline-size: 2.35rem;
-    block-size: 2.35rem;
-    border-radius: 0.7rem;
-  }
-
-  .slide-main {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(9rem, 40%) minmax(0, 1fr);
-    align-items: stretch;
-    gap: 0.5rem;
-  }
-
-  .slide-stage {
-    order: -1;
-  }
-
-  .explore-link {
-    inline-size: clamp(4rem, 8.8dvh, 5.5rem);
-    font-size: 0.75rem;
-  }
-
-  .slide-frame {
-    gap: 0.45rem;
-    padding: 0.65rem 0.875rem calc(0.85rem + var(--dock-clearance));
-  }
-
-  .slide-topline {
-    font-size: 0.72rem;
-  }
-
-  .slide-copy {
-    align-content: start;
-    gap: 0.45rem;
-    max-inline-size: none;
-  }
-
-  .phone-name {
-    font-size: clamp(1.5rem, 1.25rem + 1.4vw, 2rem);
-  }
-
-  .phone-tagline {
-    font-size: 0.9rem;
-  }
-
-  .phone-desc {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    font-size: var(--text-xs);
-    line-height: 1.65;
-  }
-
-  .phone-highlights {
-    display: none;
-  }
-
-  .spec-grid {
-    gap: 0.35rem 0.75rem;
-    padding-block-start: 0.5rem;
-  }
-
-  .spec-item dt {
-    font-size: 0.66rem;
-  }
-
-  .spec-item dd {
-    font-size: var(--text-xs);
-  }
-
-  .slide-actions {
-    gap: 0.6rem 0.85rem;
-  }
-
-  .detail-link {
-    min-block-size: 2.25rem;
-    padding: 0.4rem 0.85rem;
-    font-size: var(--text-xs);
-  }
-
-  .slide-price {
-    font-size: var(--text-sm);
-  }
-
-  .stage-rank {
-    inset-block-end: 0;
-    font-size: clamp(5rem, 22vw, 9rem);
-  }
-
-  .stage-halo {
-    inset: 4% 12%;
-  }
-}
-
-@media (max-width: 56rem) and (max-height: 720px) {
-  .phone-desc {
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-
-  .slide-main {
-    grid-template-rows: minmax(7rem, 31%) minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 56rem) and (max-height: 560px) {
-  .phone-desc,
-  .phone-tagline {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .deck-bar {
-    background: var(--bg-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
+.progress .filled { background: var(--tone); }
+.next-name { margin-inline-start: 2vw; }
+.arrows button { width: 2.75rem; border-radius: 50%; border: 1px solid var(--rule); }
+.arrows button:disabled { opacity: 0.35; }
+.arrows button:not(:disabled):hover { background: var(--rule); }
+.arrows button:last-child:not(:disabled) { background: var(--text-primary); color: var(--paper); }
+.arrows button:last-child:not(:disabled):hover { background: var(--tone); }
+.arrows .replay { border: none; color: var(--text-muted); }
+.arrows .replay .el-icon { transition: transform 400ms ease-out; }
+.arrows .replay:hover .el-icon { transform: rotate(110deg); }
 
 @media (prefers-reduced-motion: reduce) {
-  .deck-progress-fill {
-    transition: none;
-  }
+  .arrows .replay { display: none; }
+  button, .slide-actions a, .explore-link svg, .progress i { transition: none; }
+  button:not(:disabled):active, .slide-actions a:active, .explore-link:hover svg { transform: none; }
+}
 
-  .deck-button:active:not(:disabled),
-  .deck-button:hover:not(:disabled) {
-    transform: none;
+:deep(.award-dialog) {
+  --el-dialog-bg-color: var(--paper);
+  --el-dialog-padding-primary: clamp(0.85rem, 2vw, 1.75rem);
+  border-radius: 1.15rem;
+}
+
+:deep(.award-dialog .el-dialog__headerbtn) {
+  top: calc(var(--el-dialog-padding-primary) - 0.5rem);
+  right: 0.6rem;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+:deep(.award-dialog .el-dialog__close) { color: var(--text-muted); font-size: 1.2rem; }
+:deep(.award-dialog .el-dialog__headerbtn:hover .el-dialog__close) { color: var(--text-primary); }
+
+.catalog-title {
+  color: var(--text-primary);
+  font-size: 1.35rem;
+}
+
+.catalog-title small, .current-mark {
+  margin-inline-start: 0.65rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.catalog {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  grid-auto-rows: minmax(4rem, auto);
+  column-gap: 0.75rem;
+  max-block-size: min(76dvh, 100dvh - 8rem);
+  max-block-size: round(down, min(76dvh, 100dvh - 8rem), 4rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: 0.2rem;
+}
+
+.catalog button {
+  justify-content: start;
+  padding: 0.45rem 0.65rem;
+  gap: 0.9rem;
+  text-align: start;
+  border-radius: 0.7rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.catalog b { min-inline-size: 1.5em; font: italic 1.4rem Georgia, serif; font-variant-numeric: tabular-nums; }
+.catalog strong { display: block; margin-block-start: 0.2rem; color: var(--text-primary); font-size: 1rem; font-weight: 600; }
+.catalog button:hover { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.catalog button[aria-current] { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--tone); }
+.current-mark { margin-inline-start: auto; color: inherit; flex: none; }
+.catalog button:focus-visible { outline-offset: -2px; outline: 2px solid var(--tone); }
+
+@media (max-width: 64rem) and (orientation: portrait), (max-width: 39rem) {
+  .annual-deck { --gutter: 5vw; }
+  .masthead { min-block-size: 3.6rem; }
+  .masthead h1 { font-size: 0.96rem; letter-spacing: normal; }
+  .masthead b { font-size: 1.18rem; }
+  .back { justify-content: start; }
+  .back span, .next-name { display: none; }
+  .theme { position: absolute; inset-inline-start: 2.75rem; }
+  nav button { font-size: 0.8rem; gap: 0.3rem; }
+  nav .el-icon { font-size: 1rem; }
+  .phone-slide {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding-block: 0.5rem 3.5dvh;
   }
+  .slide-stage { grid-row: 1; height: 95%; margin: 0 -3vw; }
+  .halo { inset: -10% -15%; }
+  .stage-art.spread { inset: 0 -6%; }
+  .engraving ellipse:nth-child(even) { display: none; }
+  .engraving { stroke-width: 1; }
+  .font-credit { inset: 0.55rem var(--gutter) auto auto; }
+  .award { font-size: 0.98rem; gap: 0.9rem; }
+  .award time { font-size: 0.75rem; }
+  .phone-name { font-size: clamp(1.4rem, 7.4vw, 3.1rem); margin-block: 0.65rem; }
+  .reason { max-width: 100%; font-size: clamp(0.92rem, 3.6vw, 1.15rem); line-height: 1.6; }
+  .highlights { margin-block: 2.4dvh; font-size: clamp(0.75rem, 3.65vw, 1.35rem); }
+  .highlights dt { font-size: 0.75rem; }
+  .highlights div + div { margin-inline-start: 1em; padding-inline-start: 1em; }
+  .slide-actions { gap: 4vw; }
+  .slide-actions a, .price { font-size: clamp(0.75rem, 3.6vw, 1rem); }
+  .slide-actions .explore-link { min-block-size: 2.8rem; padding-inline: 1rem; font-size: clamp(0.875rem, 3.8vw, 1rem); }
+  .deck-bar { min-block-size: 4rem; gap: 4vw; }
+  .count { font-size: 1.1rem; }
+  .count small { font-size: 0.8rem; }
+  .progress { gap: 2px; }
+  .arrows { gap: 0.4rem; }
+}
+
+@media (max-width: 23rem) {
+  .masthead h1 { font-size: 0.87rem; }
+  .masthead b { font-size: 1rem; }
+  .slide-actions { gap: 3vw; }
+  .slide-actions .explore-link { padding-inline: 0.8rem; }
+  .catalog strong { font-size: 0.91rem; }
+}
+
+@media (max-height: 34rem), (max-width: 56rem) and (orientation: landscape) {
+  .masthead, .deck-bar { min-block-size: 3.1rem; }
+  .next-name, .highlights { display: none; }
+  .phone-name { font-size: clamp(1.35rem, 3.7vw, 2.4rem); margin-block: 0.45rem; }
+  .reason { line-height: 1.5; font-size: 0.84rem; }
+  .slide-actions { gap: 0.75rem; margin-block-start: 0.7rem; }
+  .slide-actions a, .price { font-size: 0.8rem; }
+  .slide-actions .explore-link { min-block-size: 2.75rem; padding-inline: 0.8rem; }
+  .font-credit { inset-block-end: 0.15rem; font-size: 0.72rem; }
+}
+
+@media (max-height: 28rem) and (orientation: landscape) {
+  .annual-deck { --gutter: 3vw; }
+  .phone-slide { grid-template-columns: 52% 48%; grid-template-rows: 100%; padding-block: 0; }
+  .slide-stage { grid-area: 1 / 2; height: 88%; }
+  .award { font-size: 0.84rem; }
+  .font-credit { inset-block-start: auto; }
+}
+
+@media (max-height: 22rem) {
+  .reason { display: none; }
 }
 </style>

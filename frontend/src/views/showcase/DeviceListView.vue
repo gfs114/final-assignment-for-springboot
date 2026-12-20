@@ -44,6 +44,8 @@ const filters = reactive({
 const minPriceDraft = ref('')
 const maxPriceDraft = ref('')
 const brandTree = ref([])
+const brandFailed = ref(false)
+let brandRequest = 0
 
 const activeChips = computed(() => {
   const chips = []
@@ -225,6 +227,12 @@ async function fetchDevices() {
   try {
     const data = await pageDevices(query)
     if (seq !== requestSeq) return
+    // 分页溢出时后端会返回首页，同步地址栏，避免分享或刷新后页码错位。
+    const page = Number(data?.pageNum)
+    if (page > 0 && page !== filters.page) {
+      filters.page = page
+      router.replace({ query: { ...route.query, page: page === 1 ? undefined : String(page) } })
+    }
     devices.value = data?.records || []
     total.value = data?.total || 0
   } catch {
@@ -240,13 +248,17 @@ async function fetchDevices() {
 async function syncBrandTree() {
   if (brandTreeCategory === filters.category) return
   const category = filters.category
+  const request = ++brandRequest
+  brandFailed.value = false
   brandTreeCategory = category
   brandTree.value = []
   try {
     const tree = await getBrandTree(category || undefined)
-    if (brandTreeCategory === category) brandTree.value = tree || []
+    if (request === brandRequest) brandTree.value = tree || []
   } catch {
-    if (brandTreeCategory === category) brandTree.value = []
+    if (request !== brandRequest) return
+    brandTreeCategory = null
+    brandFailed.value = true
   }
 }
 
@@ -444,7 +456,12 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </section>
+        <section v-if="brandFailed" class="filter-block" role="status">
+          <p>品牌加载失败</p>
+          <button type="button" class="secondary-action" @click="syncBrandTree">重新加载品牌</button>
+        </section>
         <BrandFilterPanel
+          v-else
           class="filter-block"
           :brands="brandTree"
           :model-value="filters.brand"
@@ -618,7 +635,7 @@ onBeforeUnmount(() => {
           </ul>
           <div v-else class="empty-state">
             <p>{{ loadFailed ? '加载失败，请检查网络后重试' : '没有符合条件的设备' }}</p>
-            <button v-if="loadFailed" type="button" class="secondary-action" @click="fetchDevices">重新加载</button>
+            <button v-if="loadFailed" type="button" class="secondary-action" @click="fetchDevices(); syncBrandTree()">重新加载</button>
             <button v-else type="button" class="secondary-action" @click="resetFilters">重置筛选</button>
           </div>
         </template>

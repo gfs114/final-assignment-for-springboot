@@ -12,7 +12,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 @Data
-@TableName("sys_user")
+@TableName("users")
 public class User {
 
     @TableId(type = IdType.AUTO)

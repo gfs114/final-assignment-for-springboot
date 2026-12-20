@@ -1,5 +1,7 @@
 package com.example.backend.config;
 
+import com.example.backend.mapper.UserTokenMapper;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,7 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * JWT 无状态认证过滤器：从请求头提取 Bearer Token，校验签名与账号启用状态后写入 SecurityContext。
+ * JWT 认证过滤器：从请求头提取 Bearer Token，校验签名与账号启用状态后写入 SecurityContext。
  * 校验失败时不直接中断过滤链，交由后续 Spring Security 鉴权拦截并统一返回 401。
  */
 @Slf4j
@@ -25,11 +27,13 @@ import java.io.IOException;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
+    private final UserTokenMapper userTokenMapper;
     private final UserDetailsService userDetailsService;
 
     // 使用 @Lazy 打破 SecurityConfig -> JwtAuthenticationFilter -> UserDetailsService 的循环依赖
-    public JwtAuthenticationFilter(JwtUtils jwtUtils, @Lazy UserDetailsService userDetailsService) {
+    public JwtAuthenticationFilter(JwtUtils jwtUtils, UserTokenMapper userTokenMapper, @Lazy UserDetailsService userDetailsService) {
         this.jwtUtils = jwtUtils;
+        this.userTokenMapper = userTokenMapper;
         this.userDetailsService = userDetailsService;
     }
 
@@ -48,11 +52,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         try {
-            String username = jwtUtils.extractUsername(token);
-            if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            // 一次解析同时验证签名和过期时间，旧版无编号或已撤销的令牌不可继续使用。
+            Claims claims = jwtUtils.extractAllClaims(token);
+            String username = claims.getSubject();
+            String tokenId = claims.getId();
+            if (username != null && tokenId != null && SecurityContextHolder.getContext().getAuthentication() == null
+                    && userTokenMapper.isActive(tokenId, username, System.currentTimeMillis())) {
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                // 同时核验账号未禁用与 Token 签名/有效期，防止禁用后旧令牌继续生效
-                if (userDetails.isEnabled() && Boolean.TRUE.equals(jwtUtils.validateToken(token, userDetails))) {
+                if (userDetails.isEnabled() && username.equals(userDetails.getUsername())) {
+                    request.setAttribute("jwtTokenId", tokenId);
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

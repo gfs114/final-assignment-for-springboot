@@ -23,7 +23,9 @@ function resolveNotFoundGameFile() {
 
 const notFoundGameFile = resolveNotFoundGameFile()
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // GitHub Pages 项目站点部署在 /final-assignment-for-springboot/ 子路径下
+  base: mode === 'production' ? '/final-assignment-for-springboot/' : '/',
   resolve: {
     alias: {
       '@not-found-game': fileURLToPath(
@@ -88,4 +90,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))

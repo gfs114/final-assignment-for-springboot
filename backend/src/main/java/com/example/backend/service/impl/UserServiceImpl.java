@@ -15,6 +15,7 @@ import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.mapper.SysRoleMapper;
 import com.example.backend.mapper.SysUserRoleMapper;
 import com.example.backend.mapper.UserMapper;
+import com.example.backend.mapper.UserTokenMapper;
 import com.example.backend.service.UserService;
 import com.example.backend.vo.UserProfileVO;
 import lombok.RequiredArgsConstructor;
@@ -24,8 +25,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 用户管理业务实现，负责当前登录用户上下文解析、个人资料/密码修改以及后台角色与启停控制。
@@ -37,6 +39,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private final SysRoleMapper sysRoleMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
     private final PasswordEncoder passwordEncoder;
+    private final UserTokenMapper userTokenMapper;
 
     @Override
     public User getCurrentUser() {
@@ -94,6 +97,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         update.setId(user.getId());
         update.setPassword(passwordEncoder.encode(dto.getNewPassword()));
         updateById(update);
+        userTokenMapper.revokeAll(user.getId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void logout(String tokenId) {
+        userTokenMapper.revoke(tokenId);
     }
 
     @Override
@@ -111,26 +121,22 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             wrapper.eq(User::getStatus, status);
         }
         if (role != null && !role.isBlank()) {
-            String targetCode = "ADMIN".equalsIgnoreCase(role.trim()) ? "ROLE_ADMIN" : "ROLE_USER";
-            SysRole targetRole = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
-                    .eq(SysRole::getRoleCode, targetCode));
-            if (targetRole == null) {
-                return PageVO.of(List.of(), 0L, safePage, safeSize);
+            // 与登录、资料页的角色判定一致：管理员优先，缺少角色记录时按普通用户显示。
+            String admins = "SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                    + "WHERE r.role_code = 'ROLE_ADMIN'";
+            if ("ADMIN".equalsIgnoreCase(role.trim())) {
+                wrapper.inSql(User::getId, admins);
+            } else {
+                wrapper.notInSql(User::getId, admins);
             }
-            List<Long> userIds = sysUserRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
-                            .eq(SysUserRole::getRoleId, targetRole.getId()))
-                    .stream().map(SysUserRole::getUserId).toList();
-            if (userIds.isEmpty()) {
-                return PageVO.of(List.of(), 0L, safePage, safeSize);
-            }
-            wrapper.in(User::getId, userIds);
         }
         wrapper.orderByDesc(User::getCreatedAt).orderByDesc(User::getId);
         Page<User> page = page(new Page<>(safePage, safeSize), wrapper);
-        List<UserProfileVO> records = new ArrayList<>(page.getRecords().size());
-        for (User user : page.getRecords()) {
-            records.add(toProfileVO(user));
-        }
+        // 当前页只查一次管理员集合，避免给每行单独查询角色。
+        List<Long> ids = page.getRecords().stream().map(User::getId).toList();
+        Set<Long> admins = ids.isEmpty() ? Set.of() : new HashSet<>(baseMapper.findAdminIds(ids));
+        List<UserProfileVO> records = page.getRecords().stream()
+                .map(user -> toProfileVO(user, admins.contains(user.getId()) ? "ADMIN" : "USER")).toList();
         return PageVO.of(page, records);
     }
 
@@ -173,11 +179,18 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         update.setId(id);
         update.setStatus(status);
         updateById(update);
+        if (status == 0) {
+            userTokenMapper.revokeAll(id);
+        }
     }
 
     private UserProfileVO toProfileVO(User user) {
         List<String> roleCodes = baseMapper.findRoleCodesByUserId(user.getId());
         String role = (roleCodes != null && roleCodes.contains("ROLE_ADMIN")) ? "ADMIN" : "USER";
+        return toProfileVO(user, role);
+    }
+
+    private UserProfileVO toProfileVO(User user, String role) {
         return new UserProfileVO(
                 user.getId(),
                 user.getUsername(),

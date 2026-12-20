@@ -15,6 +15,8 @@ public interface UserService extends IService<User> {
 
     UserProfileVO updateProfile(UpdateProfileDTO dto);
 
+    void logout(String tokenId);
+
     void updatePassword(PasswordUpdateDTO dto);
 
     PageVO<UserProfileVO> pageAdminUsers(int pageNum, int pageSize, String keyword, String role, Integer status);

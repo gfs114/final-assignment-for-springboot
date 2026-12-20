@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -46,7 +47,7 @@ public class JwtUtils {
         return claimsResolver.apply(claims);
     }
 
-    private Claims extractAllClaims(String token) {
+    public Claims extractAllClaims(String token) {
         try {
             return Jwts.parser()
                     .verifyWith(getSignKey())
@@ -99,6 +100,7 @@ public class JwtUtils {
         try {
             String token = Jwts.builder()
                     .claims(claims)
+                    .id(UUID.randomUUID().toString())
                     .subject(subject)
                     .issuedAt(now)
                     .expiration(expiryDate)

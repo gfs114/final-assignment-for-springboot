@@ -50,6 +50,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -91,6 +92,17 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             log.warn("读取品类统计缓存失败: {}", ex.getMessage());
         }
 
+        List<CategoryStatVO> result = queryCategoryStats();
+        try {
+            redisUtils.set(DEVICE_STATS_KEY, result, CACHE_TTL_SECONDS, TimeUnit.SECONDS);
+        } catch (Exception ex) {
+            log.warn("写入品类统计缓存失败: {}", ex.getMessage());
+        }
+        return result;
+    }
+
+    @Override
+    public List<CategoryStatVO> queryCategoryStats() {
         List<Map<String, Object>> rows = baseMapper.countGroupByCategory();
         Map<String, Long> countMap = new LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
@@ -104,11 +116,6 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         for (Map.Entry<String, String> entry : SlugValidator.categoryLabels().entrySet()) {
             String slug = entry.getKey();
             result.add(new CategoryStatVO(slug, entry.getValue(), countMap.getOrDefault(slug, 0L)));
-        }
-        try {
-            redisUtils.set(DEVICE_STATS_KEY, result, CACHE_TTL_SECONDS, TimeUnit.SECONDS);
-        } catch (Exception ex) {
-            log.warn("写入品类统计缓存失败: {}", ex.getMessage());
         }
         return result;
     }
@@ -362,11 +369,8 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             replaceDeviceSkus(device.getId(), dto.getSkus());
         }
 
-        evictAllDeviceDetailCaches();
-        evictSummaryCaches();
-        DeviceDetailVO detail = buildDetailVO(device);
-        writeDetailCache(detail);
-        return detail;
+        redisUtils.afterCommit(this::evictDeviceCaches);
+        return buildDetailVO(device);
     }
 
     /**
@@ -375,11 +379,10 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DeviceDetailVO updateDevice(Long id, DeviceSaveDTO dto) {
-        Device existing = getById(id);
+        Device existing = baseMapper.lockActiveById(id);
         if (existing == null) {
             throw new ResourceNotFoundException("设备", "id", id);
         }
-        String oldSlug = existing.getSlug();
         String slug = dto.getSlug().trim();
         String category = dto.getCategory().trim();
         String name = dto.getName().trim();
@@ -399,12 +402,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             replaceDeviceSkus(id, dto.getSkus());
         }
 
-        evictSingleDeviceCache(id, oldSlug);
-        if (!oldSlug.equals(slug)) {
-            evictSingleDeviceCache(id, slug);
-        }
-        evictAllDeviceDetailCaches();
-        evictSummaryCaches();
+        redisUtils.afterCommit(this::evictDeviceCaches);
 
         Device refreshed = getById(id);
         return buildDetailVO(refreshed);
@@ -413,7 +411,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteDevice(Long id) {
-        Device existing = getById(id);
+        Device existing = baseMapper.lockActiveById(id);
         if (existing == null) {
             throw new ResourceNotFoundException("设备", "id", id);
         }
@@ -427,7 +425,9 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             return 0;
         }
         Set<Long> uniqueIds = new LinkedHashSet<>(ids);
-        List<Device> existing = listByIds(uniqueIds);
+        // 批量删除按主键顺序锁定设备，避免和收藏、文章绑定操作交错。
+        List<Device> existing = list(new LambdaQueryWrapper<Device>().in(Device::getId, uniqueIds)
+                .orderByAsc(Device::getId).last("FOR UPDATE"));
         if (existing.isEmpty()) {
             return 0;
         }
@@ -446,11 +446,13 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                 .in(Article::getRelatedDeviceId, targetIds)
                 .set(Article::getRelatedDeviceId, null));
         removeByIds(targetIds);
-        for (Device item : targets) {
-            evictSingleDeviceCache(item.getId(), item.getSlug());
-        }
-        evictAllDeviceDetailCaches();
-        evictSummaryCaches();
+        redisUtils.afterCommit(() -> {
+            evictDeviceCaches();
+            removeFromHotLists(targets);
+        });
+    }
+
+    private void removeFromHotLists(List<Device> targets) {
         try {
             for (Device item : targets) {
                 String member = String.valueOf(item.getId());
@@ -558,12 +560,9 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         }
         Device device = getById(id);
         if (device != null) {
-            evictSingleDeviceCache(id, device.getSlug());
+            redisUtils.afterCommit(() -> evictSingleDeviceCache(id, device.getSlug()));
         } else {
-            try {
-                redisUtils.delete(DEVICE_ID_PREFIX + id);
-            } catch (Exception ignored) {
-            }
+            redisUtils.afterCommit(() -> evictSingleDeviceCache(id, null));
         }
     }
 
@@ -574,9 +573,24 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                 ? dto.getParentBrand().trim() : null;
         String rootBrand = dto.getRootBrand() != null && !dto.getRootBrand().isBlank()
                 ? dto.getRootBrand().trim() : null;
+        // 共享锁与品牌改名、删除互斥，避免校验后引用已失效的品牌。
+        Set<String> references = new LinkedHashSet<>();
+        references.add(brandName);
+        if (parentBrand != null) references.add(parentBrand);
+        if (rootBrand != null) references.add(rootBrand);
+        Map<String, Brand> known = new LinkedHashMap<>();
+        for (Brand brand : brandMapper.selectList(new LambdaQueryWrapper<Brand>()
+                .in(Brand::getName, references).orderByAsc(Brand::getId).last("FOR SHARE"))) {
+            known.put(brand.getName(), brand);
+        }
+        for (String reference : references) {
+            if (!known.containsKey(reference)) {
+                throw new BusinessException(400, "品牌不存在，请先在品牌管理中添加：" + reference);
+            }
+        }
         if (parentBrand == null && rootBrand == null) {
-            Brand brandEntity = brandMapper.selectOne(new LambdaQueryWrapper<Brand>().eq(Brand::getName, brandName));
-            if (brandEntity != null && isWithinBrandEffectiveWindow(brandEntity, released)) {
+            Brand brandEntity = known.get(brandName);
+            if (brandEntity.appliesTo(released)) {
                 parentBrand = brandEntity.getParentName();
                 rootBrand = brandEntity.getRootName() != null && !brandEntity.getRootName().isBlank()
                         ? brandEntity.getRootName() : brandName;
@@ -595,58 +609,42 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         device.setRootBrand(rootBrand);
         device.setName(name);
         device.setReleased(released);
-        BigDecimal resolvedPriceValue = dto.getPriceValue();
-        String resolvedPrice = dto.getPrice() != null && !dto.getPrice().isBlank() ? dto.getPrice().trim() : null;
-        // 只要存在带数值报价的 SKU，就按最低配置价统一校准主表起步价与展示文案，保证筛选与详情一致
-        if (dto.getSkus() != null && !dto.getSkus().isEmpty()) {
-            BigDecimal minSkuPrice = null;
-            int pricedCount = 0;
-            for (DeviceSkuSaveDTO sku : dto.getSkus()) {
-                if (sku != null && sku.getPriceValue() != null) {
-                    pricedCount++;
-                    if (minSkuPrice == null || sku.getPriceValue().compareTo(minSkuPrice) < 0) {
-                        minSkuPrice = sku.getPriceValue();
-                    }
-                }
-            }
-            if (minSkuPrice != null) {
-                resolvedPriceValue = minSkuPrice;
-                resolvedPrice = "¥" + formatPriceDecimal(minSkuPrice) + (pricedCount > 1 ? " 起" : "");
-            }
-        }
-        device.setPrice(resolvedPrice != null ? resolvedPrice : "暂无报价");
-        device.setPriceValue(resolvedPriceValue);
+        applyPrice(device, dto);
         device.setSummary(dto.getSummary() != null ? dto.getSummary().trim() : "");
         device.setSpecs(dto.getSpecs() != null ? new LinkedHashMap<>(dto.getSpecs()) : new LinkedHashMap<>());
         device.setImage(dto.getImage() != null ? dto.getImage().trim() : "");
         device.setSource(dto.getSource() != null && !dto.getSource().isBlank() ? dto.getSource().trim() : "admin");
     }
 
-    private boolean isWithinBrandEffectiveWindow(Brand brand, String released) {
-        if (brand == null) {
-            return false;
+    // 未传 skus 表示保留原配置，空数组才表示移除。最低价始终来自最终保留的配置。
+    private void applyPrice(Device device, DeviceSaveDTO dto) {
+        List<BigDecimal> prices = List.of();
+        if (dto.getSkus() != null) {
+            prices = dto.getSkus().stream().filter(Objects::nonNull)
+                    .map(DeviceSkuSaveDTO::getPriceValue).filter(Objects::nonNull).toList();
+        } else if (device.getId() != null) {
+            prices = deviceSkuMapper.selectList(new LambdaQueryWrapper<DeviceSku>()
+                    .select(DeviceSku::getPriceValue).eq(DeviceSku::getDeviceId, device.getId())
+                    .isNotNull(DeviceSku::getPriceValue)).stream().map(DeviceSku::getPriceValue).toList();
         }
-        String from = brand.getEffectiveFrom() != null ? brand.getEffectiveFrom().trim() : "";
-        String to = brand.getEffectiveTo() != null ? brand.getEffectiveTo().trim() : "";
-        if (from.isEmpty() && to.isEmpty()) {
-            return true;
+        BigDecimal value = dto.getPriceValue();
+        String text = trimOrEmpty(dto.getPrice());
+        if (!prices.isEmpty()) {
+            value = prices.stream().min(BigDecimal::compareTo).orElseThrow();
+            text = "¥" + formatPriceDecimal(value) + (prices.size() > 1 ? " 起" : "");
+        } else {
+            // 只改数值时旧文案随之失效；允许保留用户另填的非数值说明。
+            boolean unchangedText = text.equals(device.getPrice());
+            boolean changedValue = value == null ? device.getPriceValue() != null
+                    : device.getPriceValue() == null || value.compareTo(device.getPriceValue()) != 0;
+            if (changedValue && unchangedText) text = "";
+            if (value != null && (text.isEmpty() || "暂无报价".equals(text)
+                    || text.matches("[¥￥]?[0-9,.]+元?( *起)?"))) {
+                text = "¥" + formatPriceDecimal(value) + (text.endsWith("起") ? " 起" : "");
+            }
         }
-        String month = extractYearMonth(released);
-        if (month == null) {
-            return true;
-        }
-        if (!from.isEmpty() && month.compareTo(from) < 0) {
-            return false;
-        }
-        return to.isEmpty() || month.compareTo(to) <= 0;
-    }
-
-    private String extractYearMonth(String released) {
-        if (released == null || released.length() < 7) {
-            return null;
-        }
-        String prefix = released.substring(0, 7);
-        return prefix.matches("\\d{4}-\\d{2}") ? prefix : null;
+        device.setPrice(text.isEmpty() ? "暂无报价" : text);
+        device.setPriceValue(value);
     }
 
     private DeviceDetailVO buildDetailVO(Device device) {
@@ -718,6 +716,9 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             }
             if (label.isEmpty()) {
                 throw new BusinessException(400, "配置标签或 RAM/ROM 不能同时为空");
+            }
+            if (label.length() > 160) {
+                throw new BusinessException(400, "配置标签不能超过 160 个字符");
             }
             if (!seenLabels.add(label)) {
                 throw new BusinessException(400, "同一设备存在重复配置标签: " + label);
@@ -814,7 +815,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         }
         List<Device> candidates = list(new LambdaQueryWrapper<Device>()
                 .in(Device::getCategory, MACHINE_CATEGORIES)
-                .apply("CAST(specs AS CHAR) LIKE CONCAT('%', {0}, '%')", keyword)
+                .apply("REPLACE(CAST(specs AS CHAR), ' ', '') LIKE CONCAT('%', {0}, '%')", keyword.replace(" ", ""))
                 .orderByDesc(Device::getReleased)
                 .orderByDesc(Device::getId)
                 .last("LIMIT 120"));
@@ -911,18 +912,30 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     }
 
     private int[] findTokenBoundarySpan(String haystack, String needle) {
-        if (needle.isEmpty() || haystack.length() < needle.length()) {
+        // 允许“骁龙8+ Gen1”等不一致的分词，但保留原文坐标用于词界检查与长型号消歧。
+        String compact = needle.replace(" ", "");
+        if (compact.isEmpty()) {
             return null;
         }
-        int idx = haystack.indexOf(needle);
-        while (idx >= 0) {
-            int end = idx + needle.length();
-            boolean leftOk = idx == 0 || !isAsciiAlphaNum(haystack.charAt(idx - 1)) || !isAsciiAlphaNum(needle.charAt(0));
-            boolean rightOk = end == haystack.length() || !isAsciiAlphaNum(haystack.charAt(end)) || !isAsciiAlphaNum(needle.charAt(needle.length() - 1));
-            if (leftOk && rightOk) {
-                return new int[]{idx, end};
+        for (int start = haystack.indexOf(compact.charAt(0)); start >= 0;
+             start = haystack.indexOf(compact.charAt(0), start + 1)) {
+            if (start > 0 && isAsciiAlphaNum(haystack.charAt(start - 1)) && isAsciiAlphaNum(compact.charAt(0))) {
+                continue;
             }
-            idx = haystack.indexOf(needle, idx + 1);
+            int end = start;
+            int matched = 0;
+            while (end < haystack.length() && matched < compact.length()) {
+                char current = haystack.charAt(end);
+                if (current != ' ') {
+                    if (current != compact.charAt(matched)) break;
+                    matched++;
+                }
+                end++;
+            }
+            if (matched == compact.length() && (end == haystack.length()
+                    || !isAsciiAlphaNum(haystack.charAt(end)) || !isAsciiAlphaNum(compact.charAt(matched - 1)))) {
+                return new int[]{start, end};
+            }
         }
         return null;
     }
@@ -1024,7 +1037,8 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     /**
      * 设备增删改后清理所有已缓存的设备详情，确保其他详情页的同类推荐与关联芯片/整机同步刷新。
      */
-    private void evictAllDeviceDetailCaches() {
+    private void evictDeviceCaches() {
+        evictSummaryCaches();
         try {
             redisUtils.deleteByPattern(DEVICE_ID_PREFIX + "*");
             redisUtils.deleteByPattern(DEVICE_SLUG_PREFIX + "*");

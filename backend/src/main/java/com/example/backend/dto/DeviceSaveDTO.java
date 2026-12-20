@@ -48,7 +48,7 @@ public class DeviceSaveDTO {
     @Size(max = 512, message = "简介长度不能超过 512")
     private String summary;
 
-    private Map<String, String> specs;
+    private Map<@NotBlank(message = "规格参数名不能为空") String, String> specs;
 
     @Size(max = 255, message = "图片路径长度不能超过 255")
     private String image;

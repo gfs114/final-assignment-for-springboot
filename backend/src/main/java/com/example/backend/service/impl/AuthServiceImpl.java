@@ -11,8 +11,10 @@ import com.example.backend.exception.BusinessException;
 import com.example.backend.mapper.SysRoleMapper;
 import com.example.backend.mapper.SysUserRoleMapper;
 import com.example.backend.mapper.UserMapper;
+import com.example.backend.mapper.UserTokenMapper;
 import com.example.backend.service.AuthService;
 import com.example.backend.vo.LoginVO;
+import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -38,6 +40,7 @@ import java.util.Map;
 public class AuthServiceImpl implements AuthService {
 
     private final UserMapper userMapper;
+    private final UserTokenMapper userTokenMapper;
     private final SysRoleMapper sysRoleMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
     private final PasswordEncoder passwordEncoder;
@@ -79,7 +82,11 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public LoginVO login(LoginDTO dto) {
+        // 与改密串行化，防止旧密码验证成功后，令牌在改密事务结束后才登记。
+        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, dto.getUsername().trim()).last("FOR UPDATE"));
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
@@ -94,8 +101,6 @@ public class AuthServiceImpl implements AuthService {
         }
 
         UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, userDetails.getUsername()));
         if (user == null) {
             throw new BusinessException(401, "用户名或密码错误");
         }
@@ -107,6 +112,9 @@ public class AuthServiceImpl implements AuthService {
         boolean rememberMe = Boolean.TRUE.equals(dto.getRememberMe());
         long expiresIn = jwtUtils.getExpirationMs(rememberMe);
         String token = jwtUtils.generateToken(userDetails, rememberMe);
+        Claims claims = jwtUtils.extractAllClaims(token);
+        userTokenMapper.removeExpired(System.currentTimeMillis());
+        userTokenMapper.register(user.getId(), claims.getId(), claims.getExpiration().getTime());
 
         return new LoginVO(
                 token,

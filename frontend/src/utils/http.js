@@ -4,7 +4,8 @@ import router from '../router/index.js'
 import { clearAuth, getToken } from './auth.js'
 
 const http = axios.create({
-  baseURL: '/api/',
+  // 本地开发时走 Vite 代理的相对路径；生产构建由 .env.production 指向线上后端。
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/',
   timeout: 10000
 })
 

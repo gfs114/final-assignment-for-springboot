@@ -2,6 +2,7 @@ package com.example.backend;
 
 import com.example.backend.util.RedisUtils;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -34,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class DeviceBrandCacheAndAdminIntegrationTest {
+class DeviceBrandCacheAndAdminIntegrationTest extends SessionIntegrationSupport {
 
     @Autowired
     private MockMvc mockMvc;
@@ -101,6 +102,7 @@ class DeviceBrandCacheAndAdminIntegrationTest {
     }
 
     @Test
+    @Transactional
     void deviceDetailCompareFavoritesAndHotListWorkEndToEnd() throws Exception {
         MvcResult detailRes = mockMvc.perform(get("/api/devices/apple-iphone-16"))
                 .andExpect(status().isOk())
@@ -146,41 +148,38 @@ class DeviceBrandCacheAndAdminIntegrationTest {
                 .andExpect(jsonPath("$.data.devices[0].skus.length()").value(3))
                 .andExpect(jsonPath("$.data.specKeys").isArray());
 
+        // 事务结束时回滚，已有收藏和排序时间均保持原样。
+        jdbcTemplate.update("DELETE FROM user_favorites WHERE user_id = (SELECT id FROM users WHERE username = 'user01')");
         String userToken = loginAndGetToken("user01", "user123456");
-        try {
-            mockMvc.perform(post("/api/user/favorites/" + phone1Id)
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.favorited").value(true));
+        mockMvc.perform(post("/api/user/favorites/" + phone1Id)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.favorited").value(true));
 
-            mockMvc.perform(post("/api/user/favorites/" + phone1Id)
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.favorited").value(true));
+        mockMvc.perform(post("/api/user/favorites/" + phone1Id)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.favorited").value(true));
 
-            mockMvc.perform(get("/api/user/favorites/check/" + phone1Id)
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.favorited").value(true));
+        mockMvc.perform(get("/api/user/favorites/check/" + phone1Id)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.favorited").value(true));
 
-            mockMvc.perform(get("/api/user/favorites")
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.total").value(1));
+        mockMvc.perform(get("/api/user/favorites")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1));
 
-            mockMvc.perform(delete("/api/user/favorites/" + phone1Id)
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.favorited").value(false));
+        mockMvc.perform(delete("/api/user/favorites/" + phone1Id)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.favorited").value(false));
 
-            mockMvc.perform(post("/api/user/favorites/" + phone1Id)
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.favorited").value(true));
-        } finally {
-            Long user01Id = jdbcTemplate.queryForObject("SELECT id FROM sys_user WHERE username = 'user01'", Long.class);
-            jdbcTemplate.update("DELETE FROM user_favorites WHERE user_id = ? AND device_id = ?", user01Id, phone1Id);
-        }
+        mockMvc.perform(post("/api/user/favorites/" + phone1Id)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.favorited").value(true));
     }
 
     @Test
@@ -329,8 +328,8 @@ class DeviceBrandCacheAndAdminIntegrationTest {
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(res.getResponse().getContentAsString())
-                .path("data").path("token").asString();
+        return trackToken(objectMapper.readTree(res.getResponse().getContentAsString())
+                .path("data").path("token").asString());
     }
 
 }

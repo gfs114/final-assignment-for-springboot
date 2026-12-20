@@ -1,11 +1,14 @@
 package com.example.backend.dto;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+
+import java.nio.charset.StandardCharsets;
 
 @Data
 public class ArticleSaveDTO {
@@ -26,6 +29,12 @@ public class ArticleSaveDTO {
 
     @NotBlank(message = "文章正文不能为空")
     private String content;
+
+    // MySQL TEXT 按字节限制容量，中文和表情不能按字符数估算。
+    @AssertTrue(message = "正文超过 65535 字节，请缩短内容后再保存")
+    public boolean isContentSizeValid() {
+        return content == null || content.getBytes(StandardCharsets.UTF_8).length <= 65535;
+    }
 
     private Long relatedDeviceId;
 

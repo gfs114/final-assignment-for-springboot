@@ -1,6 +1,7 @@
 package com.example.backend;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -25,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Transactional
 class AuthAndSecurityIntegrationTest {
 
     @Autowired
@@ -82,99 +84,97 @@ class AuthAndSecurityIntegrationTest {
     @Test
     void registerProfilePasswordChangeAndAuthorizationBoundaries() throws Exception {
         String tempUser = "it_user_" + System.currentTimeMillis();
-        try {
-            mockMvc.perform(post("/api/auth/register")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"username\":\"" + tempUser + "\",\"password\":\"pass1234\",\"nickname\":\"集成测试员\",\"email\":\"it@example.com\"}"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.username").value(tempUser))
-                    .andExpect(jsonPath("$.data.role").value("USER"));
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + tempUser + "\",\"password\":\"pass1234\",\"nickname\":\"集成测试员\",\"email\":\"it@example.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.username").value(tempUser))
+                .andExpect(jsonPath("$.data.role").value("USER"));
 
-            mockMvc.perform(post("/api/auth/register")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"username\":\"" + tempUser + "\",\"password\":\"pass1234\",\"nickname\":\"重复\"}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + tempUser + "\",\"password\":\"pass1234\",\"nickname\":\"重复\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
 
-            mockMvc.perform(get("/api/user/profile"))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value(401));
+        mockMvc.perform(get("/api/user/profile"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
 
-            mockMvc.perform(get("/api/user/profile")
-                            .header("Authorization", "Bearer invalid.jwt.token"))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value(401));
+        mockMvc.perform(get("/api/user/profile")
+                        .header("Authorization", "Bearer invalid.jwt.token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
 
-            String userToken = loginAndGetToken(tempUser, "pass1234");
+        String userToken = loginAndGetToken(tempUser, "pass1234");
 
-            MvcResult profileRes = mockMvc.perform(get("/api/user/profile")
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(200))
-                    .andExpect(jsonPath("$.data.username").value(tempUser))
-                    .andExpect(jsonPath("$.data.role").value("USER"))
-                    .andReturn();
-            assertFalse(profileRes.getResponse().getContentAsString().contains("password"));
+        MvcResult profileRes = mockMvc.perform(get("/api/user/profile")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.username").value(tempUser))
+                .andExpect(jsonPath("$.data.role").value("USER"))
+                .andReturn();
+        assertFalse(profileRes.getResponse().getContentAsString().contains("password"));
 
-            mockMvc.perform(get("/api/admin/dashboard")
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(get("/api/admin/dashboard")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
 
-            mockMvc.perform(delete("/api/admin/cache/flush")
-                            .header("Authorization", "Bearer " + userToken))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(delete("/api/admin/cache/flush")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
 
-            mockMvc.perform(put("/api/user/password")
-                            .header("Authorization", "Bearer " + userToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"oldPassword\":\"wrongold\",\"newPassword\":\"newpass123\",\"confirmPassword\":\"newpass123\"}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(put("/api/user/password")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"oldPassword\":\"wrongold\",\"newPassword\":\"newpass123\",\"confirmPassword\":\"newpass123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
 
-            mockMvc.perform(put("/api/user/password")
-                            .header("Authorization", "Bearer " + userToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"oldPassword\":\"pass1234\",\"newPassword\":\"newpass123\",\"confirmPassword\":\"newpass123\"}"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.code").value(200));
+        mockMvc.perform(put("/api/user/password")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"oldPassword\":\"pass1234\",\"newPassword\":\"newpass123\",\"confirmPassword\":\"newpass123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
 
-            mockMvc.perform(post("/api/auth/login")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"username\":\"" + tempUser + "\",\"password\":\"pass1234\"}"))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value(401));
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + tempUser + "\",\"password\":\"pass1234\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
 
-            String newToken = loginAndGetToken(tempUser, "newpass123");
-            assertNotNull(newToken);
+        mockMvc.perform(get("/api/user/profile").header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isUnauthorized());
+        String newToken = loginAndGetToken(tempUser, "newpass123");
+        String anotherToken = loginAndGetToken(tempUser, "newpass123");
+        mockMvc.perform(post("/api/user/logout").header("Authorization", "Bearer " + newToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/user/profile").header("Authorization", "Bearer " + newToken))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/user/profile").header("Authorization", "Bearer " + anotherToken))
+                .andExpect(status().isOk());
 
-            String adminToken = loginAndGetToken("admin", "admin123");
-            Long adminId = jdbcTemplate.queryForObject("SELECT id FROM sys_user WHERE username = 'admin'", Long.class);
+        String adminToken = loginAndGetToken("admin", "admin123");
+        Long adminId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username = 'admin'", Long.class);
 
-            mockMvc.perform(put("/api/admin/users/" + adminId + "/role")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"role\":\"USER\"}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(put("/api/admin/users/" + adminId + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"USER\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
 
-            mockMvc.perform(put("/api/admin/users/" + adminId + "/status")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"status\":0}"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value(400));
-        } finally {
-            Long uid = jdbcTemplate.query("SELECT id FROM sys_user WHERE username = ?",
-                    rs -> rs.next() ? rs.getLong(1) : null, tempUser);
-            if (uid != null) {
-                jdbcTemplate.update("DELETE FROM sys_user_role WHERE user_id = ?", uid);
-                jdbcTemplate.update("DELETE FROM user_favorites WHERE user_id = ?", uid);
-                jdbcTemplate.update("DELETE FROM sys_user WHERE id = ?", uid);
-            }
-        }
+        mockMvc.perform(put("/api/admin/users/" + adminId + "/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
     }
 
     @Test

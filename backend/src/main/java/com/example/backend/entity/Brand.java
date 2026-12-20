@@ -41,6 +41,16 @@ public class Brand {
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String logo;
 
+    // 归属区间包含首尾月份，未记录发布日期时沿用当前品牌关系。
+    public boolean appliesTo(String released) {
+        if (released == null || !released.matches("[0-9]{4}-(0[1-9]|1[0-2]).*")) {
+            return true;
+        }
+        String month = released.substring(0, 7);
+        return (effectiveFrom == null || effectiveFrom.isBlank() || month.compareTo(effectiveFrom) >= 0)
+                && (effectiveTo == null || effectiveTo.isBlank() || month.compareTo(effectiveTo) <= 0);
+    }
+
     private Integer sortOrder;
 
     @TableLogic

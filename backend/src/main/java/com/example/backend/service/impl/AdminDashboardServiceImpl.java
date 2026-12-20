@@ -16,6 +16,8 @@ import com.example.backend.vo.DashboardVO;
 import com.example.backend.vo.RecentArticleVO;
 import com.example.backend.vo.RecentDeviceVO;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -23,6 +25,7 @@ import java.util.List;
 /**
  * 管理端概览业务实现，聚合核心统计指标、最近更新记录及 Redis 业务缓存巡检/清理。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AdminDashboardServiceImpl implements AdminDashboardService {
@@ -35,13 +38,20 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 
     @Override
     public DashboardVO getDashboard() {
+        // 缓存统计失败不影响业务数据；直接查库避免在 Redis 故障时反复等待超时。
+        CacheStatsVO cacheStats = null;
+        try {
+            cacheStats = getCacheStats();
+        } catch (DataAccessException ex) {
+            log.warn("Redis 缓存统计暂不可用: {}", ex.getMessage());
+        }
         return new DashboardVO(
                 deviceService.count(),
                 brandService.count(),
                 userService.count(),
                 articleService.count(),
-                deviceService.getCategoryStats(),
-                getCacheStats(),
+                deviceService.queryCategoryStats(),
+                cacheStats,
                 listRecentDevices(),
                 listRecentArticles()
         );

@@ -1,8 +1,10 @@
 package com.example.backend.dto;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -20,7 +22,7 @@ public class BrandSaveDTO {
     private String rootName;
 
     @Min(value = 1, message = "品牌层级不能小于 1")
-    @Max(value = 5, message = "品牌层级不能大于 5")
+    @Max(value = 3, message = "品牌层级不能大于 3")
     private Integer level = 1;
 
     @Size(max = 32, message = "关系类型长度不能超过 32")
@@ -29,11 +31,17 @@ public class BrandSaveDTO {
     @Size(max = 255, message = "归属说明长度不能超过 255")
     private String relationNote = "";
 
-    @Size(max = 16, message = "生效起始时间长度不能超过 16")
+    @Pattern(regexp = "^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$", message = "生效开始时间格式应为 YYYY-MM")
     private String effectiveFrom;
 
-    @Size(max = 16, message = "生效截止时间长度不能超过 16")
+    @Pattern(regexp = "^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$", message = "生效结束时间格式应为 YYYY-MM")
     private String effectiveTo;
+
+    @AssertTrue(message = "生效结束时间不能早于开始时间")
+    public boolean isEffectiveWindowValid() {
+        return effectiveFrom == null || effectiveFrom.isEmpty() || effectiveTo == null || effectiveTo.isEmpty()
+                || effectiveFrom.compareTo(effectiveTo) <= 0;
+    }
 
     @Size(max = 255, message = "Logo 路径长度不能超过 255")
     private String logo;

@@ -96,7 +96,7 @@ public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFav
     @Transactional(rollbackFor = Exception.class)
     public void addFavorite(Long deviceId) {
         User current = userService.getCurrentUser();
-        Device device = deviceMapper.selectById(deviceId);
+        Device device = deviceMapper.lockActiveById(deviceId);
         if (device == null) {
             throw new ResourceNotFoundException("设备", "id", deviceId);
         }

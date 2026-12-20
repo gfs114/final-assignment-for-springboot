@@ -11,10 +11,19 @@ import java.util.List;
 @Mapper
 public interface UserMapper extends BaseMapper<User> {
 
-    @Select("SELECT r.role_code FROM sys_role r INNER JOIN sys_user_role ur ON r.id = ur.role_id WHERE ur.user_id = #{userId}")
+    @Select("SELECT r.role_code FROM roles r INNER JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = #{userId}")
     List<String> findRoleCodesByUserId(@Param("userId") Long userId);
 
-    @Select("SELECT COUNT(*) FROM sys_user WHERE username = #{username}")
+    @Select("""
+            <script>
+            SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+            WHERE r.role_code = 'ROLE_ADMIN' AND ur.user_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<Long> findAdminIds(@Param("ids") List<Long> ids);
+
+    @Select("SELECT COUNT(*) FROM users WHERE username = #{username}")
     long countAllByUsername(@Param("username") String username);
 
 }

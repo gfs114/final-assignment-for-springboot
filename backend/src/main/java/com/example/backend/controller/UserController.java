@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,7 +39,8 @@ public class UserController {
     }
 
     @PostMapping("/logout")
-    public JsonResult<Void> logout() {
+    public JsonResult<Void> logout(@RequestAttribute("jwtTokenId") String tokenId) {
+        userService.logout(tokenId);
         return JsonResult.success("退出成功");
     }
 

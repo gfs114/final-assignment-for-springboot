@@ -16,6 +16,8 @@ public interface DeviceService extends IService<Device> {
 
     List<CategoryStatVO> getCategoryStats();
 
+    List<CategoryStatVO> queryCategoryStats();
+
     PageVO<DeviceBriefVO> pageDevices(DevicePageQueryDTO query);
 
     List<DeviceBriefVO> getHotDevices(String category, int limit);

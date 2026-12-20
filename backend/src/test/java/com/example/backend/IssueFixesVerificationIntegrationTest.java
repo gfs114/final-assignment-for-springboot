@@ -1,6 +1,7 @@
 package com.example.backend;
 
 import com.example.backend.config.JwtUtils;
+import com.example.backend.service.DeviceService;
 import com.example.backend.util.RedisUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,9 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -18,12 +22,16 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -37,10 +45,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class IssueFixesVerificationIntegrationTest {
+class IssueFixesVerificationIntegrationTest extends SessionIntegrationSupport {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private DeviceService deviceService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -283,7 +297,9 @@ class IssueFixesVerificationIntegrationTest {
     }
 
     @Test
+    @Transactional
     void issue04RememberMeSevenDayJwtAndIssue06FavoritesHydration() throws Exception {
+        jdbcTemplate.update("DELETE FROM user_favorites WHERE user_id = (SELECT id FROM users WHERE username = 'user01')");
         // Issue 04: 区分 24 小时会话登录与 7 天免登录 JWT 过期时间
         MvcResult normalRes = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -311,45 +327,40 @@ class IssueFixesVerificationIntegrationTest {
         // Issue 06: 收藏后分页接口与 /ids 接口均返回准确收藏状态
         Long deviceId = jdbcTemplate.queryForObject(
                 "SELECT id FROM devices WHERE slug = 'apple-iphone-16-pro' AND deleted = 0", Long.class);
-        Long user01Id = jdbcTemplate.queryForObject("SELECT id FROM sys_user WHERE username = 'user01'", Long.class);
-        try {
-            mockMvc.perform(post("/api/user/favorites/" + deviceId)
-                            .header("Authorization", "Bearer " + normalToken))
-                    .andExpect(status().isOk());
+        mockMvc.perform(post("/api/user/favorites/" + deviceId)
+                        .header("Authorization", "Bearer " + normalToken))
+                .andExpect(status().isOk());
 
-            MvcResult favPageRes = mockMvc.perform(post("/api/devices/page")
-                            .header("Authorization", "Bearer " + normalToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"pageNum\":1,\"pageSize\":10,\"keyword\":\"apple-iphone-16-pro\"}"))
-                    .andExpect(status().isOk())
-                    .andReturn();
-            JsonNode favRecords = objectMapper.readTree(favPageRes.getResponse().getContentAsString())
-                    .path("data").path("records");
-            Boolean proFav = null;
-            Boolean maxFav = null;
-            for (JsonNode item : favRecords) {
-                if ("apple-iphone-16-pro".equals(item.path("slug").asString())) {
-                    proFav = item.path("favorited").asBoolean();
-                } else if ("apple-iphone-16-pro-max".equals(item.path("slug").asString())) {
-                    maxFav = item.path("favorited").asBoolean();
-                }
+        MvcResult favPageRes = mockMvc.perform(post("/api/devices/page")
+                        .header("Authorization", "Bearer " + normalToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pageNum\":1,\"pageSize\":10,\"keyword\":\"apple-iphone-16-pro\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode favRecords = objectMapper.readTree(favPageRes.getResponse().getContentAsString())
+                .path("data").path("records");
+        Boolean proFav = null;
+        Boolean maxFav = null;
+        for (JsonNode item : favRecords) {
+            if ("apple-iphone-16-pro".equals(item.path("slug").asString())) {
+                proFav = item.path("favorited").asBoolean();
+            } else if ("apple-iphone-16-pro-max".equals(item.path("slug").asString())) {
+                maxFav = item.path("favorited").asBoolean();
             }
-            assertEquals(Boolean.TRUE, proFav);
-            assertEquals(Boolean.FALSE, maxFav);
-
-            MvcResult idsRes = mockMvc.perform(get("/api/user/favorites/ids")
-                            .header("Authorization", "Bearer " + normalToken))
-                    .andExpect(status().isOk())
-                    .andReturn();
-            JsonNode idsArr = objectMapper.readTree(idsRes.getResponse().getContentAsString()).path("data");
-            List<Long> favIds = new ArrayList<>();
-            for (JsonNode n : idsArr) {
-                favIds.add(n.asLong());
-            }
-            assertTrue(favIds.contains(deviceId));
-        } finally {
-            jdbcTemplate.update("DELETE FROM user_favorites WHERE user_id = ? AND device_id = ?", user01Id, deviceId);
         }
+        assertEquals(Boolean.TRUE, proFav);
+        assertEquals(Boolean.FALSE, maxFav);
+
+        MvcResult idsRes = mockMvc.perform(get("/api/user/favorites/ids")
+                        .header("Authorization", "Bearer " + normalToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode idsArr = objectMapper.readTree(idsRes.getResponse().getContentAsString()).path("data");
+        List<Long> favIds = new ArrayList<>();
+        for (JsonNode n : idsArr) {
+            favIds.add(n.asLong());
+        }
+        assertTrue(favIds.contains(deviceId));
     }
 
     @Test
@@ -439,10 +450,17 @@ class IssueFixesVerificationIntegrationTest {
             jdbcTemplate.update("UPDATE devices SET updated_at = '2025-01-01 00:00:00' WHERE id = ?", devId);
             jdbcTemplate.update("UPDATE articles SET updated_at = '2025-01-01 00:00:00' WHERE id = ?", artId);
 
+            mockMvc.perform(get("/api/devices/" + devSlug)).andExpect(status().isOk());
+            assertNotNull(redisUtils.get("device:slug:" + devSlug));
+            assertNotNull(redisUtils.get("device:id:" + devId));
             // Issue #11: 前台阅读文章增加浏览量但 updated_at 保持原值
             mockMvc.perform(get("/api/articles/" + artId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.viewCount").value(1));
+            assertNull(redisUtils.get("device:slug:" + devSlug));
+            assertNull(redisUtils.get("device:id:" + devId));
+            mockMvc.perform(get("/api/devices/" + devSlug))
+                    .andExpect(jsonPath("$.data.relatedArticles[0].viewCount").value(1));
             String artUpdatedAfterRead = jdbcTemplate.queryForObject(
                     "SELECT DATE_FORMAT(updated_at, '%Y-%m-%d %H:%i:%s') FROM articles WHERE id = ?", String.class, artId);
             assertEquals("2025-01-01 00:00:00", artUpdatedAfterRead);
@@ -508,17 +526,24 @@ class IssueFixesVerificationIntegrationTest {
             devL2Id = createDeviceAndGetId(adminToken, "{\"slug\":\"it-l2-dev-" + suffix + "\",\"category\":\"phones\",\"brand\":\"" + l2Name + "\",\"name\":\"IT L2 Phone " + suffix + "\"}");
             devL3Id = createDeviceAndGetId(adminToken, "{\"slug\":\"it-l3-dev-" + suffix + "\",\"category\":\"phones\",\"brand\":\"" + l3Name + "\",\"name\":\"IT L3 Phone " + suffix + "\"}");
 
-            // 将原顶级品牌 L1 挂载到新集团 Grp 下，验证二级与三级品牌及名下设备均同步更新 root_brand = Grp
+            // 移动整棵树会产生四级后代，应回滚；只移动二级分支则合法。
             mockMvc.perform(put("/api/admin/brands/" + l1Id)
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"name\":\"" + l1Name + "\",\"parentName\":\"" + grpName + "\",\"relationType\":\"subsidiary\"}"))
+                    .andExpect(status().isBadRequest());
+            assertEquals(1, jdbcTemplate.queryForObject("SELECT level FROM brands WHERE id = ?", Integer.class, l1Id));
+            assertEquals(l1Name, jdbcTemplate.queryForObject("SELECT root_brand FROM devices WHERE id = ?", String.class, devL3Id));
+            mockMvc.perform(put("/api/admin/brands/" + l2Id)
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"" + l2Name + "\",\"parentName\":\"" + grpName + "\",\"relationType\":\"subsidiary\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.rootName").value(grpName))
                     .andExpect(jsonPath("$.data.level").value(2));
 
             assertEquals(grpName, jdbcTemplate.queryForObject("SELECT root_name FROM brands WHERE id = ?", String.class, l3Id));
-            assertEquals(4, jdbcTemplate.queryForObject("SELECT level FROM brands WHERE id = ?", Integer.class, l3Id));
+            assertEquals(3, jdbcTemplate.queryForObject("SELECT level FROM brands WHERE id = ?", Integer.class, l3Id));
             assertEquals(grpName, jdbcTemplate.queryForObject("SELECT root_brand FROM devices WHERE id = ?", String.class, devL2Id));
             assertEquals(grpName, jdbcTemplate.queryForObject("SELECT root_brand FROM devices WHERE id = ?", String.class, devL3Id));
 
@@ -607,6 +632,178 @@ class IssueFixesVerificationIntegrationTest {
         assertEquals(hotBeforeFlush, redisTemplate.opsForZSet().score("device:hot:all", String.valueOf(phoneId)));
     }
 
+    @Test
+    void matchesChipWithOmittedSpaces() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/devices/oppo-reno-9-pro-plus"))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(extractNames(result, "relatedChips").contains("高通 骁龙 8+ Gen 1"));
+        MvcResult reverse = mockMvc.perform(get("/api/devices/mediatek-dimensity-8450"))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(extractNames(reverse, "relatedDevices").contains("OPPO K13 Turbo"));
+    }
+
+    @Test
+    @Transactional
+    void uncommittedReadingDoesNotInvalidateCache() throws Exception {
+        String slug = "apple-iphone-16-pro";
+        MvcResult before = mockMvc.perform(get("/api/devices/" + slug)).andExpect(status().isOk()).andReturn();
+        JsonNode device = objectMapper.readTree(before.getResponse().getContentAsString()).path("data");
+        JsonNode article = device.path("relatedArticles").get(0);
+        long id = article.path("id").asLong();
+        long views = article.path("viewCount").asLong();
+        try {
+            mockMvc.perform(get("/api/articles/" + id)).andExpect(status().isOk());
+            assertNotNull(redisUtils.get("device:slug:" + slug));
+            assertNotNull(redisUtils.get("device:id:" + device.path("id").asLong()));
+            mockMvc.perform(get("/api/devices/" + slug))
+                    .andExpect(jsonPath("$.data.relatedArticles[0].viewCount").value((int) views));
+        } finally {
+            redisUtils.delete("device:slug:" + slug);
+            redisUtils.delete("device:id:" + device.path("id").asLong());
+        }
+    }
+
+    @Test
+    @Transactional
+    void savesBasePriceAndPreservesOmittedSkuPrices() throws Exception {
+        String token = loginAndGetToken("admin", "admin123", false);
+        String fields = """
+                "slug":"it-base-price","brand":"Apple","category":"phones","name":"IT Base Price"
+                """.trim();
+        Long id = createDeviceAndGetId(token, "{" + fields + ",\"priceValue\":99}");
+        assertNull(redisUtils.get("device:slug:it-base-price"));
+        for (String[] step : List.of(
+                new String[]{"\"priceValue\":119,\"price\":\"¥99\"", "¥119"},
+                new String[]{"\"priceValue\":null,\"price\":\"¥119\"", "暂无报价"},
+                new String[]{"\"priceValue\":149,\"price\":\"暂无报价\"", "¥149"},
+                new String[]{"\"skus\":[{\"label\":\"A\",\"priceValue\":299},{\"label\":\"B\",\"priceValue\":199}]", "¥199 起"},
+                new String[]{"\"priceValue\":10", "¥199 起"},
+                new String[]{"\"skus\":null", "¥199 起"},
+                new String[]{"\"skus\":[]", "暂无报价"})) {
+            mockMvc.perform(put("/api/admin/devices/" + id).header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON).content("{" + fields + "," + step[0] + "}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.price").value(step[1]));
+            if (step[1].endsWith("起")) {
+                assertEquals(199, jdbcTemplate.queryForObject("SELECT price_value FROM devices WHERE id=?", Integer.class, id));
+                assertEquals(2, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM device_skus WHERE device_id=?", Integer.class, id));
+            }
+        }
+    }
+
+    @Test
+    @Transactional
+    void missingRoleUsesSameFallbackForFilteringAndDisplay() throws Exception {
+        String token = loginAndGetToken("admin", "admin123", false);
+        jdbcTemplate.update("DELETE FROM user_roles WHERE user_id=(SELECT id FROM users WHERE username='user01')");
+        mockMvc.perform(get("/api/admin/users").param("role", "USER").param("keyword", "user01")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.records[0].role").value("USER"));
+        mockMvc.perform(get("/api/admin/users").param("role", "ADMIN")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.records[0].role").value("ADMIN"));
+    }
+
+    @Test
+    void deletingDeviceSerializesFavoriteAndArticleWrites() throws Exception {
+        String token = loginAndGetToken("admin", "admin123", false);
+        String slug = "it-device-lock-" + System.nanoTime();
+        Long id = createDeviceAndGetId(token, """
+                {"slug":"%s","brand":"Apple","name":"%s","category":"phones"}
+                """.formatted(slug, slug));
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            mockMvc.perform(get("/api/devices/" + slug)).andExpect(status().isOk());
+            TransactionStatus transaction = transactionManager.getTransaction(null);
+            try {
+                deviceService.deleteDevice(id);
+                assertNotNull(redisUtils.get("device:slug:" + slug));
+                // 两个独立请求应等待删除事务，提交后看到最新状态并拒绝关联。
+                var favorite = pool.submit(() -> mockMvc.perform(post("/api/user/favorites/" + id)
+                        .header("Authorization", "Bearer " + token)).andReturn().getResponse().getStatus());
+                var article = pool.submit(() -> mockMvc.perform(post("/api/admin/articles")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"title":"%s","category":"review","content":"测试","relatedDeviceId":%d}
+                                        """.formatted(slug, id)))
+                        .andReturn().getResponse().getStatus());
+                assertThrows(TimeoutException.class, () -> favorite.get(300, TimeUnit.MILLISECONDS));
+                assertThrows(TimeoutException.class, () -> article.get(300, TimeUnit.MILLISECONDS));
+                transactionManager.commit(transaction);
+                assertNull(redisUtils.get("device:slug:" + slug));
+                assertEquals(404, favorite.get(5, TimeUnit.SECONDS));
+                assertEquals(404, article.get(5, TimeUnit.SECONDS));
+            } finally {
+                if (!transaction.isCompleted()) transactionManager.rollback(transaction);
+            }
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM user_favorites WHERE device_id=?", Integer.class, id));
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM articles WHERE related_device_id=?", Integer.class, id));
+        } finally {
+            pool.shutdown();
+            pool.awaitTermination(10, TimeUnit.SECONDS);
+            jdbcTemplate.update("DELETE FROM articles WHERE title=?", slug);
+            jdbcTemplate.update("DELETE FROM user_favorites WHERE device_id=?", id);
+            jdbcTemplate.update("DELETE FROM devices WHERE id=?", id);
+            redisUtils.delete("device:id:" + id);
+            redisUtils.delete("device:slug:" + slug);
+            redisUtils.zRemove("device:hot:all", id.toString());
+            redisUtils.zRemove("device:hot:phones", id.toString());
+        }
+    }
+
+    @Test
+    void rejectsInvalidAdminFields() throws Exception {
+        String bearer = "Bearer " + loginAndGetToken("admin", "admin123", false);
+        for (String key : List.of("brand", "parentBrand", "rootBrand")) {
+            String brand = key.equals("brand") ? "" : "\"brand\":\"Apple\",";
+            mockMvc.perform(post("/api/admin/devices").header("Authorization", bearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"slug":"bad-ref","name":"品牌校验","category":"phones",%s"%s":"不存在的品牌"}
+                                    """.formatted(brand, key)))
+                    .andExpect(status().isBadRequest());
+        }
+        for (String end : List.of("2025-01", "2026-13")) {
+            mockMvc.perform(post("/api/admin/brands").header("Authorization", bearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name":"窗口校验","effectiveFrom":"2026-01","effectiveTo":"%s"}
+                                    """.formatted(end)))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post("/api/admin/articles").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"正文校验","category":"review","content":"%s"}
+                                """.formatted("编".repeat(22000))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/admin/devices").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"slug":"invalid-spec","brand":"Apple","name":"参数校验","category":"phones","specs":{" ":"旧值"}}
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Transactional
+    void recalculatesExistingDevicesWhenOnlyBrandWindowChanges() throws Exception {
+        String bearer = "Bearer " + loginAndGetToken("admin", "admin123", false);
+        Long id = jdbcTemplate.queryForObject("SELECT id FROM brands WHERE name='真我'", Long.class);
+        for (String month : List.of("2025-01", "2026-01")) {
+            mockMvc.perform(put("/api/admin/brands/" + id).header("Authorization", bearer)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name":"真我","parentName":"OPPO","effectiveFrom":"%s"}
+                                    """.formatted(month)))
+                    .andExpect(status().isOk());
+            assertEquals(month.equals("2025-01") ? "OPPO" : "真我", jdbcTemplate.queryForObject(
+                    "SELECT root_brand FROM devices WHERE slug='realme-gt8'", String.class));
+            assertEquals("OPPO", jdbcTemplate.queryForObject(
+                    "SELECT root_brand FROM devices WHERE slug='realme-pad-3'", String.class));
+        }
+    }
+
     private Long createBrandAndGetId(String adminToken, String jsonBody) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/admin/brands")
                         .header("Authorization", "Bearer " + adminToken)
@@ -643,8 +840,8 @@ class IssueFixesVerificationIntegrationTest {
                         .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\",\"rememberMe\":" + rememberMe + "}"))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(res.getResponse().getContentAsString())
-                .path("data").path("token").asString();
+        return trackToken(objectMapper.readTree(res.getResponse().getContentAsString())
+                .path("data").path("token").asString());
     }
 
 }

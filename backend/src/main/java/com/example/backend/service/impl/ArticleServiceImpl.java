@@ -65,6 +65,8 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
             throw new ResourceNotFoundException("文章", "id", id);
         }
         baseMapper.incrementViewCount(id);
+        // 设备详情包含相关文章的阅读量，阅读计数提交后同步失效两种详情键。
+        deviceService.evictDeviceDetailCacheById(article.getRelatedDeviceId());
         int currentViews = article.getViewCount() != null ? article.getViewCount() + 1 : 1;
         article.setViewCount(currentViews);
         ArticleDetailVO vo = toDetailVO(article);
@@ -94,7 +96,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
     @Transactional(rollbackFor = Exception.class)
     public ArticleDetailVO createArticle(ArticleSaveDTO dto) {
         User current = userService.getCurrentUser();
-        if (dto.getRelatedDeviceId() != null && deviceMapper.selectById(dto.getRelatedDeviceId()) == null) {
+        if (dto.getRelatedDeviceId() != null && deviceMapper.lockActiveById(dto.getRelatedDeviceId()) == null) {
             throw new ResourceNotFoundException("关联设备", "id", dto.getRelatedDeviceId());
         }
         Article article = new Article();
@@ -117,7 +119,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         if (existing == null) {
             throw new ResourceNotFoundException("文章", "id", id);
         }
-        if (dto.getRelatedDeviceId() != null && deviceMapper.selectById(dto.getRelatedDeviceId()) == null) {
+        if (dto.getRelatedDeviceId() != null && deviceMapper.lockActiveById(dto.getRelatedDeviceId()) == null) {
             throw new ResourceNotFoundException("关联设备", "id", dto.getRelatedDeviceId());
         }
         Long oldDeviceId = existing.getRelatedDeviceId();

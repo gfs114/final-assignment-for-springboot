@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createBrand,
   deleteBrand,
+  listAllBrands,
   listBrands,
   updateBrand,
   uploadFile
@@ -57,8 +58,15 @@ function validateName(rule, value, callback) {
 
 function validateLevel(rule, value, callback) {
   const level = Number(value)
-  if (value === '' || !Number.isInteger(level) || level < 1 || level > 5) {
-    callback(new Error('层级需为 1 至 5 的整数'))
+  if (value === '' || !Number.isInteger(level) || level < 1 || level > 3) {
+    callback(new Error('品牌最多支持三级'))
+  } else if (editingId.value && allBrands.value.length) {
+    const original = allBrands.value.find(item => item.id === editingId.value)
+    const children = allBrands.value.filter(item => item.parentName === original?.name)
+    const height = children.some(child => allBrands.value.some(item => item.parentName === child.name))
+      ? 2 : children.length ? 1 : 0
+    if (level + height > 3) callback(new Error('移动后下属品牌会超过三级'))
+    else callback()
   } else callback()
 }
 
@@ -67,7 +75,17 @@ function validateSortOrder(rule, value, callback) {
   else callback(new Error('排序必须为整数'))
 }
 
+function validateWindow(rule, value, callback) {
+  if (value && !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+    callback(new Error('请填写正确的年月'))
+  } else if (form.effectiveFrom && form.effectiveTo && form.effectiveFrom > form.effectiveTo) {
+    callback(new Error('生效结束时间不能早于开始时间'))
+  } else callback()
+}
+
 const rules = {
+  effectiveFrom: [{ validator: validateWindow, trigger: 'change' }],
+  effectiveTo: [{ validator: validateWindow, trigger: 'change' }],
   name: [
     { required: true, validator: validateName, trigger: 'blur' },
     { max: 64, message: '品牌名称不能超过 64 个字符', trigger: 'blur' }
@@ -193,8 +211,7 @@ function resetForm() {
 
 async function ensureAllBrands() {
   try {
-    const data = await listBrands({ pageNum: 1, pageSize: 100 })
-    allBrands.value = data?.records || []
+    allBrands.value = await listAllBrands()
   } catch {
   }
 }
@@ -242,8 +259,11 @@ async function handleLogoUpload(event) {
 }
 
 async function saveBrand() {
+  if (saving.value || uploading.value) return
+  const session = dialogSession
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || session !== dialogSession) return
+  const editing = Boolean(editingId.value)
   saving.value = true
   const payload = {
     name: form.name.trim(),
@@ -260,8 +280,9 @@ async function saveBrand() {
   try {
     if (editingId.value) await updateBrand(editingId.value, payload)
     else await createBrand(payload)
-    ElMessage.success(editingId.value ? '品牌已更新' : '品牌已创建')
-    dialogVisible.value = false
+    ElMessage.success(editing ? '品牌已更新' : '品牌已创建')
+    // 慢请求只能关闭发起保存的弹窗，保留后来打开的草稿。
+    if (session === dialogSession) dialogVisible.value = false
     await loadBrands()
   } catch {
   } finally {

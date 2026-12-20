@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { Camera, RefreshLeft } from '@element-plus/icons-vue'
+import gsap from 'gsap'
+import { Aim, Camera, Expand, Fold, Minus, Monitor, Plus, RefreshRight, Switch } from '@element-plus/icons-vue'
 import { useModelZoom } from './useModelZoom.js'
 import GimbalCamera from './GimbalCamera.vue'
 import { buildPhoneModel, disposePhoneModel } from '../../utils/phoneModel.js'
 import { loadAnnualGlb } from '../../utils/annualGlb.js'
+import { createAwardMotion } from '../../utils/annualMotion.js'
 import { loadHarmonyFont } from '../../utils/harmonyFonts.js'
 import { normalizeAssetUrl } from '../../utils/format.js'
 
@@ -31,12 +33,15 @@ const props = defineProps({
   phone: { type: Object, required: true },
   active: { type: Boolean, default: false },
   preview: { type: Boolean, default: false },
+  replay: { type: Number, default: 0 },
   autoOrbit: { type: Boolean, default: true }
 })
 
+const rootRef = ref(null)
+const dialRef = ref(null)
 const containerRef = ref(null)
 const canvasRef = ref(null)
-const { zoom, resetZoom, applyZoom, onWheel, touchStart, touchMove, touchEnd } = useModelZoom(canvasRef, () => {
+const { zoom, minZoom, maxZoom, stepZoom, applyZoom, onWheel, touchStart, touchMove, touchEnd } = useModelZoom(canvasRef, () => {
   applyCamera()
   startLoop()
 })
@@ -50,6 +55,7 @@ const hiLightOn = ref(false)
 const finishes = computed(() => imported.value && model?.userData.setFinish ? props.phone.model.finishes : null)
 const gimbal = ref(false)
 const autoPan = ref(false)
+const trackingViewer = ref(false)
 const panAvailable = ref(false)
 const cameraOpen = ref(false)
 const cameraDialog = ref(null)
@@ -63,7 +69,8 @@ const desktopLoading = ref(false)
 const overWing = ref(false)
 const angles = reactive({ inner: 0, outer: 0 })
 const turnTarget = ref(0)
-const canTurnScreen = computed(() => manualFold.value && !!model?.userData.wings?.setOrientation && angles.inner <= 6)
+const supportsTurn = computed(() => manualFold.value && !!model?.userData.wings?.setOrientation)
+const canTurnScreen = computed(() => supportsTurn.value && angles.inner <= 6)
 const portrait = computed(() => turnTarget.value >= 0.5)
 const singleHinge = computed(() => props.phone.form?.panels === 2)
 const verticalFold = computed(() => props.phone.form?.axis === 'y')
@@ -83,7 +90,6 @@ const foldHint = computed(() => {
 
 const imageUrl = computed(() => normalizeAssetUrl(props.phone?.image))
 const modelLabel = computed(() => `${props.phone.name} 的 3D 模型，${manualFold.value ? foldHint.value : '可拖动或用方向键旋转观察'}，滚轮或双指缩放`)
-const hintText = computed(() => foldable.value ? '拖动旋转，可切换折叠形态' : '拖动 360° 旋转，观察机身细节')
 const motionLabel = computed(() => {
   if (gimbal.value) return folded.value ? '收回云台' : '升起云台'
   return folded.value ? '展开' : '折叠'
@@ -92,6 +98,10 @@ const motionLabel = computed(() => {
 let renderer = null
 let scene = null
 let camera = null
+let keyLight = null
+let exploreMedia = null
+let entrance = null
+let entranceStart = 0
 let model = null
 let environmentTarget = null
 let resizeObserver = null
@@ -105,7 +115,6 @@ let foldProgress = 0
 let foldTarget = 0
 let gimbalTurn = null
 let pendingLensTurn = false
-let trackingViewer = false
 let wingMotion = null
 let screenTurn = 0
 let holdPose = false
@@ -121,8 +130,18 @@ const drag = { active: false, pointerId: null, lastX: 0, lastY: 0, wing: null, d
 
 function applyRotation() {
   if (!model) return
+  // 刻度跟随实际机身角度，翻面和拖动共用一圈 72 格的标尺。
+  if (dialRef.value) {
+    const shift = (rotation.y * 288 / Math.PI) % 40
+    dialRef.value.style.setProperty('--shift', shift + 'px')
+  }
   // 绕机身法线转屏，与查看背面的左右翻转、上下俯仰分开。
-  model.rotation.set(rotation.x, rotation.y, -screenTurn * Math.PI / 2)
+  const pose = entrance?.pose
+  model.rotation.set(
+    rotation.x + (pose?.pitch ?? 0),
+    rotation.y + (pose?.yaw ?? 0),
+    pose?.roll ?? -screenTurn * Math.PI / 2
+  )
 }
 
 function renderFrame() {
@@ -164,14 +183,18 @@ function applyCamera() {
   if (!camera) return
   const fov = THREE.MathUtils.degToRad(camera.fov)
   // 转屏中途对角线最长，按旋转后的外接矩形留出机身四角。
-  const sin = Math.sin(screenTurn * Math.PI / 2)
-  const cos = Math.cos(screenTurn * Math.PI / 2)
+  const roll = Math.abs(entrance?.pose.roll ?? screenTurn * Math.PI / 2)
+  const sin = Math.sin(roll)
+  const cos = Math.cos(roll)
   const height = modelSize.y * cos + modelSize.x * sin
   const width = modelSize.x * cos + modelSize.y * sin
   const fitHeight = (height + modelSize.z * 0.4) / (2 * Math.tan(fov / 2))
   const fitWidth = Math.max(width, modelSize.z) / (2 * Math.tan(fov / 2) * camera.aspect)
   // 拉折时中板不随包围盒移动，预留机翼朝镜头转动时的空间。
-  const distance = Math.max(fitHeight, fitWidth) * 1.14 + (manualFold.value ? 0.95 : 0)
+  // 横向展开的机身在窄屏上多用一些宽度，转屏经过长宽临界点时平滑过渡。
+  const widthLimit = props.preview ? 0 : THREE.MathUtils.smoothstep(fitWidth / fitHeight, 1, 1.35)
+  const framing = THREE.MathUtils.lerp(1.14, 1.07, widthLimit)
+  const distance = Math.max(fitHeight, fitWidth) * framing + (manualFold.value ? 0.95 : 0)
   camera.position.set(0, 0, distance)
   let focus = 0
   if (panAvailable.value && !reducedMotion && foldProgress > 0 && foldProgress < 1) {
@@ -188,7 +211,14 @@ function applyCamera() {
   }
   camera.near = Math.max(0.1, distance - 20)
   camera.far = distance + 30
-  if (cameraOpen.value) {
+  if (entrance) {
+    const { focus, lift } = entrance.pose
+    // 镜头模组位于机身上部，窄屏按画布宽度收紧特写倍率，避免切掉镜圈。
+    const closeZoom = Math.max(1, Math.min(2.18, camera.aspect * 2.35))
+    camera.position.y = modelSize.y * ((props.phone.showcase === 'ai' ? 0.32 : 0.265) * focus - lift)
+    camera.zoom = 1 + (closeZoom - 1) * focus - Math.abs(lift) * 1.65
+    camera.updateProjectionMatrix()
+  } else if (cameraOpen.value) {
     camera.zoom = 1.1
     camera.clearViewOffset()
   } else {
@@ -245,9 +275,9 @@ function setupScene() {
   const hemi = new THREE.HemisphereLight(0xffffff, 0x14151a, 1.05)
   scene.add(hemi)
 
-  const key = new THREE.DirectionalLight(0xffffff, 2.1)
-  key.position.set(4.5, 6, 8)
-  scene.add(key)
+  keyLight = new THREE.DirectionalLight(0xffffff, 2.1)
+  keyLight.position.set(4.5, 6, 8)
+  scene.add(keyLight)
 
   const rim = new THREE.DirectionalLight(
     new THREE.Color(props.phone.palette?.accent || '#ffffff'),
@@ -286,7 +316,6 @@ async function setupModel() {
   foldable.value = Boolean(model.userData.foldable || model.userData.motion === 'fold')
   gimbal.value = model.userData.motion === 'gimbal'
   panAvailable.value = Boolean(model.userData.gimbal)
-  autoPan.value = !reducedMotion
   manualFold.value = Boolean(model.userData.wings)
   modelSize.copy(model.userData.recenter())
   // 先按展平尺寸取景，展开时镜头不会随活动页突然缩放。
@@ -317,6 +346,50 @@ function applyWingPose() {
   if (coverZoom !== 1) model.scale.setScalar(THREE.MathUtils.lerp(
     1, coverZoom, THREE.MathUtils.smootherstep(angles.inner, 110, 180)
   ))
+}
+
+function applyEntrance() {
+  const { pose } = entrance
+  if (manualFold.value) {
+    angles.inner = pose.inner
+    angles.outer = pose.outer
+    applyWingPose()
+  }
+  keyLight.position.x = pose.keyX
+  applyRotation()
+  applyCamera()
+}
+
+// 预加载的相邻页只摆好首帧。切回、重播或改变动态偏好时，从同一机位重新取景。
+function resetPreview() {
+  if (!props.preview || !imported.value || !model) return
+  entrance?.timeline.kill()
+  entrance = null
+  const animate = !reducedMotion
+  rotation.x = target.x = props.phone.model.pitch ?? BASE_PITCH
+  rotation.y = target.y = props.phone.model.yaw
+  keyLight.position.x = 4.5
+  applyRotation()
+  if (panAvailable.value) {
+    model.userData.gimbal.park(0, true)
+    foldProgress = 0
+    foldTarget = animate ? 1 : 0
+    autoPan.value = animate
+    applyFold()
+  } else if (animate) {
+    entrance = createAwardMotion(props.phone)
+    applyEntrance()
+  } else {
+    if (manualFold.value) {
+      angles.inner = angles.outer = 0
+      applyWingPose()
+    }
+    applyCamera()
+  }
+  model.userData.updateHiLight?.(false, 0)
+  entranceStart = performance.now()
+  orbitResumeAt = entranceStart + 1000 * ((entrance?.timeline.duration() ?? model.userData.duration) + 0.85)
+  renderFrame()
 }
 
 function adjustWing(wing, value) {
@@ -404,7 +477,7 @@ function advanceRotation(delta) {
     if (t === 1) gimbalTurn = null
     return
   }
-  const ease = 1 - Math.exp(-DAMPING * delta)
+  const ease = reducedMotion ? 1 : 1 - Math.exp(-DAMPING * delta)
   rotation.x += (target.x - rotation.x) * ease
   rotation.y += (target.y - rotation.y) * ease
 }
@@ -426,7 +499,7 @@ function tick(now) {
     return
   }
   const canOrbit = props.autoOrbit && !holdPose && !reducedMotion
-  const orbiting = canOrbit && !drag.active && foldProgress === foldTarget && (props.preview || now >= orbitResumeAt)
+  const orbiting = canOrbit && !entrance && !drag.active && foldProgress === foldTarget && now >= orbitResumeAt
   if (orbiting) {
     target.y += AUTO_ORBIT_SPEED * delta * (imported.value ? 0.65 : 1)
   }
@@ -446,29 +519,40 @@ function tick(now) {
   const remaining = Math.abs(target.x - rotation.x) + Math.abs(target.y - rotation.y)
   const moving = remaining > 0.0001
   if (!moving) Object.assign(rotation, target)
-  applyRotation()
+  if (entrance) {
+    const { timeline } = entrance
+    timeline.time(Math.max(0, now - entranceStart) / 1000)
+    applyEntrance()
+    if (timeline.progress() === 1) {
+      timeline.kill()
+      entrance = null
+      model.userData.updateHiLight?.(false, 0)
+    }
+  } else {
+    applyRotation()
+  }
   if (changingFold) applyFold()
   const backEffect = !reducedMotion && Math.cos(rotation.y) > 0 && model.userData.updateBackEffect?.(delta)
-  const pulsing = hiLightOn.value && !reducedMotion && Math.cos(rotation.y) > 0
+  const showLight = hiLightOn.value || (entrance && props.phone.showcase === 'ai')
+  const pulsing = showLight && !!model.userData.updateHiLight && !reducedMotion && Math.cos(rotation.y) > 0
   if (pulsing) model.userData.updateHiLight(true, delta)
   if (head && foldProgress === 1 && foldTarget === 1) {
-    if (orbiting && !trackingViewer && !pendingLensTurn) facingSelf.value = head.facesViewer(camera)
-    // 升起期间也能预选方向，等镜头就位后再按最终视点计算转角。
-    if (pendingLensTurn) {
-      pendingLensTurn = false
-      head.face(camera, facingSelf.value)
-    }
-    if (trackingViewer) {
-      // 按实际渲染的机身姿态跟随，松手后等剩余的旋转基本结束再恢复扫视。
+    if (trackingViewer.value) {
+      // 只有用户开启追踪后，镜头才会补偿机身旋转，始终朝向观看者。
       head.trackViewer(camera)
-      if (!drag.active && remaining < 0.01) trackingViewer = false
-    } else if (autoPan.value || head.turning) {
-      head.lookAround(delta, reducedMotion)
+    } else {
+      if (pendingLensTurn) {
+        pendingLensTurn = false
+        head.face(camera, facingSelf.value)
+      } else if (!head.turning) {
+        facingSelf.value = head.facesViewer(camera)
+      }
+      if (autoPan.value || head.turning) head.lookAround(delta, reducedMotion)
     }
   }
   renderFrame()
-  const needsPan = head && !trackingViewer && foldTarget === 1 && (autoPan.value || head.turning)
-  if (props.active && (moving || wingMotion || screenTurn !== turnTarget.value || foldProgress !== foldTarget || canOrbit || needsPan || backEffect || pulsing)) {
+  const needsPan = head && !trackingViewer.value && foldTarget === 1 && (autoPan.value || head.turning)
+  if (props.active && (entrance || moving || wingMotion || screenTurn !== turnTarget.value || foldProgress !== foldTarget || canOrbit || needsPan || backEffect || pulsing)) {
     animationFrame = requestAnimationFrame(tick)
   }
 }
@@ -542,10 +626,6 @@ function beginDrag(event) {
   drag.pointerId = event.pointerId
   drag.lastX = event.clientX
   drag.lastY = event.clientY
-  if (panAvailable.value && folded.value) {
-    followManualRotation()
-    startLoop()
-  }
 }
 
 function onPointerMove(event) {
@@ -572,7 +652,6 @@ function onPointerMove(event) {
   }
   target.y += dx * DRAG_SENSITIVITY
   target.x = THREE.MathUtils.clamp(target.x + dy * DRAG_SENSITIVITY, -MAX_PITCH, MAX_PITCH)
-  followManualRotation()
   renderNow()
 }
 
@@ -594,7 +673,6 @@ function endDrag(event) {
   dragging.value = false
   drag.pointerId = null
   orbitResumeAt = performance.now() + ORBIT_RESUME_DELAY
-  if (trackingViewer && props.active) startLoop()
 }
 
 function onKeyDown(event) {
@@ -605,7 +683,6 @@ function onKeyDown(event) {
   event.stopPropagation()
   target.y += delta[0]
   target.x = THREE.MathUtils.clamp(target.x + delta[1], -MAX_PITCH, MAX_PITCH)
-  followManualRotation()
   orbitResumeAt = performance.now() + ORBIT_RESUME_DELAY
   renderNow()
 }
@@ -629,7 +706,6 @@ function turnAround() {
   const side = Math.round(target.y / Math.PI)
   target.y = (side + 1) * Math.PI
   target.x = 0
-  followManualRotation()
   orbitResumeAt = performance.now() + 4500
   if (reducedMotion) Object.assign(rotation, target)
   startLoop()
@@ -642,13 +718,14 @@ function showGimbalBay() {
   if (reducedMotion) Object.assign(rotation, target)
 }
 
-function followManualRotation() {
-  if (!panAvailable.value || !folded.value) return
-  pendingLensTurn = false
-  trackingViewer = true
-  facingSelf.value = true
-  // 手动转到屏幕一侧时保留自拍视角。
-  holdPose = Math.cos(target.y) < 0
+function toggleTracking() {
+  trackingViewer.value = !trackingViewer.value
+  if (trackingViewer.value) {
+    autoPan.value = false
+    pendingLensTurn = false
+    facingSelf.value = true
+    startLoop()
+  }
 }
 
 function syncOrientation(pitch, yaw, roll) {
@@ -663,13 +740,14 @@ function syncOrientation(pitch, yaw, roll) {
 
 function syncCameraSide(self) {
   if (!cameraOpen.value || facingSelf.value === self) return
+  if (!self) trackingViewer.value = false
   facingSelf.value = self
   model.userData.gimbal.face(camera, self)
   startLoop()
 }
 
 function switchGimbalSide() {
-  trackingViewer = false
+  trackingViewer.value = false
   facingSelf.value = !facingSelf.value
   pendingLensTurn = true
   holdPose = true
@@ -704,7 +782,8 @@ function toggleFold() {
   }
   if (gimbal.value) {
     cameraOpen.value = false
-    trackingViewer = false
+    trackingViewer.value = false
+    autoPan.value = false
     pendingLensTurn = false
     facingSelf.value = true
     holdPose = false
@@ -734,6 +813,7 @@ function toggleFold() {
 }
 
 function togglePan() {
+  trackingViewer.value = false
   autoPan.value = !autoPan.value
   if (props.active) startLoop()
 }
@@ -741,11 +821,28 @@ function togglePan() {
 function onMotionPreference(event) {
   reducedMotion = event.matches
   if (reducedMotion) autoPan.value = false
+  if (!initializing.value) resetPreview()
   if (props.active) startLoop()
 }
 
+function enterExplore() {
+  exploreMedia = gsap.matchMedia()
+  exploreMedia.add('(prefers-reduced-motion: no-preference)', () => {
+    // 入场转动沿用模型阻尼，用户随时可以拖动接管。
+    rotation.y -= 0.26
+    startLoop()
+    gsap.timeline({ defaults: { ease: 'power3.out', clearProps: 'opacity,transform' } })
+      .from(canvasRef.value, { opacity: 0, duration: 0.45 })
+      .from('.tool-panel', { opacity: 0, y: 14, duration: 0.42 }, 0.08)
+      .from('.model-hint', { opacity: 0, y: 6, duration: 0.35 }, 0.19)
+  }, rootRef.value)
+}
+
 function cleanupScene() {
+  exploreMedia?.revert()
   stopLoop()
+  entrance?.timeline.kill()
+  entrance = null
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -779,13 +876,16 @@ onMounted(async () => {
   try {
     setupScene()
     await setupModel()
+    if (disposed) return
+    initializing.value = false
     await nextTick()
     if (disposed) return
     resizeObserver = new ResizeObserver(() => fitCamera())
     if (containerRef.value) resizeObserver.observe(containerRef.value)
     if (cameraDialog.value) resizeObserver.observe(cameraDialog.value)
     fitCamera()
-    initializing.value = false
+    if (props.preview) resetPreview()
+    else enterExplore()
     if (props.active) startLoop()
   } catch (error) {
     console.warn('3D 手机模型初始化失败，已回退到产品图', error)
@@ -823,15 +923,18 @@ watch([imported, () => props.active], ([enabled, active], _, onCleanup) => {
   })
 })
 
-watch(() => props.active, (active) => {
+watch([() => props.active, () => props.replay], ([active]) => {
+  if (initializing.value) return
   if (active) {
     if (imported.value) orbitResumeAt = performance.now() + 2800
+    resetPreview()
     startLoop()
   } else {
     cameraOpen.value = false
     touchEnd()
     endDrag()
     stopLoop()
+    resetPreview()
   }
 })
 
@@ -848,7 +951,7 @@ watch(cameraOpen, (open) => {
     deviceOffset.set(0, 0, 0)
     model.userData.gimbal.applyOrientation(deviceOffset, facingSelf.value)
     applyRotation()
-    pendingLensTurn = true
+    pendingLensTurn = !trackingViewer.value
     orbitResumeAt = performance.now() + ORBIT_RESUME_DELAY
     if (props.active) startLoop()
   }
@@ -865,75 +968,64 @@ watch(() => props.autoOrbit, (enabled) => {
 
 <template>
   <div
-    ref="containerRef"
+    ref="rootRef"
     class="phone-model"
     :inert="preview"
-    :class="{ 'with-controls': !preview && phone.model, 'manual-fold': !preview && manualFold }"
+    :class="{ 'with-controls': !preview }"
   >
-    <dialog
-      v-if="!preview && panAvailable"
-      ref="cameraDialog"
-      class="camera-stage"
-      aria-label="云台相机"
-      @cancel.prevent="cameraOpen = false"
-      @keydown.stop
-      @wheel.stop
-      @click.self="cameraOpen = false"
-    >
-      <GimbalCamera
-        v-if="cameraOpen"
-        :selfie="facingSelf"
-        @facing="syncCameraSide"
-        @orientation="syncOrientation"
-        @close="cameraOpen = false"
-      />
-    </dialog>
-    <Teleport :to="cameraDialog || 'body'" :disabled="!cameraOpen">
-      <canvas
-        ref="canvasRef"
-        class="model-canvas"
-        :class="{ 'is-dragging': dragging, 'over-wing': overWing, 'vertical-fold': verticalFold || portrait, 'portrait-fold': portrait }"
-        role="img"
-        :tabindex="cameraOpen ? -1 : 0"
-        :aria-label="modelLabel"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerleave="overWing = false"
-        @pointerup="onPointerEnd"
-        @pointercancel="onPointerEnd"
-        @lostpointercapture="onPointerEnd"
-        @wheel="!preview && !cameraOpen && model && onWheel($event)"
-        @keydown="onKeyDown"
-        @dragstart.prevent
-      ></canvas>
-    </Teleport>
-    <div v-if="initializing" class="model-state" aria-hidden="true">
-      <span class="model-loader"></span>
-      <span>正在构建立体模型</span>
-    </div>
-    <div v-else-if="failed" class="model-state model-fallback">
-      <img
-        v-if="imageUrl && !imageFailed"
-        :src="imageUrl"
-        :alt="`${phone.name} 产品图`"
-        @error="imageFailed = true"
+    <div ref="containerRef" class="model-stage">
+      <dialog
+        v-if="!preview && panAvailable"
+        ref="cameraDialog"
+        class="camera-stage"
+        aria-label="云台相机"
+        @cancel.prevent="cameraOpen = false"
+        @keydown.stop
+        @wheel.stop
+        @click.self="cameraOpen = false"
       >
-      <span v-else>3D 模型暂不可用</span>
-    </div>
-    <template v-else-if="!preview">
+        <GimbalCamera
+          v-if="cameraOpen"
+          :selfie="facingSelf"
+          @facing="syncCameraSide"
+          @orientation="syncOrientation"
+          @close="cameraOpen = false"
+        />
+      </dialog>
+      <Teleport :to="cameraDialog || 'body'" :disabled="!cameraOpen">
+        <canvas
+          ref="canvasRef"
+          class="model-canvas"
+          :class="{ 'is-dragging': dragging, 'over-wing': overWing, 'vertical-fold': verticalFold || portrait, 'portrait-fold': portrait }"
+          role="img"
+          :tabindex="cameraOpen ? -1 : 0"
+          :aria-label="modelLabel"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerleave="overWing = false"
+          @pointerup="onPointerEnd"
+          @pointercancel="onPointerEnd"
+          @lostpointercapture="onPointerEnd"
+          @wheel="!preview && !cameraOpen && model && onWheel($event)"
+          @keydown="onKeyDown"
+          @dragstart.prevent
+        ></canvas>
+      </Teleport>
+      <div v-if="initializing" class="model-state" aria-hidden="true">
+        <span class="model-loader"></span>
+        <span>正在构建立体模型</span>
+      </div>
+      <div v-else-if="failed" class="model-state model-fallback">
+        <img
+          v-if="imageUrl && !imageFailed"
+          :src="imageUrl"
+          :alt="`${phone.name} 产品图`"
+          @error="imageFailed = true"
+        >
+        <span v-else>3D 模型暂不可用</span>
+      </div>
       <button
-        v-if="!cameraOpen && zoom !== 1"
-        type="button"
-        class="zoom-reset"
-        title="恢复原始大小"
-        :aria-label="`当前缩放 ${Math.round(zoom * 100)}%，恢复原始大小`"
-        @click="resetZoom"
-      >
-        <RefreshLeft aria-hidden="true" />
-        {{ Math.round(zoom * 100) }}%
-      </button>
-      <button
-        v-if="panAvailable && folded"
+        v-if="!preview && panAvailable && folded"
         ref="cameraLaunch"
         hidden
         type="button"
@@ -945,70 +1037,117 @@ watch(() => props.autoOrbit, (enabled) => {
       >
         <Camera aria-hidden="true" /><span>拍照</span>
       </button>
-      <div v-if="manualFold" class="wing-controls">
-        <label v-for="(label, wing) in wingLabels" :key="wing">
-          {{ label }}
-          <input
-            type="range" min="0" max="180" step="1"
-            :aria-label="label + '折叠角度'"
-            :aria-valuetext="Math.round(angles[wing]) + ' 度'"
-            :value="Math.round(angles[wing])"
-            @input="onWingInput(wing, $event)"
-          >
-          <span>{{ Math.round(angles[wing]) }}°</span>
-        </label>
-      </div>
-      <div class="model-controls" :class="{ 'gimbal-controls': panAvailable && folded }">
-        <div v-if="finishes" class="finish-options" role="group" aria-label="机身配色">
-          <button
-            v-for="(finish, index) in finishes"
-            :key="finish.node"
-            type="button"
-            class="fold-toggle"
-            :aria-pressed="finishIndex === index"
-            @click="selectFinish(index)"
-          >
-            <span :style="{ background: finish.color }" aria-hidden="true"></span>
-            {{ finish.label }}
-          </button>
-        </div>
-        <p v-else-if="!panAvailable || !folded" class="model-hint" aria-hidden="true">
-          {{ manualFold ? foldHint : imported ? '拖动旋转' : hintText }}<span v-if="canTurnScreen" class="turn-hint">，Shift + 上下拖动转屏</span>
+    </div>
+    <div v-if="!preview && !initializing && !failed" class="control-dock">
+      <div class="model-hint" aria-hidden="true">
+        <span ref="dialRef" class="rotation-dial"></span>
+        <p v-if="zoom !== 1 && !dragging">点击缩放比例恢复原始大小</p>
+        <p v-else-if="manualFold">{{ foldHint }}<span v-if="canTurnScreen" class="turn-hint">，Shift + 上下拖动转屏</span></p>
+        <p v-else class="zoom-hint">
+          拖动旋转，<span>滚轮</span><span>双指</span>缩放
         </p>
-        <button v-if="imported" type="button" class="fold-toggle" @click="turnAround">翻面</button>
-        <button v-if="manualFold && model?.userData.wings?.setDesktop" type="button" class="fold-toggle" :disabled="desktopLoading" @click="toggleDesktop">
-          {{ desktopLoading ? '加载中' : desktopVisible ? '锁屏' : '桌面' }}
-        </button>
-        <button
-          v-if="imported && model?.userData.updateHiLight"
-          type="button" class="fold-toggle hilight-toggle"
-          :aria-pressed="hiLightOn"
-          @click="toggleHiLight"
-        >
-          HiLight 通知灯
-        </button>
-        <button v-if="canTurnScreen" type="button" class="fold-toggle" @click="turnScreen">
-          {{ portrait ? '转为横屏' : '转为竖屏' }}
-        </button>
-        <button
-          v-if="foldable || gimbal"
-          type="button"
-          class="fold-toggle"
-          :aria-pressed="folded"
-          @click="toggleFold"
-        >
-          {{ motionLabel }}
-        </button>
-        <template v-if="panAvailable && folded">
-          <button type="button" class="fold-toggle" @click="switchGimbalSide">
-            {{ facingSelf ? '朝向外侧' : '朝向自己' }}
-          </button>
-          <button type="button" class="fold-toggle" @click="togglePan">
-            {{ autoPan ? '暂停云台' : '随机转动' }}
-          </button>
-        </template>
       </div>
-    </template>
+      <div class="tool-panel">
+        <div v-if="manualFold" class="wing-controls">
+          <label v-for="(label, wing) in wingLabels" :key="wing">
+            {{ label }}
+            <input
+              type="range" min="0" max="180" step="1"
+              :aria-label="label + '折叠角度'"
+              :aria-valuetext="Math.round(angles[wing]) + ' 度'"
+              :value="Math.round(angles[wing])"
+              :style="{ '--progress': angles[wing] / 1.8 + '%' }"
+              @input="onWingInput(wing, $event)"
+            >
+            <span>{{ Math.round(angles[wing]) }}°</span>
+          </label>
+        </div>
+        <div class="tool-row" :class="{ 'gimbal-tools': panAvailable }">
+          <div class="zoom-tools" role="group" aria-label="缩放模型">
+            <button type="button" :disabled="zoom <= minZoom" aria-label="缩小" @click="stepZoom(-0.2, reducedMotion)">
+              <el-icon><Minus /></el-icon>
+            </button>
+            <button
+              type="button"
+              class="zoom-reset"
+              title="恢复原始大小"
+              :aria-label="`当前缩放 ${Math.round(zoom * 100)}%，恢复原始大小`"
+              @click="stepZoom(0, reducedMotion)"
+            >
+              {{ Math.round(zoom * 100) }}%
+            </button>
+            <button type="button" :disabled="zoom >= maxZoom" aria-label="放大" @click="stepZoom(0.2, reducedMotion)">
+              <el-icon><Plus /></el-icon>
+            </button>
+          </div>
+          <button
+            v-if="panAvailable && folded"
+            class="tracking-toggle"
+            type="button"
+            aria-label="追踪"
+            :aria-pressed="trackingViewer"
+            title="旋转机身时让镜头始终朝向自己"
+            @click="toggleTracking"
+          >
+            <el-icon><Aim /></el-icon>{{ trackingViewer ? '停止追踪' : '追踪' }}
+          </button>
+          <div class="model-controls">
+            <div v-if="finishes" class="finish-options" role="group" aria-label="机身配色">
+              <button
+                v-for="(finish, index) in finishes"
+                :key="finish.node"
+                type="button"
+                class="fold-toggle"
+                :aria-pressed="finishIndex === index"
+                @click="selectFinish(index)"
+              >
+                <span :style="{ background: finish.color }" aria-hidden="true"></span>
+                {{ finish.label }}
+              </button>
+            </div>
+            <button type="button" class="fold-toggle flip" @click="turnAround">
+              <el-icon><RefreshRight /></el-icon>翻面
+            </button>
+            <button v-if="manualFold && model?.userData.wings?.setDesktop" type="button" class="fold-toggle" :disabled="desktopLoading" @click="toggleDesktop">
+              <el-icon><Monitor /></el-icon>{{ desktopLoading ? '加载中' : desktopVisible ? '锁屏' : '桌面' }}
+            </button>
+            <button
+              v-if="imported && model?.userData.updateHiLight"
+              type="button" class="fold-toggle hilight-toggle"
+              :aria-pressed="hiLightOn"
+              @click="toggleHiLight"
+            >
+              HiLight 通知灯
+            </button>
+            <button
+              v-if="supportsTurn" type="button" class="fold-toggle"
+              :disabled="!canTurnScreen" :title="canTurnScreen ? undefined : '展开机身后可转屏'"
+              @click="turnScreen"
+            >
+              <el-icon><Switch /></el-icon>{{ portrait ? '转为横屏' : '转为竖屏' }}
+            </button>
+            <button
+              v-if="foldable || gimbal"
+              type="button"
+              class="fold-toggle primary"
+              :aria-pressed="folded"
+              @click="toggleFold"
+            >
+              <el-icon><Camera v-if="gimbal" /><Expand v-else-if="folded" /><Fold v-else /></el-icon>
+              {{ motionLabel }}
+            </button>
+            <template v-if="panAvailable && folded">
+              <button type="button" class="fold-toggle" @click="switchGimbalSide">
+                {{ facingSelf ? '朝向外侧' : '朝向自己' }}
+              </button>
+              <button type="button" class="fold-toggle" @click="togglePan">
+                {{ autoPan ? '暂停云台' : '随机转动' }}
+              </button>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1030,104 +1169,6 @@ watch(() => props.autoOrbit, (enabled) => {
   user-select: none;
   -webkit-user-select: none;
   outline: none;
-}
-
-.zoom-reset {
-  position: absolute;
-  inset-block-start: 0.5rem;
-  inset-inline-end: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-block-size: 2.75rem;
-  padding-inline: 0.85rem;
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.zoom-reset svg {
-  inline-size: 1rem;
-}
-
-.with-controls {
-  container-type: inline-size;
-  block-size: calc(100% - 2.35rem);
-  align-self: start;
-}
-
-.with-controls .model-controls {
-  inset-block-end: -2.25rem;
-}
-
-.manual-fold {
-  block-size: calc(100% - 4.6rem);
-}
-
-.manual-fold .model-controls {
-  inset-block-end: -4.45rem;
-}
-
-.wing-controls {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: -2rem;
-  margin-inline: auto;
-  inline-size: min(100%, 27rem);
-  display: flex;
-  gap: 1rem;
-  color: var(--text-primary);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.wing-controls label {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  white-space: nowrap;
-  min-inline-size: 0;
-}
-
-.wing-controls input {
-  flex: 1;
-  min-inline-size: 0;
-  margin: 0;
-  block-size: 2rem;
-  accent-color: #8557a8;
-  cursor: ew-resize;
-}
-
-.wing-controls span {
-  min-inline-size: 4ch;
-  text-align: end;
-}
-
-@container (max-width: 25rem) {
-  .gimbal-controls {
-    gap: 0.35rem;
-  }
-  .gimbal-controls .fold-toggle {
-    padding-inline: 0.5rem;
-    white-space: nowrap;
-  }
-}
-
-@container (max-width: 22rem) {
-  .manual-fold .fold-toggle {
-    padding-inline: 0.55rem;
-    white-space: nowrap;
-  }
-  .manual-fold .model-hint {
-    max-inline-size: 12em;
-    line-height: 1.25;
-  }
 }
 
 .model-canvas.is-dragging {
@@ -1282,100 +1323,360 @@ watch(() => props.autoOrbit, (enabled) => {
   box-shadow: var(--shadow-sm);
 }
 
-.model-controls {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0.25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  pointer-events: none;
+.with-controls {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.model-stage {
+  position: relative;
+  min-inline-size: 0;
+  min-block-size: 0;
+  block-size: 100%;
+}
+
+.with-controls .model-canvas {
+  touch-action: none;
+}
+
+.control-dock {
+  justify-self: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-top: 0.5rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .model-hint {
-  margin: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.8125rem;
   color: var(--text-muted);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-align: center;
-  pointer-events: none;
 }
 
-.fold-toggle {
-  pointer-events: auto;
+.model-hint p {
+  margin: 0;
+}
+
+.control-dock:has(.wing-controls) {
+  inline-size: min(100%, 31rem);
+}
+
+.rotation-dial {
+  position: relative;
+  inline-size: min(17rem, 72cqw);
+  block-size: 1.125rem;
+  background:
+    repeating-linear-gradient(to right, currentColor 0 1px, transparent 1px 40px) 0 100% / 100% 0.75rem repeat-x,
+    repeating-linear-gradient(to right, currentColor 0 1px, transparent 1px 8px) 0 100% / 100% 0.375rem repeat-x;
+  background-position-x: calc(50% + 20px + var(--shift, 0px));
+  background-size: 40px 0.75rem, 8px 0.375rem;
+  color: color-mix(in srgb, var(--text-primary) 48%, transparent);
+  mask-image: linear-gradient(90deg, transparent, black 40% 60%, transparent);
+}
+
+.rotation-dial::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  height: 100%;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tone);
+}
+
+.zoom-hint span:last-child {
+  display: none;
+}
+
+.tool-panel {
+  background: var(--surface);
+  border-radius: 1.4rem;
+  padding: 0.5rem;
+  border: 1px solid var(--rule);
+  box-shadow: 0 8px 26px #0000000d, 0 2px 5px #00000006;
+}
+
+.wing-controls {
+  display: flex;
+  gap: 1.5rem;
+  padding: 0 0.75rem 0.35rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.wing-controls label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   white-space: nowrap;
-  cursor: pointer;
-  padding: 0.3rem 0.9rem;
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--text-xs);
-  letter-spacing: 0.06em;
-  cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  min-inline-size: 0;
 }
 
-.fold-toggle:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary-ink);
+.wing-controls span {
+  min-inline-size: 4ch;
+  text-align: end;
+  color: var(--tone);
+  font-weight: 600;
 }
 
+.wing-controls input {
+  flex: 1;
+  min-inline-size: 0;
+  height: 2.5rem;
+  margin: 0;
+  appearance: none;
+  background: linear-gradient(to right, var(--tone) var(--progress), var(--rule) var(--progress)) center / 100% 4px no-repeat;
+  cursor: ew-resize;
+}
+
+.wing-controls input::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--tone);
+  height: 1.125rem;
+  width: 1.125rem;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--rule), 0 2px 4px #0002;
+}
+
+.wing-controls input::-moz-range-thumb {
+  background: var(--tone);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}
+
+.tool-row,
+.model-controls,
+.zoom-tools,
 .finish-options {
   display: flex;
-  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
 }
 
-.finish-options .fold-toggle {
+.tool-row {
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.tool-row button {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding-inline: 0.55rem;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 2.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+  padding-inline: 0.95rem;
+  border: 0;
+  border-radius: 1rem;
+  color: var(--text-primary);
+  background: transparent;
+  font: inherit;
+  font-weight: 550;
+  transition: background-color 180ms, transform 150ms;
 }
 
-.finish-options span {
-  inline-size: 0.85rem;
-  block-size: 0.85rem;
+.tool-row .el-icon {
+  font-size: 1.1rem;
+}
+
+.zoom-tools {
+  gap: 0;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.zoom-tools button {
+  min-inline-size: 2.75rem;
+  padding-inline: 0.3rem;
+}
+
+.zoom-tools .zoom-reset {
+  min-inline-size: 3.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tool-row .primary,
+.tool-row .flip:only-child {
+  background: var(--text-primary);
+  color: var(--surface);
+  padding-inline: 1.3rem;
+}
+
+@media (hover: hover) {
+  .tool-row button:enabled:hover {
+    background: var(--rule);
+    color: var(--text-primary);
+  }
+
+  .tool-row .primary:enabled:hover,
+  .tool-row .flip:only-child:hover {
+    background: var(--tone);
+    color: var(--surface);
+  }
+}
+
+.tool-row button:enabled:active {
+  transform: scale(0.95);
+}
+
+.finish-options span,
+.hilight-toggle::before {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #0002;
-}
-
-.hilight-toggle[aria-pressed="true"],
-.finish-options [aria-pressed="true"] {
-  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px #8885;
 }
 
 .hilight-toggle::before {
   content: '';
-  display: inline-block;
-  vertical-align: middle;
-  width: 0.75em;
-  height: 0.75em;
-  margin-inline-end: 0.4em;
-  border: 1px solid #8887;
-  border-radius: 50%;
+}
+
+.hilight-toggle[aria-pressed="true"],
+.finish-options [aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--text-primary);
 }
 
 .hilight-toggle[aria-pressed="true"]::before {
   background: linear-gradient(155deg, #ffce58 8%, #31dbeb 40%, #5c69ff 66%, #dc52c2);
 }
 
-.fold-toggle:focus-visible {
-  outline: 2px solid var(--color-selection);
-  outline-offset: 2px;
+@media (pointer: coarse) {
+  .turn-hint,
+  .zoom-hint span:first-child {
+    display: none;
+  }
+
+  .zoom-hint span:last-child {
+    display: inline;
+  }
+}
+
+@container (max-width: 36rem) {
+  .control-dock {
+    font-size: 0.8125rem;
+  }
+
+  .tool-row button {
+    padding-inline: 0.55rem;
+    gap: 0.25rem;
+  }
+
+  .wing-controls {
+    gap: 0.75rem;
+    padding-inline: 0.35rem;
+  }
+
+  .wing-controls label {
+    gap: 0.35rem;
+  }
+}
+
+.tool-row .tracking-toggle {
+  min-inline-size: 7rem;
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.tool-row .tracking-toggle[aria-pressed="true"],
+.tool-row .tracking-toggle[aria-pressed="true"]:enabled:hover {
+  background: var(--tone);
+  color: var(--surface);
+}
+
+@container (max-width: 44rem) {
+  .gimbal-tools {
+    display: grid;
+    grid-template-columns: auto auto;
+    inline-size: min(25rem, 96cqw - 1.2rem);
+    justify-items: center;
+  }
+
+  .gimbal-tools .model-controls,
+  .gimbal-tools:not(:has(.tracking-toggle)) .zoom-tools {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 27rem) {
+  .tool-row button,
+  .tool-row .primary {
+    padding-inline: 0.45rem;
+  }
+
+  .tool-row {
+    column-gap: 0.45rem;
+  }
+
+  .model-controls:has(> :nth-child(3)) .fold-toggle:not(.primary) .el-icon,
+  .model-controls:has(> :nth-child(4)) .el-icon {
+    display: none;
+  }
+}
+
+@container (max-width: 22rem) {
+  .model-controls:has(> :nth-child(3)) .el-icon {
+    display: none;
+  }
+
+  .zoom-tools button {
+    min-inline-size: 2.5rem;
+  }
+
+  .zoom-tools .zoom-reset {
+    min-inline-size: 3.25rem;
+  }
+}
+
+@media (max-height: 38rem) {
+  .rotation-dial {
+    display: none;
+  }
+
+  .model-hint {
+    margin-bottom: 0.4rem;
+  }
+
+  .wing-controls {
+    margin-bottom: 0.2rem;
+    padding-bottom: 0.1rem;
+  }
+}
+
+@media (max-height: 28rem) {
+  .model-hint {
+    display: none;
+  }
+
+  .control-dock {
+    padding-top: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .model-loader {
     animation: none;
   }
-}
 
-@media (pointer: coarse) {
-  .model-hint {
-    font-size: 0.75rem;
+  .tool-row button {
+    transition: none;
+  }
+
+  .tool-row button:enabled:active {
+    transform: none;
   }
 }
 </style>

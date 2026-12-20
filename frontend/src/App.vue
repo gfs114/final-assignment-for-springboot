@@ -1,11 +1,11 @@
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getProfile } from './api/auth.js'
+import { refreshSession } from './api/auth.js'
 import AppHeader from './components/layout/AppHeader.vue'
 import BackToTop from './components/layout/BackToTop.vue'
 import CompareBar from './components/layout/CompareBar.vue'
-import { authState, updateAuthUserInfo } from './utils/auth.js'
+import { authState, isAdmin as hasAdminRole, isLoggedIn } from './utils/auth.js'
 import { ensureFavoritesLoaded } from './utils/favorite.js'
 
 const route = useRoute()
@@ -13,38 +13,53 @@ const router = useRouter()
 const isAdmin = computed(() => route.matched.some((record) => record.path === '/admin'))
 const isAuthPage = computed(() => ['/login', '/register'].includes(route.path))
 
-let profileSyncSeq = 0
+const protectedPage = computed(() => isAdmin.value || route.path === '/mine')
+const canShowPage = computed(() => !protectedPage.value ||
+  (isLoggedIn.value && (!isAdmin.value || hasAdminRole.value)))
+
+// 其他标签页退出或切换角色时，也要立即卸载已打开的受保护页面。
+watch(canShowPage, (allowed) => {
+  if (!allowed) {
+    router.replace(isLoggedIn.value ? '/403' : { path: '/login', query: { redirect: route.fullPath } })
+  }
+}, { flush: 'sync' })
+
+const sessionVersion = ref(0)
 
 // 刷新或登录后拉取当前账号的收藏集合与最新角色权限，确保星标状态与管理员入口实时同步
 watch(() => authState.value.token, (token) => {
-  const seq = ++profileSyncSeq
+  sessionVersion.value += 1
   if (!token) return
   ensureFavoritesLoaded()
-  getProfile({ silentError: true })
-    .then((profile) => {
-      if (seq !== profileSyncSeq || authState.value.token !== token || !profile) return
-      const nextRole = profile.role || authState.value.userInfo?.role
-      const nextAuthorities = nextRole === 'ADMIN' ? ['ROLE_ADMIN'] : ['ROLE_USER']
-      updateAuthUserInfo({
-        nickname: profile.nickname,
-        role: nextRole,
-        authorities: nextAuthorities
-      })
-      if (isAdmin.value && nextRole !== 'ADMIN') {
-        router.replace('/403')
-      }
-    })
-    .catch(() => {
-    })
+  refreshSession()
 }, { immediate: true })
+
+function checkVisibleSession() {
+  if (!document.hidden && isLoggedIn.value) refreshSession()
+}
+
+let roleTimer
+onMounted(() => {
+  window.addEventListener('focus', checkVisibleSession)
+  document.addEventListener('visibilitychange', checkVisibleSession)
+  roleTimer = window.setInterval(checkVisibleSession, 60000)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', checkVisibleSession)
+  document.removeEventListener('visibilitychange', checkVisibleSession)
+  window.clearInterval(roleTimer)
+})
 </script>
 
 <template>
-  <router-view v-if="isAdmin || isAuthPage || route.meta.standalone" />
+  <template v-if="isAdmin || isAuthPage || route.meta.standalone">
+    <router-view v-if="canShowPage" :key="isAdmin ? sessionVersion : 0" />
+  </template>
   <template v-else>
     <AppHeader />
     <main id="main-content" tabindex="-1">
-      <router-view />
+      <router-view v-if="canShowPage" :key="sessionVersion" />
     </main>
     <CompareBar />
     <BackToTop />

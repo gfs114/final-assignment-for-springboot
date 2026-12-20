@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { refreshSession } from '../api/auth.js'
 import { getUserInfo, isLoggedIn } from '../utils/auth.js'
 
 const whitePass = ['/', '/devices', '/category', '/device', '/compare', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
@@ -36,7 +37,7 @@ const routes = [
   {
     path: '/annual-2026',
     component: () => import('../views/showcase/AnnualPhonesView.vue'),
-    meta: { title: '2026年度手机' }
+    meta: { title: '2026年度手机', standalone: true }
   },
   {
     path: '/annual-2026/explore/:slug',
@@ -125,7 +126,8 @@ const router = createRouter({
 })
 
 // 全局前置守卫：校验访客页、登录态以及后台 ADMIN 角色，404 兜底路由不拦截
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
+  if (to.meta.roles && isLoggedIn.value) await refreshSession()
   if (to.meta.guestOnly && isLoggedIn.value) return '/'
   if (!isWhitePass(to.path) && !isLoggedIn.value && to.name !== 'not-found') {
     return { path: '/login', query: { redirect: to.fullPath } }

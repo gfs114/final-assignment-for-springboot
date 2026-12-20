@@ -78,6 +78,9 @@ function validateTitle(rule, value, callback) {
 
 function validateContent(rule, value, callback) {
   if (!value?.trim()) callback(new Error('请输入文章内容'))
+  else if (new TextEncoder().encode(value).length > 65535) {
+    callback(new Error('正文超过 65535 字节，请缩短内容后再保存'))
+  }
   else callback()
 }
 
@@ -313,9 +316,11 @@ async function handleCoverUpload(event) {
 }
 
 async function saveArticle() {
+  if (saving.value || uploading.value) return
+  const session = detailRequest
   if (detailLoading.value) return
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || session !== detailRequest) return
   const editing = Boolean(editingId.value)
   saving.value = true
   try {
@@ -323,7 +328,8 @@ async function saveArticle() {
     if (editing) await updateArticle(editingId.value, payload)
     else await createArticle(payload)
     ElMessage.success(editing ? '文章已更新' : '文章已创建')
-    dialogVisible.value = false
+    // 慢请求只能关闭发起保存的弹窗，保留后来打开的草稿。
+    if (session === detailRequest) dialogVisible.value = false
     await loadArticles()
   } catch {
   } finally {

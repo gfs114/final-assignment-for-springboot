@@ -16,9 +16,13 @@ export const annualPhones2026 = [
     display: '10.2 英寸',
     memory: '16GB / 256GB–2TB',
     battery: '5600mAh / 66W 有线 + 50W 无线',
-    tagline: '三折叠，展开旗舰的下一形态',
+    tagline: '两道折痕把一块平板大小的屏幕，收进了口袋。',
     description: '华为 Mate XT 2 非凡大师用 10.2 英寸三折大屏、麒麟 9050 Pro 与最高 2TB 存储，把平板级的视野和旗舰级的性能放进口袋。5600mAh 电池支持 66W 有线和 50W 无线快充，是 2026 年折叠形态最极致的一次展开。',
-    highlights: ['10.2 英寸三折屏', '麒麟 9050 Pro', '最高 2TB 存储'],
+    highlights: [
+      { label: '三折屏', value: '10.2 英寸' },
+      { label: '处理器', value: '麒麟 9050 Pro' },
+      { label: '最高存储', value: '2 TB' }
+    ],
     form: { panels: 3, axis: 'x' },
     camera: 'octagon',
     image: 'images/phones/huawei-mate-xt-2-ultimate-design.jpg',
@@ -35,6 +39,7 @@ export const annualPhones2026 = [
   {
     rank: 2,
     award: '年度全能旗舰',
+    showcase: 'flagship',
     brand: 'Apple',
     name: 'Apple iPhone 18 Pro Max',
     slug: 'apple-iphone-18-pro-max',
@@ -45,9 +50,13 @@ export const annualPhones2026 = [
     display: '6.9 英寸 120Hz',
     memory: '12GB / 2048GB',
     battery: '5391mAh',
-    tagline: 'A20 Pro 加持的年度水桶机',
+    tagline: '从拍摄到剪辑，大屏、芯片和存储都为移动创作留足余量。',
     description: '6.9 英寸 120Hz 屏幕、A20 Pro 芯片与 12GB 内存，让 iPhone 18 Pro Max 在性能和显示上都站稳年度第一梯队。5391mAh 电池和最高 2TB 存储，兼顾重度使用与创作空间。',
-    highlights: ['A20 Pro', '6.9 英寸 120Hz', '5391mAh 电池'],
+    highlights: [
+      { label: '处理器', value: 'A20 Pro' },
+      { label: '屏幕', value: '6.9 英寸' },
+      { label: '电池容量', value: '5391 mAh' }
+    ],
     camera: 'iphone',
     image: 'images/phones/apple-iphone-18-pro-max.jpg',
     palette: {
@@ -63,6 +72,7 @@ export const annualPhones2026 = [
   {
     rank: 3,
     award: '年度设计旗舰',
+    showcase: 'design',
     brand: 'HUAWEI',
     name: '华为 Mate 90 RS 非凡大师',
     slug: 'huawei-mate-90-rs-ultimate-design',
@@ -73,9 +83,13 @@ export const annualPhones2026 = [
     display: '6.9 英寸 120Hz',
     memory: '16GB / 512GB–2TB',
     battery: '6800mAh',
-    tagline: 'RS 奢华基因与麒麟旗舰的合体',
+    tagline: '棱角分明的镜头模组，让人一眼就能认出这台非凡大师。',
     description: '华为 Mate 90 RS 非凡大师用 6.9 英寸 120Hz 屏幕、麒麟 9050 Pro 与 6800mAh 大电池，把 RS 系列一贯的设计锋芒和旗舰堆料融为一体。16GB 内存搭配最高 2TB 存储，面向对质感与性能都不妥协的用户。',
-    highlights: ['麒麟 9050 Pro', '6800mAh 大电池', '16GB 内存'],
+    highlights: [
+      { label: '处理器', value: '麒麟 9050 Pro' },
+      { label: '电池容量', value: '6800 mAh' },
+      { label: '运行内存', value: '16 GB' }
+    ],
     camera: 'octagon',
     image: 'images/phones/huawei-mate-90-rs-ultimate-design.jpg',
     palette: {
@@ -91,6 +105,7 @@ export const annualPhones2026 = [
   {
     rank: 4,
     award: '年度安卓旗舰',
+    showcase: 'flagship',
     brand: 'SAMSUNG',
     name: '三星 Galaxy S26 Ultra',
     slug: 'samsung-galaxy-s26-ultra',
@@ -101,9 +116,13 @@ export const annualPhones2026 = [
     display: '6.9 英寸 120Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '5000mAh',
-    tagline: '为 Galaxy 定制的第五代骁龙 8 至尊版',
+    tagline: '定制芯片配上大尺寸屏幕，兼顾高负载游戏和日常阅读。',
     description: '三星 Galaxy S26 Ultra 搭载骁龙 8 Elite Gen 5 for Galaxy，配合 6.9 英寸 120Hz 屏幕与最高 16GB 内存，构成 2026 年安卓阵营的性能标杆。5000mAh 电池和最高 1TB 存储，让它适合作为长期主力旗舰。',
-    highlights: ['骁龙 8 Elite Gen 5 for Galaxy', '6.9 英寸 120Hz', '最高 1TB'],
+    highlights: [
+      { label: '屏幕', value: '6.9 英寸' },
+      { label: '刷新率', value: '120 Hz' },
+      { label: '最高存储', value: '1 TB' }
+    ],
     camera: 'pill',
     image: 'images/phones/samsung-galaxy-s26-ultra.jpg',
     palette: {
@@ -129,9 +148,13 @@ export const annualPhones2026 = [
     display: '7.6 英寸',
     memory: '16GB / 1024GB',
     battery: '4800mAh',
-    tagline: '更宽的折叠视野',
+    tagline: '展开后的宽屏，让两份文档可以舒展地并排阅读。',
     description: '7.6 英寸内屏、骁龙 8 Elite Gen 5 与 16GB 内存，让三星 Galaxy Z Fold Wide 在大屏多任务和影音体验上更有底气。4800mAh 电池与 1TB 存储组合，是 2026 年大折叠阵营的代表作。',
-    highlights: ['7.6 英寸内屏', '16GB / 1TB', '骁龙 8 Elite Gen 5'],
+    highlights: [
+      { label: '内屏', value: '7.6 英寸' },
+      { label: '运行内存', value: '16 GB' },
+      { label: '机身存储', value: '1 TB' }
+    ],
     form: { panels: 2, axis: 'x' },
     camera: 'pill',
     image: 'images/phones/samsung-galaxy-z-fold-wide.jpg',
@@ -158,9 +181,13 @@ export const annualPhones2026 = [
     display: '7.6 英寸内屏 / 5.4 英寸外屏 120Hz',
     memory: '12GB / 256GB–2TB',
     battery: '4883mAh（双电芯 / MagSafe）',
-    tagline: '内屏与外屏的双屏答案',
+    tagline: '合上单手回消息，展开看长文，内外两块屏幕都支持高刷。',
     description: 'iPhone Duo 以 7.6 英寸内屏和 5.4 英寸外屏组成双屏形态，两块屏幕均支持 120Hz。A20 Pro、12GB 内存、最高 2TB 存储与 4883mAh 双电芯电池，构成了苹果对折叠形态的完整回应。',
-    highlights: ['7.6 英寸内屏 + 5.4 英寸外屏', 'A20 Pro', '双电芯 4883mAh'],
+    highlights: [
+      { label: '内屏', value: '7.6 英寸' },
+      { label: '外屏', value: '5.4 英寸' },
+      { label: '双电芯电池', value: '4883 mAh' }
+    ],
     form: { panels: 2, axis: 'x' },
     camera: 'iphone',
     image: 'images/phones/apple-iphone-duo.jpg',
@@ -187,9 +214,13 @@ export const annualPhones2026 = [
     display: '7.58 英寸 120Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '6000mAh / 67W 有线 + 50W 无线',
-    tagline: '自研 XRing O3 与 6000mAh 的结合',
+    tagline: '在折叠机身里，同时装下自研芯片和大容量电池。',
     description: '小米 18 Fold 用自研 XRing O3 芯片、7.58 英寸 120Hz 内屏与 6000mAh 电池，回应了折叠屏最受关注的性能与续航问题。67W 有线与 50W 无线充电，也让它的日常体验更加完整。',
-    highlights: ['XRing O3', '6000mAh 电池', '7.58 英寸 120Hz'],
+    highlights: [
+      { label: '处理器', value: 'XRing O3' },
+      { label: '电池容量', value: '6000 mAh' },
+      { label: '折叠内屏', value: '7.58 英寸' }
+    ],
     form: { panels: 2, axis: 'x' },
     camera: 'square',
     image: 'images/phones/xiaomi-18-fold.jpg',
@@ -216,9 +247,13 @@ export const annualPhones2026 = [
     display: '6.31 英寸 120Hz',
     memory: '12GB–16GB / 512GB–1TB',
     battery: '7060mAh / 120W 快充',
-    tagline: '把“机器人”概念带进直板旗舰',
+    tagline: '藏在机身里的云台镜头，可以转向你，也可以看向远处。',
     description: '荣耀 Robot Phone 是 2026 年辨识度最高的形态实验之一，6.31 英寸 120Hz 小屏与骁龙 8 Elite Gen5 让它保持旗舰性能。7060mAh 电池和 120W 快充，则说明它并不只是概念展示。',
-    highlights: ['骁龙 8 Elite Gen5', '7060mAh + 120W', '6.31 英寸 120Hz'],
+    highlights: [
+      { label: '屏幕', value: '6.31 英寸' },
+      { label: '电池容量', value: '7060 mAh' },
+      { label: '有线快充', value: '120 W' }
+    ],
     camera: 'gimbal',
     image: 'images/phones/honor-robot-phone.jpg',
     palette: {
@@ -234,6 +269,7 @@ export const annualPhones2026 = [
   {
     rank: 9,
     award: '年度影像旗舰',
+    showcase: 'camera',
     brand: 'OPPO',
     name: 'OPPO Find X9 Ultra',
     slug: 'oppo-find-x9-ultra',
@@ -250,9 +286,13 @@ export const annualPhones2026 = [
     display: '6.82 英寸 144Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '7050mAh / 100W 有线 + 50W 无线',
-    tagline: '144Hz 高刷与 7050mAh 的影像重器',
+    tagline: '大电池配上快充，让长时间外拍少一份电量顾虑。',
     description: 'OPPO Find X9 Ultra 采用 6.82 英寸 144Hz 屏幕，搭载骁龙 8 Elite Gen 5 与最高 16GB 内存。7050mAh 电池配合 100W 有线与 50W 无线闪充，为长时间拍摄和重度使用提供充足续航。',
-    highlights: ['6.82 英寸 144Hz', '7050mAh + 100W', '骁龙 8 Elite Gen 5'],
+    highlights: [
+      { label: '刷新率', value: '144 Hz' },
+      { label: '电池容量', value: '7050 mAh' },
+      { label: '有线快充', value: '100 W' }
+    ],
     camera: 'circle',
     image: 'images/phones/oppo-find-x9-ultra.jpg',
     palette: {
@@ -268,6 +308,7 @@ export const annualPhones2026 = [
   {
     rank: 10,
     award: '年度影像创作旗舰',
+    showcase: 'camera',
     brand: 'vivo',
     name: 'vivo X300 Ultra',
     slug: 'vivo-x300-ultra',
@@ -278,9 +319,13 @@ export const annualPhones2026 = [
     display: '6.82 英寸 120Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '6600mAh / 100W 有线 + 40W 无线',
-    tagline: '大圆环影像与骁龙旗舰的组合',
+    tagline: '从取景到回看，大屏和充足的电量让创作更从容。',
     description: 'vivo X300 Ultra 以 6.82 英寸 120Hz 屏幕、骁龙 8 Elite Gen 5 和最高 16GB 内存为核心，6600mAh 电池支持 100W 有线与 40W 无线充电。它是 2026 年影像创作取向的代表作之一。',
-    highlights: ['骁龙 8 Elite Gen 5', '6600mAh', '6.82 英寸 120Hz'],
+    highlights: [
+      { label: '屏幕', value: '6.82 英寸' },
+      { label: '电池容量', value: '6600 mAh' },
+      { label: '有线快充', value: '100 W' }
+    ],
     camera: 'circle',
     image: 'images/phones/vivo-x300-ultra.jpg',
     palette: {
@@ -296,6 +341,7 @@ export const annualPhones2026 = [
   {
     rank: 11,
     award: '年度性能旗舰',
+    showcase: 'speed',
     brand: 'Xiaomi',
     name: '小米 18 Pro Max',
     slug: 'xiaomi-18-pro-max',
@@ -306,9 +352,13 @@ export const annualPhones2026 = [
     display: '6.9 英寸 120Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '8500mAh / 100W 有线 + 50W 无线',
-    tagline: '骁龙 8 Elite Extreme Gen 6 的性能猛兽',
+    tagline: '旗舰芯片之外，大容量电池也为持续高负载留足余量。',
     description: '小米 18 Pro Max 搭载骁龙 8 Elite Extreme Gen 6，配合 6.9 英寸 120Hz 屏幕与 12GB 起的内存，性能释放足够激进。8500mAh 电池和 100W 有线 + 50W 无线充电，让高性能不再以续航为代价。',
-    highlights: ['骁龙 8 Elite Extreme Gen 6', '8500mAh 电池', '100W + 50W 无线'],
+    highlights: [
+      { label: '电池容量', value: '8500 mAh' },
+      { label: '有线快充', value: '100 W' },
+      { label: '无线快充', value: '50 W' }
+    ],
     camera: 'square',
     image: 'images/phones/xiaomi-18-pro-max.jpg',
     palette: {
@@ -324,6 +374,7 @@ export const annualPhones2026 = [
   {
     rank: 12,
     award: '年度续航旗舰',
+    showcase: 'battery',
     brand: 'vivo',
     name: 'vivo X500 Pro Max',
     slug: 'vivo-x500-pro-max',
@@ -334,9 +385,13 @@ export const annualPhones2026 = [
     display: '6.85 英寸 2K 144Hz LTPO 直屏',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '8000mAh（典型值）/ 90W 有线 + 40W 无线',
-    tagline: '8000mAh 电池与 144Hz 2K 直屏',
+    tagline: '兼顾高分辨率和高刷新率，还装下了一块大容量电池。',
     description: 'vivo X500 Pro Max 将 8000mAh 电池装入 6.85 英寸 2K 144Hz LTPO 直屏机身，搭载联发科天玑 9600 Pro。90W 有线和 40W 无线充电兼顾补能效率，是 2026 年续航旗舰的代表。',
-    highlights: ['8000mAh 电池', '2K 144Hz LTPO 直屏', '天玑 9600 Pro'],
+    highlights: [
+      { label: '电池容量', value: '8000 mAh' },
+      { label: '屏幕分辨率', value: '2K' },
+      { label: '刷新率', value: '144 Hz' }
+    ],
     camera: 'circle',
     image: 'images/phones/vivo-x500-pro-max.jpg',
     palette: {
@@ -352,6 +407,7 @@ export const annualPhones2026 = [
   {
     rank: 13,
     award: '年度性能性价比',
+    showcase: 'speed',
     brand: 'OnePlus',
     name: '一加 16',
     slug: 'oneplus-16',
@@ -368,9 +424,13 @@ export const annualPhones2026 = [
     display: '6.78 英寸 165Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '9000mAh / 100W 有线 + 50W 无线',
-    tagline: '9000mAh 巨量电池的性能旗舰',
+    tagline: '同一档预算里，高帧游戏和长续航可以兼得。',
     description: '一加 16 搭载骁龙 8 Elite Extreme Gen 6 与 6.78 英寸 165Hz 屏幕，性能与高刷体验都拉满。9000mAh 电池配合 100W 有线与 50W 无线充电，在 5999 元起的价位提供了极具冲击力的组合。',
-    highlights: ['骁龙 8 Elite Extreme Gen 6', '9000mAh 电池', '165Hz 高刷屏'],
+    highlights: [
+      { label: '电池容量', value: '9000 mAh' },
+      { label: '刷新率', value: '165 Hz' },
+      { label: '有线快充', value: '100 W' }
+    ],
     camera: 'pill',
     image: 'images/phones/oneplus-16.jpg',
     palette: {
@@ -386,6 +446,7 @@ export const annualPhones2026 = [
   {
     rank: 14,
     award: '年度电竞旗舰',
+    showcase: 'gaming',
     brand: 'iQOO',
     name: 'iQOO 16',
     slug: 'iqoo-16',
@@ -396,9 +457,13 @@ export const annualPhones2026 = [
     display: '6.85 英寸 165Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '8400mAh / 100W 有线 + 40W 无线',
-    tagline: '165Hz 高刷与 8400mAh 的电竞答案',
+    tagline: '高刷屏与旗舰芯片搭档，为快节奏对战而生。',
     description: 'iQOO 16 搭载骁龙 8 Elite Extreme Gen 6、6.85 英寸 165Hz 屏幕和最高 16GB 内存，为高帧游戏准备充足性能。8400mAh 电池配合 100W 有线与 40W 无线充电，让电竞旗舰也能有长续航。',
-    highlights: ['骁龙 8 Elite Extreme Gen 6', '165Hz 电竞屏', '8400mAh 电池'],
+    highlights: [
+      { label: '刷新率', value: '165 Hz' },
+      { label: '电池容量', value: '8400 mAh' },
+      { label: '最高内存', value: '16 GB' }
+    ],
     camera: 'square',
     image: 'images/phones/iqoo-16.jpg',
     palette: {
@@ -414,6 +479,7 @@ export const annualPhones2026 = [
   {
     rank: 15,
     award: '年度硬核游戏手机',
+    showcase: 'gaming',
     brand: 'REDMAGIC',
     name: '红魔 12 Pro+',
     slug: 'redmagic-12-pro-plus',
@@ -424,9 +490,13 @@ export const annualPhones2026 = [
     display: '6.85 英寸 185Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '8400mAh / 120W 有线 + 80W 无线',
-    tagline: '185Hz 电竞屏与 8400mAh 的顶配游戏旗舰',
+    tagline: '从高刷屏到有线和无线快充，每个选择都围绕游戏体验。',
     description: '红魔 12 Pro+ 采用 6.85 英寸 185Hz 屏幕、骁龙 8 Elite Extreme Gen 6 与最高 16GB 内存，把电竞手机的刷新率与性能推到新高度。8400mAh 电池支持 120W 有线与 80W 无线快充，持续高负载也更有底气。',
-    highlights: ['185Hz 电竞屏', '8400mAh', '120W + 80W 快充'],
+    highlights: [
+      { label: '刷新率', value: '185 Hz' },
+      { label: '电池容量', value: '8400 mAh' },
+      { label: '有线快充', value: '120 W' }
+    ],
     camera: 'pill',
     image: 'images/phones/redmagic-12-pro-plus.jpg',
     palette: {
@@ -442,6 +512,7 @@ export const annualPhones2026 = [
   {
     rank: 16,
     award: '年度续航怪兽',
+    showcase: 'battery',
     brand: 'HONOR',
     name: '荣耀 WIN2',
     slug: 'honor-win2',
@@ -458,9 +529,13 @@ export const annualPhones2026 = [
     display: '6.89 英寸 185Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '10100mAh / 100W 快充',
-    tagline: '10100mAh 电池与 185Hz 电竞屏',
+    tagline: '电池容量突破一万毫安时，依然保留了高刷电竞屏。',
     description: '荣耀 WIN2 把 10100mAh 的超大电池、6.89 英寸 185Hz 屏幕和骁龙 8 Elite Gen6 芯片放进同一台手机。100W 快充让补能效率不必等待，它就是 2026 年最具冲击力的续航怪兽。',
-    highlights: ['10100mAh 电池', '185Hz 电竞屏', '骁龙 8 Elite Gen6'],
+    highlights: [
+      { label: '电池容量', value: '10100 mAh' },
+      { label: '刷新率', value: '185 Hz' },
+      { label: '有线快充', value: '100 W' }
+    ],
     camera: 'square',
     image: 'images/phones/honor-win2.jpg',
     palette: {
@@ -476,6 +551,7 @@ export const annualPhones2026 = [
   {
     rank: 17,
     award: '年度 AI 旗舰',
+    showcase: 'ai',
     brand: 'Google',
     name: 'Google Pixel 11 Pro',
     slug: 'google-pixel-11-pro',
@@ -486,9 +562,13 @@ export const annualPhones2026 = [
     display: '6.3 英寸',
     memory: '16GB / 1024GB',
     battery: '4850mAh',
-    tagline: 'Tensor G6 与 16GB 内存的 AI 平台',
+    tagline: '小巧机身里的自研芯片，为本地智能处理提供算力。',
     description: 'Google Pixel 11 Pro 搭载自研 Tensor G6，配备 16GB 内存与 6.3 英寸屏幕，硬件组合明显偏向端侧智能体验。4850mAh 电池和最高 1TB 存储，也让它成为 2026 年最具代表性的 AI 旗舰之一。',
-    highlights: ['Tensor G6', '16GB 内存', '最高 1TB 存储'],
+    highlights: [
+      { label: '处理器', value: 'Tensor G6' },
+      { label: '运行内存', value: '16 GB' },
+      { label: '最高存储', value: '1 TB' }
+    ],
     camera: 'bar',
     image: 'images/phones/google-pixel-11-pro.jpg',
     palette: {
@@ -514,9 +594,13 @@ export const annualPhones2026 = [
     display: '6.96 英寸 165Hz',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '5000mAh / 68W 有线 + 30W 无线',
-    tagline: '165Hz 大屏与 68W 快充的小折叠旗舰',
+    tagline: '竖向对折，让一块接近七英寸的大屏也能轻松放进口袋。',
     description: '摩托罗拉 Razr 70 Ultra 用 6.96 英寸 165Hz 屏幕和骁龙 8 Elite Gen4 延续小折叠的旗舰定位，5000mAh 电池配合 68W 有线与 30W 无线充电。它是 2026 年竖向折叠阵营里完成度最高的一款。',
-    highlights: ['6.96 英寸 165Hz', '骁龙 8 Elite Gen4', '68W 有线快充'],
+    highlights: [
+      { label: '屏幕', value: '6.96 英寸' },
+      { label: '刷新率', value: '165 Hz' },
+      { label: '有线快充', value: '68 W' }
+    ],
     form: { panels: 2, axis: 'y' },
     camera: 'pill',
     image: 'images/phones/motorola-razr-70-ultra.jpg',
@@ -533,6 +617,7 @@ export const annualPhones2026 = [
   {
     rank: 19,
     award: '年度国民旗舰',
+    showcase: 'flagship',
     brand: 'Redmi',
     name: 'Redmi K100 Pro Max',
     slug: 'redmi-k100-pro-max',
@@ -543,9 +628,13 @@ export const annualPhones2026 = [
     display: '6.9 英寸 1.5K 185Hz AMOLED 直屏',
     memory: '12GB–16GB / 256GB–1TB',
     battery: '9070mAh / 100W 有线 + 无线',
-    tagline: '4199 元起的 185Hz 与 9070mAh 组合',
+    tagline: '把高刷直屏和大容量电池，带到四千元价位。',
     description: 'Redmi K100 Pro Max 以 6.9 英寸 1.5K 185Hz AMOLED 直屏、骁龙 8 Elite Gen 5 和最高 16GB 内存为核心。9070mAh 电池支持 100W 有线与无线充电，把旗舰配置带到了 4199 元起的价位。',
-    highlights: ['185Hz 1.5K 直屏', '9070mAh 电池', '骁龙 8 Elite Gen 5'],
+    highlights: [
+      { label: '刷新率', value: '185 Hz' },
+      { label: '屏幕分辨率', value: '1.5K' },
+      { label: '电池容量', value: '9070 mAh' }
+    ],
     camera: 'square',
     image: 'images/phones/redmi-k100-pro-max.jpg',
     palette: {
@@ -561,6 +650,7 @@ export const annualPhones2026 = [
   {
     rank: 20,
     award: '年度影音旗舰',
+    showcase: 'cinema',
     brand: 'Sony',
     name: '索尼 Xperia 1 VIII',
     slug: 'sony-xperia-1-viii',
@@ -571,9 +661,13 @@ export const annualPhones2026 = [
     display: '6.5 英寸',
     memory: '12GB–16GB / 256GB–512GB',
     battery: '5000mAh',
-    tagline: 'Xperia 1 家族的影音旗舰延续',
+    tagline: '延续修长的机身和横向握持体验，专注于拍摄与观影。',
     description: '索尼 Xperia 1 VIII 搭载骁龙 8 Elite Gen 5、6.5 英寸屏幕与最高 16GB 内存，延续 Xperia 1 系列对影音体验的专注。5000mAh 电池和最高 512GB 存储，为 2026 年的影音旗舰提供了一个独特选择。',
-    highlights: ['骁龙 8 Elite Gen 5', '6.5 英寸屏幕', '16GB 内存'],
+    highlights: [
+      { label: '屏幕', value: '6.5 英寸' },
+      { label: '运行内存', value: '16 GB' },
+      { label: '最高存储', value: '512 GB' }
+    ],
     camera: 'pill',
     image: 'images/phones/sony-xperia-1-viii.jpg',
     palette: {

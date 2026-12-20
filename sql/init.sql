@@ -8067,8 +8067,9 @@ INSERT INTO `device_skus` (`device_id`, `ram`, `rom`, `edition`, `label`, `price
 INSERT INTO `device_skus` (`device_id`, `ram`, `rom`, `edition`, `label`, `price`, `price_value`, `zol_id`, `sort_order`) VALUES ((SELECT `id` FROM `devices` WHERE `slug` = 'razer-blade-16-2026'), '64GB', '2TB', 'Intel 酷睿 Ultra 9 290HX Plus / NVIDIA RTX 5080', 'Intel 酷睿 Ultra 9 290HX Plus / NVIDIA RTX 5080 · 64GB+2TB', '¥24999', 24999, NULL, 1);
 INSERT INTO `device_skus` (`device_id`, `ram`, `rom`, `edition`, `label`, `price`, `price_value`, `zol_id`, `sort_order`) VALUES ((SELECT `id` FROM `devices` WHERE `slug` = 'razer-blade-16-2026'), '64GB', '2TB', 'Intel 酷睿 Ultra 9 290HX Plus / NVIDIA RTX 5090', 'Intel 酷睿 Ultra 9 290HX Plus / NVIDIA RTX 5090 · 64GB+2TB', '¥26999', 26999, NULL, 2);
 
-DROP TABLE IF EXISTS `sys_user`;
-CREATE TABLE `sys_user` (
+DROP TABLE IF EXISTS `user_tokens`;
+DROP TABLE IF EXISTS `users`;
+CREATE TABLE `users` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `username` VARCHAR(64) NOT NULL,
   `password` VARCHAR(255) NOT NULL,
@@ -8079,25 +8080,36 @@ CREATE TABLE `sys_user` (
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_sys_user_username` (`username`)
+  UNIQUE KEY `uk_users_username` (`username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `sys_role`;
-CREATE TABLE `sys_role` (
+CREATE TABLE IF NOT EXISTS `user_tokens` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT NOT NULL,
+  `token_id` CHAR(36) NOT NULL,
+  `expires_at` BIGINT NOT NULL COMMENT 'JWT 到期时间（毫秒时间戳）',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_token_id` (`token_id`),
+  KEY `idx_user_token_expiry` (`expires_at`),
+  KEY `idx_user_token_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `roles`;
+CREATE TABLE `roles` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `role_name` VARCHAR(64) NOT NULL,
   `role_code` VARCHAR(64) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_sys_role_code` (`role_code`)
+  UNIQUE KEY `uk_roles_code` (`role_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `sys_user_role`;
-CREATE TABLE `sys_user_role` (
+DROP TABLE IF EXISTS `user_roles`;
+CREATE TABLE `user_roles` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `user_id` BIGINT NOT NULL,
   `role_id` BIGINT NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_sys_user_role` (`user_id`, `role_id`)
+  UNIQUE KEY `uk_user_roles` (`user_id`, `role_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `user_favorites`;
@@ -8146,24 +8158,24 @@ CREATE TABLE `file_info` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO `sys_role` (`role_name`, `role_code`) VALUES
+INSERT IGNORE INTO `roles` (`role_name`, `role_code`) VALUES
 ('管理员', 'ROLE_ADMIN'),
 ('普通用户', 'ROLE_USER');
 
-INSERT IGNORE INTO `sys_user` (`username`, `password`, `nickname`, `email`, `status`, `deleted`) VALUES
+INSERT IGNORE INTO `users` (`username`, `password`, `nickname`, `email`, `status`, `deleted`) VALUES
 ('admin', '$2a$10$6KXhXb7aboW0y6bNRsvqd.rODq9psIoTHjNN/EZSaEGJ41UhMxpAG', '系统管理员', 'admin@digitalcatalog.local', 1, 0),
 ('user01', '$2a$10$VLWtFDDuocED.KZVobtr5OaRDtI5xRNDz.2VhLDDljW0Jy80BhEAi', '测试用户', 'user01@digitalcatalog.local', 1, 0);
 
-INSERT IGNORE INTO `sys_user_role` (`user_id`, `role_id`)
+INSERT IGNORE INTO `user_roles` (`user_id`, `role_id`)
 SELECT u.id, r.id
-FROM `sys_user` u
-JOIN `sys_role` r ON r.role_code = 'ROLE_ADMIN'
+FROM `users` u
+JOIN `roles` r ON r.role_code = 'ROLE_ADMIN'
 WHERE u.username = 'admin';
 
-INSERT IGNORE INTO `sys_user_role` (`user_id`, `role_id`)
+INSERT IGNORE INTO `user_roles` (`user_id`, `role_id`)
 SELECT u.id, r.id
-FROM `sys_user` u
-JOIN `sys_role` r ON r.role_code = 'ROLE_USER'
+FROM `users` u
+JOIN `roles` r ON r.role_code = 'ROLE_USER'
 WHERE u.username = 'user01';
 
 INSERT INTO `articles` (`title`, `category`, `summary`, `cover_image`, `content`, `related_device_id`, `author_id`, `view_count`, `status`, `deleted`)
@@ -8174,7 +8186,7 @@ SELECT
   'images/phones/apple-iphone-16-pro.jpg',
   'Apple iPhone 16 Pro 在便携机身与旗舰性能之间给出了更均衡的方案。新一代芯片在持续高负载场景下的能效表现更加平稳，配合更成熟的散热结构，长时间录影与多任务切换均保持稳定帧率。\n\n影像系统方面，主摄与长焦焦段的色彩一致性进一步提升，弱光解析力与高动态范围控制表现自然。对看重视频录制稳定性与生态协同的用户而言，它依然是同价位段的稳健选择。',
   (SELECT id FROM `devices` WHERE slug = 'apple-iphone-16-pro' LIMIT 1),
-  (SELECT id FROM `sys_user` WHERE username = 'admin' LIMIT 1),
+  (SELECT id FROM `users` WHERE username = 'admin' LIMIT 1),
   128,
   1,
   0
@@ -8189,7 +8201,7 @@ SELECT
   'images/phones/huawei-mate-40.jpg',
   '近七年间，主流数码厂商普遍形成了主品牌冲击高端、子品牌覆盖性价比与细分电竞人群的双线乃至三线布局。例如华为、小米与 Redmi、OPPO 与一加以及中兴、努比亚与红魔的三级协同体系，都在不同价位段形成了清晰区隔。\n\n通过按时间节点精确区分独立期与归属期产品，用户在检索某一大品牌时既能一站式纵览其有效子品牌矩阵，又能准确还原历史独立阶段的归属关系。',
   (SELECT id FROM `devices` WHERE slug = 'huawei-mate-40' LIMIT 1),
-  (SELECT id FROM `sys_user` WHERE username = 'admin' LIMIT 1),
+  (SELECT id FROM `users` WHERE username = 'admin' LIMIT 1),
   96,
   1,
   0
@@ -8204,7 +8216,7 @@ SELECT
   'images/phones/apple-iphone-16.jpg',
   '选购数码硬件时，先明确核心场景再筛参数是最有效的方法。手机与平板可优先关注处理器代际、屏幕刷新率与电池容量；笔记本与主机处理器则建议结合功耗释放与接口规格综合评估。\n\n在图鉴列表页按品类、父子品牌与预算区间完成初筛后，将 2 至 4 台候选机型加入参数对比并开启仅看不同，就能直观识别关键配置差异，避开参数堆砌带来的决策干扰。',
   (SELECT id FROM `devices` WHERE slug = 'apple-iphone-16' LIMIT 1),
-  (SELECT id FROM `sys_user` WHERE username = 'admin' LIMIT 1),
+  (SELECT id FROM `users` WHERE username = 'admin' LIMIT 1),
   84,
   1,
   0

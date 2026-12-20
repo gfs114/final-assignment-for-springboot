@@ -76,6 +76,8 @@ const cycleKey = ref(0)
 // 热门榜单按品类筛选状态与前端缓存（复用后端 /api/devices/hot?category=...）
 const activeHotCategory = ref('all')
 const hotLoading = ref(false)
+const hotFailed = ref(false)
+const allHotLoaded = ref(false)
 const categoryHotMap = ref({})
 let hotRequestSeq = 0
 
@@ -299,26 +301,26 @@ function onStagePointerLeave() {
 }
 
 async function selectHotCategory(category) {
-  if (activeHotCategory.value === category) return
-  activeHotCategory.value = category
-  if (category === 'all' || categoryHotMap.value[category]) return
-
+  if (activeHotCategory.value === category && !hotFailed.value) return
   const seq = ++hotRequestSeq
+  hotLoading.value = false
+  hotFailed.value = false
+  activeHotCategory.value = category
+  if (category === 'all' ? allHotLoaded.value : categoryHotMap.value[category]) return
+
   hotLoading.value = true
   try {
-    const list = await getHotDevices({ category, limit: 7 })
+    const list = await getHotDevices(category === 'all' ? { limit: 12 } : { category, limit: 7 })
     if (seq !== hotRequestSeq) return
-    categoryHotMap.value = {
-      ...categoryHotMap.value,
-      [category]: list || []
+    if (category === 'all') {
+      hotDevices.value = list || []
+      allHotLoaded.value = true
+    } else {
+      categoryHotMap.value = { ...categoryHotMap.value, [category]: list || [] }
     }
   } catch {
-    if (seq === hotRequestSeq) {
-      categoryHotMap.value = {
-        ...categoryHotMap.value,
-        [category]: []
-      }
-    }
+    // 只缓存成功响应。失败时允许原地重试，切走后也不会留下空榜缓存。
+    if (seq === hotRequestSeq) hotFailed.value = true
   } finally {
     if (seq === hotRequestSeq) hotLoading.value = false
   }
@@ -496,7 +498,12 @@ onMounted(async () => {
 
   if (statsResult.status === 'fulfilled') stats.value = statsResult.value || []
   if (brandsResult.status === 'fulfilled') brandTree.value = brandsResult.value || []
-  if (hotResult.status === 'fulfilled') hotDevices.value = hotResult.value || []
+  if (hotResult.status === 'fulfilled') {
+    hotDevices.value = hotResult.value || []
+    allHotLoaded.value = true
+  } else if (activeHotCategory.value === 'all' && !hotLoading.value && !allHotLoaded.value) {
+    hotFailed.value = true
+  }
   if (latestResult.status === 'fulfilled') {
     const pool = latestResult.value?.records || []
     const hotIds = new Set(hotDevices.value.map((item) => item.id))
@@ -767,6 +774,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <p v-else-if="hotFailed" class="empty-text">
+          热门设备加载失败
+          <button type="button" @click="selectHotCategory(activeHotCategory)">重新加载</button>
+        </p>
         <div v-else-if="hotLeadEntry" class="hot-board-grid">
           <!-- 左侧焦点主推卡 -->
           <article class="hot-lead-card">

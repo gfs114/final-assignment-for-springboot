@@ -8,7 +8,7 @@ import {
   createDevice,
   deleteDevice,
   getAdminDevice,
-  listBrands,
+  listAllBrands,
   updateDevice,
   uploadFile
 } from '../../api/admin.js'
@@ -117,7 +117,21 @@ function validateName(rule, value, callback) {
 
 function validateBrand(rule, value, callback) {
   if (!value?.trim()) callback(new Error('请输入品牌'))
-  else callback()
+  else validateKnownBrand(rule, value, callback)
+}
+
+function validateKnownBrand(rule, value, callback) {
+  const name = value?.trim()
+  if (name && !brandOptions.value.some(item => item.name === name)) {
+    callback(new Error('请先在品牌管理中添加该品牌'))
+  } else callback()
+}
+
+// 价格框有改动时同步更新自动报价，避免旧文案遮盖新数值。
+function syncPriceText(value) {
+  const text = form.price.trim()
+  if (text && text !== '暂无报价' && !/^[¥￥]?[\d,.]+元?( *起)?$/.test(text)) return
+  form.price = value === '' || !Number.isFinite(Number(value)) ? '' : `¥${Number(value)}${text.endsWith('起') ? ' 起' : ''}`
 }
 
 function validatePriceValue(rule, value, callback) {
@@ -143,9 +157,11 @@ const rules = {
     { max: 64, message: '品牌不能超过 64 个字符', trigger: 'blur' }
   ],
   parentBrand: [
+    { validator: validateKnownBrand, trigger: 'blur' },
     { max: 64, message: '父品牌不能超过 64 个字符', trigger: 'blur' }
   ],
   rootBrand: [
+    { validator: validateKnownBrand, trigger: 'blur' },
     { max: 64, message: '根品牌不能超过 64 个字符', trigger: 'blur' }
   ],
   released: [
@@ -283,18 +299,24 @@ function resetForm() {
   previewFailed.value = false
   errorFields.value = new Set()
   initialSnapshot = ''
+  initialSkuPrice = null
+  brandOptions.value = []
   skuRows.value = []
   specRows.value = []
   Object.assign(form, emptyDevice())
   formRef.value?.clearValidate()
 }
 
+let brandRequest
 async function ensureBrands() {
   if (brandOptions.value.length) return
   try {
-    const data = await listBrands({ pageNum: 1, pageSize: 200 })
-    brandOptions.value = data?.records || []
+    brandRequest ??= listAllBrands()
+    brandOptions.value = await brandRequest
   } catch {
+    brandOptions.value = []
+  } finally {
+    brandRequest = null
   }
 }
 
@@ -322,7 +344,7 @@ function applyBrandHierarchy(brandItem) {
   }
 }
 
-// 切换品牌时同步刷新父品牌与根品牌：手动输入未知新品牌时清空原归属，已知品牌则结合生效时间窗判定历史归属
+// 切换品牌时根据发布日期推导归属，清除选择时同时清空父品牌和根品牌。
 function onBrandSelect(name) {
   const trimmed = typeof name === 'string' ? name.trim() : ''
   const hit = brandOptions.value.find((item) => item.name === trimmed)
@@ -336,13 +358,25 @@ function onBrandSelect(name) {
 
 watch(() => form.released, () => {
   if (!dialogVisible.value || detailLoading.value) return
-  const trimmed = form.brand.trim()
+  const trimmed = form.brand?.trim()
   if (!trimmed) return
   const hit = brandOptions.value.find((item) => item.name === trimmed)
   if (hit && (hit.effectiveFrom || hit.effectiveTo)) {
     applyBrandHierarchy(hit)
   }
 })
+
+let initialSkuPrice = null
+
+function defaultSkuLabel({ ram, rom, edition }) {
+  const memory = [ram, rom].filter(Boolean).join('+')
+  return edition && memory ? `${edition} / ${memory}` : memory || edition || ''
+}
+
+// 只把由配置字段生成的旧标签恢复为自动模式，手写的特殊版本名保持原样。
+function isGeneratedLabel(item) {
+  return item.label?.replace(/\s*·\s*/g, ' / ') === defaultSkuLabel(item)
+}
 
 function openCreate() {
   resetForm()
@@ -376,12 +410,16 @@ async function openEdit(row) {
       source: detail.source || '',
       image: detail.image || ''
     })
+    if (detail.skus?.some(item => item.priceValue != null)) {
+      initialSkuPrice = { price: form.price, value: form.priceValue }
+    }
     skuRows.value = (detail.skus || []).map((item) => ({
       ram: item.ram || '',
       rom: item.rom || '',
       edition: item.edition || '',
-      label: item.label || '',
-      price: item.price || '',
+      label: isGeneratedLabel(item) ? '' : item.label || '',
+      originalLabel: item.label || '',
+      price: item.priceValue == null ? item.price || '' : '',
       priceValue: item.priceValue ?? '',
       zolId: item.zolId ?? null
     }))
@@ -472,8 +510,12 @@ function buildSkus() {
     const rawPriceVal = String(row.priceValue ?? '').trim()
     if (!ram && !rom && !edition && !label && !price && !rawPriceVal) continue
     if (!label) {
-      const mem = [ram, rom].filter(Boolean).join('+')
-      label = edition && mem ? `${edition} / ${mem}` : mem || edition
+      const generated = defaultSkuLabel({ ram, rom, edition })
+      label = row.originalLabel?.replace(/\s*·\s*/g, ' / ') === generated ? row.originalLabel : generated
+    }
+    if (label.length > 160) {
+      ElMessage.error(`第 ${i + 1} 行配置标签不能超过 160 个字符`)
+      return null
     }
     if (!label) {
       ElMessage.error(`第 ${i + 1} 行配置请填写 RAM/ROM 或配置标签`)
@@ -510,9 +552,13 @@ function buildSkus() {
 function buildSpecs() {
   const specs = {}
   const keys = new Set()
-  for (const row of specRows.value) {
+  for (const [index, row] of specRows.value.entries()) {
     const key = row.key.trim()
-    if (!key) continue
+    if (!key && !row.value.trim()) continue
+    if (!key) {
+      ElMessage.error(`请填写第 ${index + 1} 行的规格参数名`)
+      return null
+    }
     if (keys.has(key)) {
       ElMessage.error(`规格参数名“${key}”重复，请修改后再保存`)
       return null
@@ -525,12 +571,20 @@ function buildSpecs() {
 
 // 提交前执行跨页签校验：若校验失败，按 TAB_ORDER 定位首个出错字段所在页签，点亮红点并自动切换聚焦
 async function saveDevice() {
-  if (detailLoading.value || saving.value) return
+  if (detailLoading.value || saving.value || uploading.value) return
+  const session = detailRequest
+  await ensureBrands()
+  if (session !== detailRequest || !dialogVisible.value || saving.value) return
+  if (!brandOptions.value.length) {
+    ElMessage.error('未获取到品牌，请重试或先在品牌管理中添加品牌')
+    return
+  }
   let invalidFields = null
   const valid = await formRef.value.validate().then(() => true).catch((fields) => {
     invalidFields = fields
     return false
   })
+  if (session !== detailRequest || saving.value || uploading.value) return
   if (!valid) {
     const keys = Object.keys(invalidFields || {})
     errorFields.value = new Set(keys)
@@ -561,6 +615,9 @@ async function saveDevice() {
     return
   }
   const editing = Boolean(editingId.value)
+  // 清空最后一个数值报价后，不能把之前自动推导的起步价当作独立报价再提交。
+  const clearBase = initialSkuPrice && !skus.some(item => item.priceValue != null)
+    && form.price === initialSkuPrice.price && String(form.priceValue) === String(initialSkuPrice.value)
   const payload = {
     slug: form.slug.trim(),
     category: form.category,
@@ -569,8 +626,8 @@ async function saveDevice() {
     rootBrand: form.rootBrand.trim() || null,
     name: form.name.trim(),
     released: form.released || null,
-    price: form.price.trim() || null,
-    priceValue: form.priceValue === '' ? null : Number(form.priceValue),
+    price: clearBase ? null : form.price.trim() || null,
+    priceValue: clearBase || form.priceValue === '' ? null : Number(form.priceValue),
     summary: form.summary.trim() || null,
     specs,
     skus,
@@ -881,10 +938,9 @@ onBeforeUnmount(() => {
                   id="device-brand"
                   v-model="form.brand"
                   filterable
-                  allow-create
                   default-first-option
                   clearable
-                  placeholder="选择或输入品牌"
+                  placeholder="请选择已登记的品牌"
                   @change="onBrandSelect"
                 >
                   <el-option
@@ -954,6 +1010,7 @@ onBeforeUnmount(() => {
                   <el-input
                     id="device-price-value"
                     v-model="form.priceValue"
+                    @input="syncPriceText"
                     type="number"
                     autocomplete="off"
                     min="0"
@@ -1022,7 +1079,7 @@ onBeforeUnmount(() => {
                         v-model="row.label"
                         autocomplete="off"
                         maxlength="160"
-                        placeholder="标签(留空自动生成)"
+                        :placeholder="defaultSkuLabel(row) || '标签(留空自动生成)'"
                       />
                     </div>
                     <button

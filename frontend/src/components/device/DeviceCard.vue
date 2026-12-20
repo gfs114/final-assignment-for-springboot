@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import { addFavorite, removeFavorite } from '../../api/favorite.js'
-import { isLoggedIn } from '../../utils/auth.js'
+import { getToken, isLoggedIn } from '../../utils/auth.js'
 import { addToCompare, isInCompare, removeFromCompare } from '../../utils/compare.js'
 import { resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
@@ -56,6 +56,7 @@ async function toggleFavorite() {
     return
   }
   const deviceId = props.device.id
+  const token = getToken()
   const previous = favorited.value
   const target = !previous
   favoriteBusy.value = true
@@ -66,7 +67,7 @@ async function toggleFavorite() {
     setCachedFavorite(deviceId, nextState)
     ElMessage.success(nextState ? '已收藏' : '已取消收藏')
   } catch {
-    setCachedFavorite(deviceId, previous)
+    if (token === getToken()) setCachedFavorite(deviceId, previous)
   } finally {
     favoriteBusy.value = false
   }

@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
+import gsap from 'gsap'
 import { MathUtils } from 'three'
 
 const MIN_ZOOM = 0.6
@@ -19,6 +20,15 @@ export function useModelZoom(canvas, refresh) {
   let pendingDrag = null
   let offsetX = 0
   let offsetY = 0
+  let zoomTween = null
+  let destination = 1
+
+  function stopZoom() {
+    zoomTween?.kill()
+    zoomTween = null
+  }
+
+  onBeforeUnmount(stopZoom)
 
   function resetZoom() {
     zoom.value = 1
@@ -26,10 +36,28 @@ export function useModelZoom(canvas, refresh) {
     refresh()
   }
 
-  function zoomAt(factor, from, to = from) {
+  // 连点时在上一次目标倍率上累加，滚轮或双指操作可随时接管。
+  function stepZoom(step, reducedMotion) {
+    const current = zoomTween ? destination : zoom.value
+    stopZoom()
+    destination = step ? MathUtils.clamp(Math.round((current + step) * 100) / 100, MIN_ZOOM, MAX_ZOOM) : 1
+    const rect = canvas.value.getBoundingClientRect()
+    const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    const state = { scale: zoom.value }
+    if (reducedMotion) return zoomAt(destination, center)
+    zoomTween = gsap.to(state, {
+      scale: destination,
+      duration: 0.28,
+      ease: 'power2.out',
+      onUpdate: () => zoomAt(state.scale, center),
+      onComplete: () => { zoomTween = null }
+    })
+  }
+
+  function zoomAt(scale, from, to = from) {
     const rect = canvas.value.getBoundingClientRect()
     if (!rect.width || !rect.height) return
-    const next = MathUtils.clamp(zoom.value * factor, MIN_ZOOM, MAX_ZOOM)
+    const next = MathUtils.clamp(scale, MIN_ZOOM, MAX_ZOOM)
     if (Math.abs(next - 1) < 1e-6) return resetZoom()
     const ratio = next / zoom.value
     // 偏移量以画布宽高为单位。让原来指向的细节跟随光标或双指中点。
@@ -43,9 +71,10 @@ export function useModelZoom(canvas, refresh) {
 
   function onWheel(event) {
     if (!event.deltaY || event.ctrlKey || event.metaKey) return
+    stopZoom()
     event.preventDefault()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.value.clientHeight : 1
-    zoomAt(Math.exp(-event.deltaY * unit * 0.0015), { x: event.clientX, y: event.clientY })
+    zoomAt(zoom.value * Math.exp(-event.deltaY * unit * 0.0015), { x: event.clientX, y: event.clientY })
   }
 
   function applyZoom(camera, widthRatio, heightRatio, closeUp) {
@@ -66,6 +95,7 @@ export function useModelZoom(canvas, refresh) {
   }
 
   function touchStart(event) {
+    stopZoom()
     touches.set(event.pointerId, event)
     // 等待单指真正移动再开始拖动，避免双指落在折页上时中断开合。
     pendingDrag = touches.size === 1 ? event : null
@@ -78,7 +108,7 @@ export function useModelZoom(canvas, refresh) {
     touches.set(event.pointerId, event)
     if (before) {
       const after = pinch(touches)
-      zoomAt(after.distance / before.distance, before, after)
+      zoomAt(zoom.value * after.distance / before.distance, before, after)
     } else if (pendingDrag && Math.hypot(event.clientX - pendingDrag.clientX, event.clientY - pendingDrag.clientY) >= 4) {
       beginDrag(pendingDrag)
       pendingDrag = null
@@ -92,5 +122,5 @@ export function useModelZoom(canvas, refresh) {
     if (!touches.size) pendingDrag = null
   }
 
-  return { zoom, resetZoom, applyZoom, onWheel, touchStart, touchMove, touchEnd }
+  return { zoom, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, stepZoom, applyZoom, onWheel, touchStart, touchMove, touchEnd }
 }

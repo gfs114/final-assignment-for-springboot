@@ -1,12 +1,12 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Edit, Loading, Setting, Star } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { getProfile, updatePassword, updateProfile } from '../../api/auth.js'
 import { pageFavorites, removeFavorite } from '../../api/favorite.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
-import { clearAuth, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
+import { clearAuth, getToken, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
 import { setCachedFavorite } from '../../utils/favorite.js'
 import { clearRecentViews, recentViews } from '../../utils/recentViews.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
@@ -14,6 +14,7 @@ import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
 const TAB_ORDER = ['favorites', 'password', 'recent']
 
 const router = useRouter()
+const pageToken = getToken()
 const activeTab = ref('favorites')
 const profile = ref(null)
 const profileLoading = ref(false)
@@ -23,6 +24,7 @@ const profileFormRef = ref()
 const nicknameInputRef = ref()
 const favorites = ref([])
 const favoritesLoading = ref(false)
+const favoritesFailed = ref(false)
 const removingId = ref(null)
 const total = ref(0)
 const passwordFormRef = ref()
@@ -145,7 +147,7 @@ function cancelEditProfile() {
 async function saveProfile() {
   if (profileSaving.value) return
   const valid = await profileFormRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || pageToken !== getToken()) return
   profileSaving.value = true
   try {
     const updated = await updateProfile({
@@ -193,6 +195,7 @@ let favoritesRequest = 0
 async function loadFavorites() {
   const request = ++favoritesRequest
   favoritesLoading.value = true
+  favoritesFailed.value = false
   try {
     const data = await pageFavorites({
       pageNum: query.pageNum,
@@ -206,10 +209,7 @@ async function loadFavorites() {
     total.value = Number(data?.total) || 0
     query.pageNum = Number(data?.pageNum) || query.pageNum
   } catch {
-    if (request === favoritesRequest) {
-      favorites.value = []
-      total.value = 0
-    }
+    if (request === favoritesRequest) favoritesFailed.value = true
   } finally {
     if (request === favoritesRequest) favoritesLoading.value = false
   }
@@ -244,7 +244,7 @@ function changePageSize(size) {
 
 async function submitPassword() {
   const valid = await passwordFormRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid || pageToken !== getToken()) return
   passwordSaving.value = true
   try {
     await updatePassword({
@@ -253,13 +253,18 @@ async function submitPassword() {
       confirmPassword: passwordForm.confirmPassword
     })
     ElMessage.success('密码已修改，请重新登录')
-    clearAuth()
+    if (!clearAuth(pageToken)) return
     await router.replace('/login')
   } catch {
   } finally {
     passwordSaving.value = false
   }
 }
+
+// 最近浏览卡片也能增删收藏，切回列表时重新读取分页和总数。
+watch(activeTab, (tab) => {
+  if (tab === 'favorites') loadFavorites()
+})
 
 function onNarrowChange(event) {
   narrow.value = event.matches
@@ -457,10 +462,14 @@ onBeforeUnmount(() => {
     >
       <div class="section-heading">
         <h2>我的收藏</h2>
-        <span>{{ total }} 台设备</span>
+        <span v-if="!favoritesFailed">{{ total }} 台设备</span>
       </div>
       <div v-loading="favoritesLoading" class="favorites-content">
-        <ul v-if="favorites.length" class="favorite-grid">
+        <div v-if="favoritesFailed" class="empty-state surface-panel" role="status">
+          <p>收藏加载失败，请检查网络后重试</p>
+          <button type="button" class="secondary-action" @click="loadFavorites">重新加载收藏</button>
+        </div>
+        <ul v-else-if="favorites.length" class="favorite-grid">
           <li v-for="device in favorites" :key="device.id" class="favorite-card surface-panel">
             <router-link :to="`/device/${encodeURIComponent(device.slug)}`" class="favorite-link">
               <div class="favorite-image">
@@ -500,7 +509,7 @@ onBeforeUnmount(() => {
           <router-link to="/devices" class="primary-action empty-guide-link">去逛逛</router-link>
         </div>
       </div>
-      <div v-if="total > 0" class="pagination-row">
+      <div v-if="!favoritesFailed && total > 0" class="pagination-row">
         <el-pagination
           :current-page="query.pageNum"
           :page-size="query.pageSize"

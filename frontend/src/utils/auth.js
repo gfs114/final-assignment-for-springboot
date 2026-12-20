@@ -149,11 +149,18 @@ if (typeof window !== 'undefined') {
   })
 }
 
-export function clearAuth() {
+// 退出旧会话时，保留其他标签页刚写入的新账号。
+export function clearAuth(token = getToken()) {
+  if (token !== getToken()) return false
+  if (!sessionStorage.getItem(TOKEN_KEY) && localStorage.getItem(TOKEN_KEY) !== token) {
+    syncAuthFromStorage()
+    return false
+  }
   authState.value = { token: '', userInfo: null }
   sessionStorage.removeItem(TOKEN_KEY)
   sessionStorage.removeItem(USER_KEY)
   sessionStorage.removeItem(EXPIRES_KEY)
-  clearLocalAuth()
+  if (localStorage.getItem(TOKEN_KEY) === token) clearLocalAuth()
   clearFavoriteCache()
+  return true
 }

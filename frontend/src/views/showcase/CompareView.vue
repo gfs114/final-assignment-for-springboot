@@ -18,12 +18,22 @@ const METRIC_KEYWORDS = {
   lower: ['重量', '厚度', '价格', '功耗', '制程'],
   higher: ['电池', '容量', '内存', '存储', '显存', '刷新率', '亮度', '像素', '续航', '核心', '频率', '缓存']
 }
-const LOWER_BETTER_UNITS = new Set(['kg', 'g', '克', 'mm', '毫米', 'w', '瓦', '¥', '￥', '元'])
-const HIGHER_BETTER_UNITS = new Set([
-  'mah', 'wh', 'gb', 'tb', 'mb', 'hz', 'khz', 'mhz', 'ghz',
-  'nit', 'nits', '尼特', '小时', 'h', '核', '流处理器', 'tops', '像素', '万像素', 'mp'
-])
-const NEUTRAL_UNITS = new Set(['ω', '欧', '英寸', 'inch', 'in'])
+// 只有单位和字段语义一起匹配才比较，插孔、振膜等尺寸不参与厚度评选。
+const METRIC_RULES = [
+  [/重量|重约|机重|净重/, ['g', 'kg', '克'], 'lower'],
+  [/厚度|机厚/, ['mm', '毫米'], 'lower'],
+  [/功耗|耗电/, ['w', '瓦'], 'lower'],
+  [/价格|售价/, ['¥', '￥', '元'], 'lower'],
+  [/制程/, ['nm'], 'lower'],
+  [/电池|电量|容量/, ['mah', 'wh'], 'higher'],
+  [/内存|存储|显存|容量|缓存/, ['gb', 'tb', 'mb'], 'higher'],
+  [/刷新率|频率|主频|采样率/, ['hz', 'khz', 'mhz', 'ghz'], 'higher'],
+  [/亮度/, ['nit', 'nits', '尼特'], 'higher'],
+  [/续航|使用时长/, ['小时', 'h'], 'higher'],
+  [/核心|流处理器/, ['核', '流处理器'], 'higher'],
+  [/算力/, ['tops'], 'higher'],
+  [/像素|主摄|摄像头/, ['像素', '万像素', 'mp'], 'higher']
+]
 
 function readHighlightBest() {
   try {
@@ -45,14 +55,12 @@ function readHighlightBest() {
 // 结合提取出的物理单位与规格名称共同判定优劣方向，防止“重量/电池”“频率/功耗”等复合字段把更大重量或更高功耗标为最优
 function resolveMetricDirection(key, unit) {
   if (!key) return null
-  const normalizedUnit = (unit || '').toLowerCase()
-  if (normalizedUnit) {
-    if (NEUTRAL_UNITS.has(normalizedUnit)) return null
-    if (normalizedUnit === 'nm') return key.includes('制程') ? 'lower' : null
-    if (LOWER_BETTER_UNITS.has(normalizedUnit)) return 'lower'
-    if (HIGHER_BETTER_UNITS.has(normalizedUnit)) return 'higher'
-    return null
+  if (/型号|特色|类型|架构|连接|说明|描述|基带/.test(key)) return null
+  if (unit) {
+    const rule = METRIC_RULES.find(([field, units]) => field.test(key) && units.includes(unit))
+    return rule?.[2] ?? null
   }
+  if (/处理器|芯片|显卡/.test(key)) return null
   if (key.includes('/')) return null
   if (METRIC_KEYWORDS.lower.some((word) => key.includes(word))) return 'lower'
   if (METRIC_KEYWORDS.higher.some((word) => key.includes(word))) return 'higher'
@@ -63,6 +71,8 @@ function parseMetricValue(raw) {
   if (raw == null) return null
   const text = String(raw).trim()
   if (!text || text === '暂无') return null
+  // 多个数值通常是范围或复合规格，不能只按第一个数字评优。
+  if (text.match(/\d[\d,.]*/g)?.length !== 1) return null
   const match = text.match(/([¥￥])?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([a-zA-Z%℃Ωω\u4e00-\u9fa5]*)/)
   if (!match) return null
   const prefixUnit = match[1] || ''

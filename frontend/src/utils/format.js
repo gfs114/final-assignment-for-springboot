@@ -39,7 +39,10 @@ export function normalizeAssetUrl(url) {
 
 export function formatPrice(price, priceValue) {
   const cleaned = typeof price === 'string' ? price.trim() : ''
-  if (cleaned && !/^[-\u2014\u2013]+$/.test(cleaned)) return cleaned
+  if (cleaned && cleaned !== '暂无报价' && !/^[-\u2014\u2013]+$/.test(cleaned)) {
+    const label = cleaned.match(/^[¥￥]?([\d,.]+)元?( *起)?$/)
+    if (!label || priceValue == null || Number(label[1].replace(/,/g, '')) === Number(priceValue)) return cleaned
+  }
   if (priceValue != null && Number.isFinite(Number(priceValue))) {
     return `¥${Number(priceValue).toLocaleString()}`
   }

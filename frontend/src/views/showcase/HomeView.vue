@@ -701,7 +701,6 @@ onBeforeUnmount(() => {
 
         <div v-else class="billboard-copy">
           <h1 class="hero-title">数码硬件图鉴</h1>
-          <p class="billboard-summary">检索全品类数码硬件规格参数，支持多级品牌谱系筛选与同品类横向对比。</p>
           <div class="billboard-actions">
             <router-link to="/devices" class="primary-action hero-cta">浏览全部机型</router-link>
           </div>

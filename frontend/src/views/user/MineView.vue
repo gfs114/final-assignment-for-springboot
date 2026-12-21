@@ -403,10 +403,7 @@ onBeforeUnmount(() => {
       <span class="admin-entry-icon" aria-hidden="true">
         <el-icon><Setting /></el-icon>
       </span>
-      <span class="admin-entry-body">
-        <strong class="admin-entry-title">后台管理</strong>
-        <span class="admin-entry-desc">管理设备、品牌、资讯和用户</span>
-      </span>
+      <strong class="admin-entry-title">后台管理</strong>
       <el-icon class="admin-entry-arrow" aria-hidden="true"><ArrowRight /></el-icon>
     </router-link>
 
@@ -505,7 +502,6 @@ onBeforeUnmount(() => {
         <div v-else-if="!favoritesLoading" class="empty-state empty-guide surface-panel">
           <el-icon class="empty-guide-icon" aria-hidden="true"><Star /></el-icon>
           <h3 class="empty-guide-title">还没有收藏的机型</h3>
-          <p class="empty-guide-desc">看到喜欢的机型，点一下星标就能收藏</p>
           <router-link to="/devices" class="primary-action empty-guide-link">去逛逛</router-link>
         </div>
       </div>
@@ -763,25 +759,14 @@ onBeforeUnmount(() => {
   font-size: 1.125rem;
 }
 
-.admin-entry-body {
-  display: grid;
-  gap: 0.2rem;
+.admin-entry-title {
   flex: 1;
   min-inline-size: 0;
-}
-
-.admin-entry-title {
   color: var(--text-primary);
   font-size: var(--text-base);
   font-weight: 700;
   letter-spacing: 0;
   line-height: 1.3;
-}
-
-.admin-entry-desc {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: 1.4;
 }
 
 .admin-entry-arrow {

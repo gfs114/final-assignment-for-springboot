@@ -1,12 +1,16 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Menu, Moon, Search as SearchIcon, Sunny, User } from '@element-plus/icons-vue'
+import {
+  ArrowDown, Cellphone, Check, House, Menu, Moon, Reading, Search as SearchIcon,
+  Setting, Sunny, Switch, SwitchButton, Trophy, User
+} from '@element-plus/icons-vue'
 import { authState, isAdmin, isLoggedIn } from '../../utils/auth.js'
 import { theme, toggleTheme } from '../../utils/theme.js'
 import { signOut as signOutSession } from '../../api/auth.js'
 import { pageDevices } from '../../api/device.js'
 import { normalizeAssetUrl } from '../../utils/format.js'
+import GlassSurface from './GlassSurface.vue'
 
 const RECENT_SEARCH_KEY = 'recentSearches'
 const MAX_RECENT_SEARCHES = 8
@@ -68,6 +72,11 @@ const activeOptionId = computed(() => {
   if (!showDropdown.value || activeIndex.value < 0) return ''
   return selectableOptions.value[activeIndex.value]?.id || ''
 })
+
+// 短屏下只滚动面板内的选项，输入框继续接收方向键。
+watch(activeOptionId, (id) => {
+  if (id) document.getElementById(id)?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 
 function readRecentSearches() {
   try {
@@ -332,10 +341,11 @@ onBeforeUnmount(() => {
 })
 
 const links = [
-  { path: '/', label: '首页', match: (path) => path === '/' },
+  { path: '/', label: '首页', icon: House, match: (path) => path === '/' },
   {
     path: '/devices',
     label: '全部机型',
+    icon: Cellphone,
     match: (path) => path.startsWith('/devices')
       || path.startsWith('/device/')
       || path.startsWith('/category/')
@@ -343,11 +353,12 @@ const links = [
   {
     path: '/annual-2026',
     label: '2026年度手机',
+    icon: Trophy,
     match: (path) => path === '/annual-2026'
   },
-  { path: '/compare', label: '参数对比', match: (path) => path === '/compare' },
-  { path: '/articles', label: '评测资讯', match: (path) => path.startsWith('/articles') || path.startsWith('/article/') },
-  { path: '/mine', label: '我的', match: (path) => path === '/mine' }
+  { path: '/compare', label: '参数对比', icon: Switch, match: (path) => path === '/compare' },
+  { path: '/articles', label: '评测资讯', icon: Reading, match: (path) => path.startsWith('/articles') || path.startsWith('/article/') },
+  { path: '/mine', label: '我的', icon: User, match: (path) => path === '/mine' }
 ]
 
 function handleFormSubmit() {
@@ -384,6 +395,7 @@ function signOut() {
   >
     <a href="#main-content" class="skip-link visually-hidden">跳至主内容</a>
     <div class="header-inner">
+      <GlassSurface wide />
       <nav class="desktop-nav" aria-label="主导航">
         <router-link
           v-for="link in links"
@@ -393,16 +405,33 @@ function signOut() {
           :aria-current="link.match(route.path) ? 'page' : undefined"
         >{{ link.label }}</router-link>
       </nav>
-      <el-dropdown class="mobile-nav" trigger="click" popper-class="header-dropdown-popper">
+      <el-dropdown
+        class="mobile-nav"
+        trigger="click"
+        placement="bottom-start"
+        :show-arrow="false"
+        :persistent="false"
+        popper-class="header-nav-popper"
+      >
         <button type="button" class="icon-button" aria-label="打开导航菜单">
           <el-icon aria-hidden="true"><Menu /></el-icon>
         </button>
         <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item v-for="link in links" :key="link.path" @click="router.push(link.path)">
-              {{ link.label }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
+          <div class="header-panel nav-popup">
+            <GlassSurface panel :radius="7" />
+            <el-dropdown-menu class="panel-list">
+              <el-dropdown-item
+                v-for="link in links"
+                :key="link.path"
+                :icon="link.icon"
+                :aria-current="link.match(route.path) ? 'page' : undefined"
+                @click="router.push(link.path)"
+              >
+                {{ link.label }}
+                <el-icon v-if="link.match(route.path)" class="nav-check" aria-hidden="true"><Check /></el-icon>
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </div>
         </template>
       </el-dropdown>
       <search ref="searchWrapRef" class="global-search">
@@ -431,75 +460,74 @@ function signOut() {
             <el-icon aria-hidden="true"><SearchIcon /></el-icon>
           </button>
         </form>
-        <div
-          v-if="showDropdown"
-          id="header-search-listbox"
-          class="search-dropdown"
-          role="listbox"
-          :aria-label="isRecentMode ? '最近搜索' : '搜索建议'"
-        >
-          <template v-if="isRecentMode">
-            <div class="dropdown-header">
-              <span class="dropdown-title">最近搜索</span>
-              <button
-                type="button"
-                class="dropdown-clear"
-                @mousedown.prevent
-                @click="clearRecentSearches"
-              >清空</button>
-            </div>
-            <div
-              v-for="(option, index) in selectableOptions"
-              :id="option.id"
-              :key="option.id"
-              class="dropdown-option recent-option"
-              :class="{ active: index === activeIndex }"
-              role="option"
-              :aria-selected="index === activeIndex ? 'true' : 'false'"
-              @mousedown.prevent
-              @click="selectOption(option)"
-            >
-              <el-icon class="recent-icon" aria-hidden="true"><SearchIcon /></el-icon>
-              <span class="option-text">{{ option.text }}</span>
-            </div>
-          </template>
-          <template v-else>
-            <p v-if="suggestLoading" class="dropdown-status">正在搜索</p>
-            <p v-else-if="suggestError" class="dropdown-status">搜索建议暂不可用</p>
-            <p v-else-if="!suggestions.length" class="dropdown-status">没有找到相关机型</p>
-            <div
-              v-for="(option, index) in selectableOptions"
-              :id="option.id"
-              :key="option.id"
-              class="dropdown-option"
-              :class="{
-                'device-option': option.type === 'device',
-                'all-option': option.type === 'all',
-                active: index === activeIndex
-              }"
-              role="option"
-              :aria-selected="index === activeIndex ? 'true' : 'false'"
-              @mousedown.prevent
-              @click="selectOption(option)"
-            >
-              <template v-if="option.type === 'device'">
-                <img
-                  v-if="option.device.image && !failedSuggestImages.has(option.device.id)"
-                  class="suggest-thumb"
-                  :src="normalizeAssetUrl(option.device.image)"
-                  :alt="option.device.name"
-                  @error="onSuggestImageError(option.device.id)"
-                >
-                <span class="suggest-info">
-                  <span class="suggest-name">{{ option.device.name }}</span>
-                  <span v-if="option.device.brand" class="suggest-brand">{{ option.device.brand }}</span>
-                </span>
-              </template>
-              <template v-else>
-                <span class="option-text">查看全部「{{ option.text }}」的结果</span>
-              </template>
-            </div>
-          </template>
+        <div v-if="showDropdown" class="header-panel search-dropdown" @mousedown.prevent>
+          <GlassSurface panel :radius="7" />
+          <div
+            id="header-search-listbox"
+            class="panel-list"
+            role="listbox"
+            :aria-label="isRecentMode ? '最近搜索' : '搜索建议'"
+          >
+            <template v-if="isRecentMode">
+              <div class="dropdown-header">
+                <span class="dropdown-title">最近搜索</span>
+                <button
+                  type="button"
+                  class="dropdown-clear"
+                  @click="clearRecentSearches"
+                >清空</button>
+              </div>
+              <div
+                v-for="(option, index) in selectableOptions"
+                :id="option.id"
+                :key="option.id"
+                class="dropdown-option recent-option"
+                :class="{ active: index === activeIndex }"
+                role="option"
+                :aria-selected="index === activeIndex ? 'true' : 'false'"
+                @click="selectOption(option)"
+              >
+                <el-icon class="recent-icon" aria-hidden="true"><SearchIcon /></el-icon>
+                <span class="option-text">{{ option.text }}</span>
+              </div>
+            </template>
+            <template v-else>
+              <p v-if="suggestLoading" class="dropdown-status">正在搜索</p>
+              <p v-else-if="suggestError" class="dropdown-status">搜索建议暂不可用</p>
+              <p v-else-if="!suggestions.length" class="dropdown-status">没有找到相关机型</p>
+              <div
+                v-for="(option, index) in selectableOptions"
+                :id="option.id"
+                :key="option.id"
+                class="dropdown-option"
+                :class="{
+                  'device-option': option.type === 'device',
+                  'all-option': option.type === 'all',
+                  active: index === activeIndex
+                }"
+                role="option"
+                :aria-selected="index === activeIndex ? 'true' : 'false'"
+                @click="selectOption(option)"
+              >
+                <template v-if="option.type === 'device'">
+                  <img
+                    v-if="option.device.image && !failedSuggestImages.has(option.device.id)"
+                    class="suggest-thumb"
+                    :src="normalizeAssetUrl(option.device.image)"
+                    :alt="option.device.name"
+                    @error="onSuggestImageError(option.device.id)"
+                  >
+                  <span class="suggest-info">
+                    <span class="suggest-name">{{ option.device.name }}</span>
+                    <span v-if="option.device.brand" class="suggest-brand">{{ option.device.brand }}</span>
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="option-text">查看全部「{{ option.text }}」的结果</span>
+                </template>
+              </div>
+            </template>
+          </div>
         </div>
       </search>
       <div class="header-actions">
@@ -512,17 +540,30 @@ function signOut() {
           <el-icon aria-hidden="true"><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
         </button>
         <template v-if="isLoggedIn">
-          <el-dropdown trigger="click" popper-class="header-dropdown-popper">
+          <el-dropdown
+            trigger="click"
+            placement="bottom-end"
+            :show-arrow="false"
+            :persistent="false"
+            popper-class="header-nav-popper"
+          >
             <button type="button" class="user-trigger" aria-label="打开账号菜单">
               <el-icon aria-hidden="true"><User /></el-icon>
               <span>{{ authState.userInfo?.nickname || authState.userInfo?.username }}</span>
               <el-icon aria-hidden="true"><ArrowDown /></el-icon>
             </button>
             <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-if="isAdmin" @click="router.push('/admin')">后台管理</el-dropdown-item>
-                <el-dropdown-item :divided="isAdmin" @click="signOut">退出登录</el-dropdown-item>
-              </el-dropdown-menu>
+              <div class="header-panel nav-popup account-popup">
+                <GlassSurface panel :radius="7" />
+                <el-dropdown-menu class="panel-list">
+                  <el-dropdown-item v-if="isAdmin" :icon="Setting" @click="router.push('/admin')">
+                    后台管理
+                  </el-dropdown-item>
+                  <el-dropdown-item :icon="SwitchButton" :divided="isAdmin" @click="signOut">
+                    退出登录
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </div>
             </template>
           </el-dropdown>
         </template>
@@ -537,28 +578,21 @@ function signOut() {
 
 <style scoped>
 .app-header {
-  --header-ink: #000;
+  --header-ink: light-dark(#17181d, #fafafa);
+  --glass-tint: light-dark(rgb(255 255 255 / 42%), rgb(26 28 34 / 46%));
   position: sticky;
   inset-block-start: 0;
   z-index: 100;
   min-block-size: var(--header-height);
-  border-block-end: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-page) 92%, transparent);
+  box-sizing: border-box;
+  padding: 0.375rem clamp(0.5rem, 2vw, 1.75rem);
   color: var(--header-ink);
   font-family: "MiSans VF", "MiSans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", "Microsoft YaHei", sans-serif;
-  backdrop-filter: blur(18px) saturate(140%);
-  transition: background-color var(--dur-normal) ease, border-color var(--dur-normal) ease;
 }
 
 .app-header.overlay {
-  border-block-end-color: transparent;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--bg-page) 86%, transparent),
-    transparent
-  );
-  backdrop-filter: none;
+  --glass-tint: light-dark(rgb(255 255 255 / 24%), rgb(24 26 32 / 28%));
 }
 
 /* 首页工业精密实验室主题作用域同步，避免与全站其余页面互相干扰 */
@@ -598,46 +632,16 @@ function signOut() {
   --color-on-primary: #eaf8ff;
 }
 
-.app-header.is-lab-home.overlay {
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--bg-page) 82%, transparent),
-    transparent
-  );
-}
-
-.app-header.is-dark,
-.app-header.is-lab-home.is-dark {
-  --bg-page: #f5f5f5;
-  --bg-surface: #fff;
-  --bg-surface-muted: #ebebeb;
-  --bg-elevated: #fff;
-  --border-color: #d4d4d4;
-  --border-subtle: #e5e5e5;
-  color-scheme: light;
-}
-
-:global(.header-dropdown-popper) {
-  --el-bg-color-overlay: #fff;
-  --el-border-color-light: #e5e5e5;
-  color-scheme: light;
-}
-
-:global(.header-dropdown-popper .el-dropdown-menu__item),
-:global(.header-dropdown-popper .el-dropdown-menu__item:not(.is-disabled):hover) {
-  color: #000;
-  font-family: "MiSans VF", "MiSans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", "Microsoft YaHei", sans-serif;
-}
-
 .header-inner {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: safe center;
   gap: 1.125rem;
   max-inline-size: var(--container-max);
-  min-block-size: var(--header-height);
+  min-block-size: calc(var(--header-height) - 0.75rem);
   margin-inline: auto;
-  padding-inline: 1.75rem;
+  padding-inline: 1rem 0.55rem;
   box-sizing: border-box;
 }
 
@@ -649,30 +653,97 @@ function signOut() {
 }
 
 .desktop-nav a {
-  position: relative;
   padding: 0.5rem 0.7rem;
-  border-radius: var(--radius-sm);
+  border-radius: 2rem;
   color: var(--header-ink);
   font-size: var(--text-sm);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  transition: color var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) ease;
 }
 
 .desktop-nav a.active {
-  color: var(--header-ink);
   font-weight: 700;
 }
 
-.desktop-nav a.active::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0.7rem;
-  inset-block-end: 0.125rem;
-  block-size: 2px;
-  border-radius: 1px;
-  background: var(--color-selection);
+/* 导航和账号菜单都挂在 body 下，只清除这两处弹层的默认底色。 */
+:global(.el-popper.header-nav-popper) {
+  background: transparent;
+  border: 0;
+  border-radius: 21px;
+  box-shadow: 0 10px 32px rgb(8 10 16 / 20%);
+}
+
+.header-panel {
+  --glass-tint: light-dark(rgb(248 251 255 / 58%), rgb(19 22 30 / 67%));
+  isolation: isolate;
+  padding: 0.5rem;
+  border-radius: 21px;
+  box-sizing: border-box;
+}
+
+/* Liqvued 降级时不生成 SVG，增加底色遮盖，避免页面图文透过列表。 */
+.header-panel .glass-panel:not(:has(svg)) {
+  --glass-tint: light-dark(rgb(248 251 255 / 87%), rgb(19 22 30 / 86%));
+}
+
+.nav-popup {
+  position: relative;
+  inline-size: min(13rem, 100vw - 2rem);
+  font-family: "MiSans VF", "MiSans", Inter, system-ui, sans-serif;
+}
+
+.account-popup {
+  inline-size: min(10.5rem, 100vw - 2rem);
+  /* 外层弹窗已有投影，裁掉玻璃层超出圆角的阴影。 */
+  overflow: clip;
+}
+
+.account-popup :deep(.el-dropdown-menu__item--divided) {
+  margin: 0.125rem 0.75rem;
+  border-color: light-dark(rgb(32 47 69 / 16%), rgb(255 255 255 / 20%));
+}
+
+.header-panel .panel-list {
+  max-block-size: calc(100dvh - var(--header-height) - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0;
+  border-radius: 13px;
+  background: transparent;
+}
+
+.nav-popup :deep(.el-dropdown-menu__item) {
+  min-block-size: 2.75rem;
+  padding: 0 0.75rem;
+  border-radius: 13px;
+  color: light-dark(#17181d, #fafafa);
+  font-weight: 500;
+}
+
+.nav-popup :deep(.el-dropdown-menu__item .el-icon) {
+  font-size: 1.0625rem;
+  margin-inline-end: 0.75rem;
+}
+
+.nav-popup :deep(.el-dropdown-menu__item .nav-check) {
+  margin-inline: auto 0;
+  color: var(--color-selection-strong);
+}
+
+.nav-popup :deep(.el-dropdown-menu__item:not(.is-disabled):focus) {
+  color: light-dark(#17181d, #fafafa);
+  background: color-mix(in srgb, var(--color-selection) 15%, transparent);
+}
+
+.desktop-nav a.active,
+.nav-popup :deep(.el-dropdown-menu__item[aria-current]),
+.dropdown-option.active {
+  background: linear-gradient(125deg, rgb(255 255 255 / 16%), transparent 75%),
+    color-mix(in srgb, var(--color-selection) 16%, transparent);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 45%), inset 0 0 0 1px var(--color-selection-ring);
 }
 
 .global-search {
@@ -686,15 +757,9 @@ function signOut() {
 
 .search-dropdown {
   position: absolute;
-  inset-block-start: calc(100% + 0.375rem);
+  inset-block-start: calc(100% + 1rem);
   inset-inline: 0;
   z-index: 120;
-  padding: 0.375rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-md);
-  box-sizing: border-box;
 }
 
 .dropdown-header {
@@ -741,18 +806,20 @@ function signOut() {
   align-items: center;
   gap: 0.625rem;
   min-inline-size: 0;
-  padding: 0.5rem;
-  border-radius: var(--radius-sm);
+  min-block-size: 2.625rem;
+  box-sizing: border-box;
+  padding: 0.5rem 0.625rem;
+  border-radius: 13px;
   color: var(--header-ink);
   font-size: var(--text-sm);
   cursor: pointer;
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
-.dropdown-option.active {
-  background: var(--color-selection-surface);
-  box-shadow: inset 0 0 0 1px var(--color-selection-ring);
-  color: var(--header-ink);
+.dropdown-option.active,
+.nav-popup :deep(.el-dropdown-menu__item:focus-visible) {
+  outline: 2px solid var(--color-selection);
+  outline-offset: -2px;
 }
 
 .recent-icon {
@@ -772,7 +839,7 @@ function signOut() {
   block-size: 2.25rem;
   flex: none;
   padding: 0.125rem;
-  border-radius: var(--radius-sm);
+  border-radius: 0.5rem;
   background: var(--bg-image-stage);
   object-fit: contain;
   box-sizing: border-box;
@@ -795,7 +862,7 @@ function signOut() {
 }
 
 .suggest-brand {
-  color: var(--header-ink);
+  color: light-dark(#343c48, #e4ebf5);
   font-size: var(--text-xs);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -804,10 +871,8 @@ function signOut() {
 
 .all-option {
   margin-block-start: 0.25rem;
-  padding-block-start: 0.625rem;
-  border-block-start: 1px solid var(--border-subtle);
-  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
-  color: var(--header-ink);
+  justify-content: center;
+  background-color: light-dark(rgb(32 63 92 / 7%), rgb(255 255 255 / 10%));
   font-size: var(--text-xs);
   font-weight: 600;
 }
@@ -817,8 +882,8 @@ function signOut() {
   align-items: center;
   inline-size: 100%;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg-surface) 84%, transparent);
+  border-radius: 2rem;
+  background: color-mix(in srgb, var(--bg-surface) 58%, transparent);
   transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease;
 }
 
@@ -848,7 +913,7 @@ function signOut() {
 }
 
 .global-search-form input::placeholder {
-  color: rgb(0 0 0 / 52%);
+  color: color-mix(in srgb, var(--header-ink) 65%, transparent);
   opacity: 1;
 }
 
@@ -861,7 +926,7 @@ function signOut() {
   min-block-size: 2.25rem;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: transparent;
   color: var(--header-ink);
   cursor: pointer;
@@ -892,13 +957,18 @@ function signOut() {
   min-block-size: 2.25rem;
   padding: 0.35rem 0.55rem;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 2rem;
   background: transparent;
   color: var(--header-ink);
   font: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
   transition: transform var(--dur-press) var(--ease-out), background-color var(--dur-fast) ease;
+}
+
+.user-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-selection) 16%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-selection-ring);
 }
 
 .user-trigger span {
@@ -916,7 +986,7 @@ function signOut() {
 
 .guest-links a {
   padding: 0.4rem 0.75rem;
-  border-radius: var(--radius-sm);
+  border-radius: 2rem;
   color: var(--header-ink);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -930,7 +1000,7 @@ function signOut() {
 
 .guest-links .register-link {
   background: var(--color-primary);
-  color: var(--header-ink);
+  color: #fff;
 }
 
 .guest-links a:active {
@@ -942,13 +1012,14 @@ function signOut() {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .desktop-nav a:hover {
-    color: var(--header-ink);
+  .desktop-nav a:not(.active):hover,
+  .dropdown-option:not(.active):hover {
+    background-color: color-mix(in srgb, var(--color-selection) 14%, transparent);
   }
 
   .search-button:hover,
   .icon-button:hover,
-  .user-trigger:hover,
+  .user-trigger:not([aria-expanded="true"]):hover,
   .guest-links .login-link:hover {
     background: var(--bg-surface-muted);
     color: var(--header-ink);
@@ -956,15 +1027,10 @@ function signOut() {
 
   .guest-links .register-link:hover {
     background: var(--color-primary-hover);
-    color: var(--header-ink);
-  }
-
-  .dropdown-option:hover {
-    background: var(--bg-surface-muted);
   }
 
   .dropdown-clear:hover {
-    color: var(--header-ink);
+    text-decoration: underline;
   }
 }
 
@@ -981,11 +1047,20 @@ function signOut() {
 @media (max-width: 40rem) {
   .header-inner {
     gap: 0.375rem;
-    padding-inline: 0.75rem;
+    padding-inline: 0.375rem 0.5rem;
   }
 
   .header-actions {
     gap: 0.25rem;
+  }
+
+  .global-search-form input {
+    padding-inline: 0.55rem 0;
+    font-size: var(--text-xs);
+  }
+
+  .search-dropdown {
+    inline-size: min(21rem, 100vw - 5rem);
   }
 
   .guest-links {
@@ -1003,8 +1078,14 @@ function signOut() {
   }
 }
 
+@media (forced-colors: active) {
+  .desktop-nav a.active { text-decoration: underline; }
+  .header-panel { outline: 1px solid CanvasText; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .app-header,
+  .desktop-nav a,
+  .dropdown-option,
   .search-button,
   .icon-button,
   .user-trigger,
@@ -1017,14 +1098,6 @@ function signOut() {
   .user-trigger:active,
   .guest-links a:active {
     transform: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .app-header,
-  .app-header.overlay {
-    background: var(--bg-page);
-    backdrop-filter: none;
   }
 }
 </style>

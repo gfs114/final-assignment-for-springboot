@@ -6,6 +6,7 @@ import gsap from 'gsap'
 import { Aim, Camera, Expand, Fold, Minus, Monitor, Plus, RefreshRight, Switch } from '@element-plus/icons-vue'
 import { useModelZoom } from './useModelZoom.js'
 import GimbalCamera from './GimbalCamera.vue'
+import GlassSurface from '../layout/GlassSurface.vue'
 import { buildPhoneModel, disposePhoneModel } from '../../utils/phoneModel.js'
 import { loadAnnualGlb } from '../../utils/annualGlb.js'
 import { createAwardMotion } from '../../utils/annualMotion.js'
@@ -366,11 +367,20 @@ function resetPreview() {
   entrance?.timeline.kill()
   entrance = null
   const animate = !reducedMotion
+  // 从探索返回后重播时，先清除手动转屏与折叠进度，避免两条动画同时控制铰链。
+  if (manualFold.value) {
+    wingMotion = null
+    folded.value = false
+    turnTarget.value = screenTurn = 0
+    model.userData.wings.setOrientation?.(0)
+  }
   rotation.x = target.x = props.phone.model.pitch ?? BASE_PITCH
   rotation.y = target.y = props.phone.model.yaw
   keyLight.position.x = 4.5
   applyRotation()
   if (panAvailable.value) {
+    gimbalTurn = null
+    pendingLensTurn = false
     model.userData.gimbal.park(0, true)
     foldProgress = 0
     foldTarget = animate ? 1 : 0
@@ -820,7 +830,10 @@ function togglePan() {
 
 function onMotionPreference(event) {
   reducedMotion = event.matches
-  if (reducedMotion) autoPan.value = false
+  if (reducedMotion) {
+    autoPan.value = false
+    transfer?.progress(1)
+  }
   if (!initializing.value) resetPreview()
   if (props.active) startLoop()
 }
@@ -838,7 +851,81 @@ function enterExplore() {
   }, rootRef.value)
 }
 
+// 跨页面只移动同一个模型。用投影高度和机距换算比例，避免宽画布换成窄画布时机身变形。
+let transfer
+watch(() => props.preview, async preview => {
+  if (initializing.value || failed.value || !props.active) return
+  const stage = containerRef.value
+  const from = stage.getBoundingClientRect()
+  // 镜头特写和双指缩放都会偏离画布中心，转场从机身原点的实际投影出发。
+  const origin = new THREE.Vector3().project(camera)
+  const oldScale = from.height * camera.zoom / camera.position.z
+  const roll = entrance?.pose.roll ?? 0
+  const closeUp = entrance?.pose.focus > 0 || (gimbal.value && foldProgress > 0 && foldProgress < 1)
+  transfer?.revert()
+  exploreMedia?.revert()
+  touchEnd()
+  endDrag()
+  autoPan.value = false
+  if (preview) {
+    cameraOpen.value = false
+    trackingViewer.value = false
+    orbitResumeAt = performance.now() + ORBIT_RESUME_DELAY
+    stepZoom(0, true)
+  } else {
+    // 若在展示动画中途进入，保留该帧的朝向，交给原有阻尼平滑回正。
+    if (entrance) {
+      rotation.x = model.rotation.x
+      rotation.y = model.rotation.y
+      entrance.timeline.kill()
+      entrance = null
+      applyRotation()
+      keyLight.position.x = 4.5
+      model.userData.updateHiLight?.(hiLightOn.value, 0)
+      if (manualFold.value) {
+        folded.value = false
+        wingMotion = nextWing()
+      }
+    }
+    if (gimbal.value) folded.value = foldTarget === 1
+  }
+  await nextTick()
+  if (disposed || props.preview !== preview) return
+  if (cameraDialog.value) resizeObserver?.observe(cameraDialog.value)
+  fitCamera()
+  startLoop()
+  if (reducedMotion || !from.height) return
+  const to = stage.getBoundingClientRect()
+  if (!to.height) return
+  const scale = oldScale * camera.position.z / (to.height * camera.zoom)
+  const destination = new THREE.Vector3().project(camera)
+  transfer = gsap.timeline({ defaults: { ease: 'power3.inOut', clearProps: 'transform,opacity' } })
+  transfer.from(stage, {
+    x: from.left + from.width * (1 + origin.x) / 2 - to.left - to.width * (1 + scale * destination.x) / 2,
+    y: from.top + from.height * (1 - origin.y) / 2 - to.top - to.height * (1 - scale * destination.y) / 2,
+    rotation: -THREE.MathUtils.radToDeg(roll),
+    scale, duration: 0.62
+  })
+  if (!preview) {
+    // 特写原本在专题画布底部渐隐，等文案淡出后再展露下半段机身。
+    if (closeUp) {
+      const bounds = rootRef.value.getBoundingClientRect()
+      const edge = from.bottom - bounds.top
+      transfer.fromTo(rootRef.value, {
+        maskImage: `linear-gradient(black ${edge - from.height * 0.06}px, transparent ${edge}px)`
+      }, {
+        maskImage: `linear-gradient(black ${bounds.height}px, transparent ${bounds.height + 1}px)`,
+        duration: 0.46, clearProps: 'maskImage'
+      }, 0)
+    }
+    transfer.from(rootRef.value.querySelector('.control-dock'), {
+      y: 22, opacity: 0, duration: 0.36, ease: 'power2.out'
+    }, 0.31)
+  }
+})
+
 function cleanupScene() {
+  transfer?.revert()
   exploreMedia?.revert()
   stopLoop()
   entrance?.timeline.kill()
@@ -946,7 +1033,7 @@ watch(cameraOpen, (open) => {
     endDrag()
     cameraDialog.value.showModal()
   } else {
-    cameraDialog.value.close()
+    cameraDialog.value?.close()
     deviceTarget.set(0, 0, 0)
     deviceOffset.set(0, 0, 0)
     model.userData.gimbal.applyOrientation(deviceOffset, facingSelf.value)
@@ -1048,6 +1135,7 @@ watch(() => props.autoOrbit, (enabled) => {
         </p>
       </div>
       <div class="tool-panel">
+        <GlassSurface wide />
         <div v-if="manualFold" class="wing-controls">
           <label v-for="(label, wing) in wingLabels" :key="wing">
             {{ label }}
@@ -1395,11 +1483,9 @@ watch(() => props.autoOrbit, (enabled) => {
 }
 
 .tool-panel {
-  background: var(--surface);
-  border-radius: 1.4rem;
-  padding: 0.5rem;
-  border: 1px solid var(--rule);
-  box-shadow: 0 8px 26px #0000000d, 0 2px 5px #00000006;
+  position: relative;
+  isolation: isolate;
+  padding: 0.5625rem;
 }
 
 .wing-controls {
@@ -1491,8 +1577,9 @@ watch(() => props.autoOrbit, (enabled) => {
 
 .zoom-tools {
   gap: 0;
-  border-radius: 1rem;
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  border-radius: 1.125rem;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .zoom-tools button {

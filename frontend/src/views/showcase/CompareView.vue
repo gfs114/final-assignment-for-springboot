@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { CircleCheck } from '@element-plus/icons-vue'
+import { Check, CircleCheck, Picture, Plus, Search } from '@element-plus/icons-vue'
+import GlassSurface from '../../components/layout/GlassSurface.vue'
 import { compareDevices, getDeviceById, pageDevices } from '../../api/device.js'
 import {
   addToCompare,
@@ -11,7 +12,7 @@ import {
   compareList,
   removeFromCompare
 } from '../../utils/compare.js'
-import { CATEGORY_MAP, formatPrice, formatSkuLabel, normalizeAssetUrl } from '../../utils/format.js'
+import { formatPrice, formatSkuLabel, normalizeAssetUrl } from '../../utils/format.js'
 
 const HIGHLIGHT_BEST_KEY = 'compareHighlightBest'
 const METRIC_KEYWORDS = {
@@ -517,15 +518,24 @@ function onImageError(id) {
       </div>
     </template>
 
-    <el-dialog v-model="dialogVisible" title="添加对比机型" width="min(34rem, 92%)">
-      <p v-if="category" class="dialog-scope">
-        当前已限定同品类：{{ CATEGORY_MAP[category] || category }}
-      </p>
+    <el-dialog
+      v-model="dialogVisible"
+      class="compare-dialog"
+      modal-class="compare-overlay"
+      width="min(34rem, 94vw)"
+      align-center
+      destroy-on-close
+    >
+      <template #header="{ titleId }">
+        <h2 :id="titleId" class="dialog-title">添加对比机型</h2>
+      </template>
+      <GlassSurface panel />
       <form class="dialog-search" @submit.prevent="searchDialog">
         <label class="visually-hidden" for="compare-keyword">搜索设备</label>
         <el-input
           id="compare-keyword"
           v-model="dialogKeyword"
+          :prefix-icon="Search"
           clearable
           maxlength="50"
           placeholder="搜索设备名称"
@@ -534,20 +544,36 @@ function onImageError(id) {
         />
         <button type="submit" class="secondary-action dialog-search-btn">搜索</button>
       </form>
-      <p v-if="dialogLoading" class="dialog-tip">正在加载</p>
-      <ul v-else-if="dialogList.length" class="dialog-list">
+      <p v-if="dialogLoading" class="dialog-tip" role="status">正在加载</p>
+      <ul v-else-if="dialogList.length" class="dialog-list" aria-label="可选机型">
         <li v-for="item in dialogList" :key="item.id">
-          <span class="dialog-name">{{ item.name }}</span>
-          <span class="dialog-price">{{ formatPrice(item.price, item.priceValue) }}</span>
+          <span class="dialog-thumb" aria-hidden="true">
+            <img
+              v-if="item.image && !failedImages.has(item.id)"
+              :src="normalizeAssetUrl(item.image)"
+              alt=""
+              loading="lazy"
+              @error="onImageError(item.id)"
+            >
+            <el-icon v-else><Picture /></el-icon>
+          </span>
+          <div class="dialog-info">
+            <span class="dialog-name">{{ item.name }}</span>
+            <span class="dialog-price">{{ formatPrice(item.price, item.priceValue) }}</span>
+          </div>
           <button
             type="button"
             class="dialog-add"
+            :aria-label="(isPicked(item.id) ? '已添加 ' : '添加 ') + item.name"
             :disabled="isPicked(item.id) || !canAdd"
             @click="addDevice(item)"
-          >{{ isPicked(item.id) ? '已添加' : '添加' }}</button>
+          >
+            <el-icon aria-hidden="true"><Check v-if="isPicked(item.id)" /><Plus v-else /></el-icon>
+            {{ isPicked(item.id) ? '已添加' : '添加' }}
+          </button>
         </li>
       </ul>
-      <p v-else class="dialog-tip">未找到可添加的设备</p>
+      <p v-else class="dialog-tip" role="status">未找到可添加的设备</p>
     </el-dialog>
   </div>
 </template>
@@ -881,95 +907,215 @@ function onImageError(id) {
   gap: 0.75rem;
 }
 
-.dialog-scope {
-  margin-block-end: 0.625rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+:deep(.compare-overlay) {
+  background: light-dark(rgb(25 31 45 / 26%), rgb(4 6 12 / 46%));
+}
+
+:deep(.compare-dialog) {
+  --el-dialog-bg-color: transparent;
+  --el-dialog-box-shadow: none;
+  --el-dialog-padding-primary: clamp(1rem, 4vw, 1.5rem);
+  --picker-ink: light-dark(#171d28, #fafbff);
+  --picker-muted: light-dark(#414e60, #d0d9e7);
+  --picker-line: light-dark(rgb(34 53 82 / 13%), rgb(255 255 255 / 16%));
+  --picker-fill: light-dark(rgb(255 255 255 / 48%), rgb(255 255 255 / 10%));
+  isolation: isolate;
+  border-radius: 30px;
+  display: flex;
+  flex-direction: column;
+  block-size: min(34rem, 100dvh - 2rem);
+}
+
+.compare-dialog .glass-panel {
+  --glass-tint: light-dark(rgb(247 250 255 / 64%), rgb(20 24 34 / 70%));
+}
+
+.compare-dialog .glass-panel:not(:has(svg)) {
+  --glass-tint: light-dark(rgb(247 250 255 / 88%), rgb(20 24 34 / 90%));
+}
+
+:deep(.compare-dialog .el-dialog__header) {
+  padding-block-end: 0.75rem;
+  padding-inline-end: 3rem;
+}
+
+.dialog-title {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  font-size: 1.25rem;
+  color: var(--picker-ink);
+}
+
+:deep(.compare-dialog .el-dialog__headerbtn) {
+  inset: var(--el-dialog-padding-primary) var(--el-dialog-padding-primary) auto auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--picker-fill);
+  box-shadow: inset 0 0 0 1px var(--picker-line);
+}
+
+:deep(.compare-dialog .el-dialog__close) {
+  color: var(--picker-ink);
+  font-size: 1.125rem;
+}
+
+:deep(.compare-dialog .el-dialog__headerbtn:focus-visible) {
+  outline: 2px solid var(--color-selection);
+}
+
+/* 只滚动结果列表，避免搜索和加载时弹窗高度变化、反复生成折射贴图。 */
+:deep(.compare-dialog .el-dialog__body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-block-size: 0;
+  color: var(--picker-ink);
 }
 
 .dialog-search {
   display: flex;
+  flex: none;
   gap: 0.5rem;
   margin-block-end: 0.75rem;
 }
 
 .dialog-search :deep(.el-input) {
+  --el-input-bg-color: var(--picker-fill);
+  --el-input-border-color: var(--picker-line);
+  --el-input-text-color: var(--picker-ink);
+  --el-input-placeholder-color: var(--picker-muted);
+  --el-input-icon-color: var(--picker-muted);
+  --el-input-focus-border-color: var(--color-selection);
   flex: 1;
   min-inline-size: 0;
 }
 
 .dialog-search :deep(.el-input__wrapper) {
-  min-block-size: 2.375rem;
+  min-block-size: 2.75rem;
+  padding-inline: 0.875rem;
+  border-radius: 2rem;
 }
 
 .dialog-search-btn {
   flex: none;
-  min-block-size: 2.375rem;
-  padding: 0.375rem 0.875rem;
+  border: 0;
+  border-radius: 2rem;
+  background: light-dark(#195e84, #a6dfff);
+  color: light-dark(#fff, #10273a);
+  box-shadow: inset 0 1px 2px rgb(255 255 255 / 32%);
 }
 
 .dialog-list {
-  display: grid;
-  max-block-size: 20rem;
-  overflow: auto;
+  overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
   list-style: none;
+  border-radius: 1rem;
 }
 
 .dialog-list li {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0;
-  border-block-end: 1px solid var(--border-subtle);
+  gap: clamp(0.5rem, 2vw, 0.875rem);
+  padding: 0.625rem 0.375rem;
 }
 
-.dialog-name {
+.dialog-list li + li {
+  border-block-start: 1px solid var(--picker-line);
+}
+
+.dialog-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.25rem;
+  border-radius: 0.875rem;
+  background: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 18%));
+  box-shadow: inset 0 0 0 1px var(--picker-line);
+  box-sizing: border-box;
+}
+
+.dialog-thumb img {
+  width: 2.25rem;
+  height: 2.25rem;
+  object-fit: contain;
+}
+
+.dialog-info {
   flex: 1;
   min-inline-size: 0;
-  overflow-wrap: break-word;
-}
-
-.dialog-price {
-  flex: 0 1 auto;
-  min-inline-size: 0;
-  color: var(--color-primary-ink);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
+.dialog-name {
+  font-weight: 600;
+}
+
+.dialog-price {
+  display: block;
+  color: var(--picker-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
 .dialog-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
   flex: none;
-  min-inline-size: 3.25rem;
-  min-block-size: 1.875rem;
-  padding: 0.25rem 0.625rem;
-  border: 1px solid var(--color-primary);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--color-primary-ink);
-  font-size: 0.8125rem;
+  min-inline-size: 4.75rem;
+  min-block-size: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--picker-line);
+  border-radius: 2rem;
+  background: var(--picker-fill);
+  color: var(--picker-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
   transition:
     transform var(--dur-press) var(--ease-out),
-    background-color var(--dur-fast) ease,
-    opacity var(--dur-fast) ease;
+    background-color var(--dur-fast) ease;
 }
 
 .dialog-add:disabled {
-  border-color: var(--border-color);
-  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+  color: var(--picker-muted);
   cursor: not-allowed;
 }
 
-.dialog-add:active {
+.dialog-add:active:not(:disabled) {
   transform: scale(0.97);
 }
 
 .dialog-tip {
-  padding: 1.5rem 0;
-  color: var(--text-muted);
-  font-size: 0.875rem;
+  margin-block: auto;
+  color: var(--picker-muted);
+  font-size: var(--text-sm);
   text-align: center;
+}
+
+@media (max-height: 26rem) {
+  :deep(.compare-dialog) {
+    --el-dialog-padding-primary: 0.875rem;
+    block-size: calc(100dvh - 1rem);
+  }
+
+  :deep(.compare-dialog .el-dialog__header) {
+    padding-block-end: 0.5rem;
+  }
+
+  .dialog-search { margin-block-end: 0.25rem; }
+}
+
+@media (forced-colors: active) {
+  :deep(.compare-dialog),
+  .dialog-search-btn { outline: 1px solid ButtonText; }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -987,8 +1133,13 @@ function onImageError(id) {
     color: var(--color-primary-ink);
   }
 
-  .dialog-add:hover:not(:disabled) {
-    background: var(--color-primary-soft);
+  .dialog-search-btn:hover:not(:disabled) {
+    background: light-dark(#124e70, #c4ebff);
+  }
+
+  .dialog-add:hover:not(:disabled),
+  :deep(.compare-dialog .el-dialog__headerbtn:hover) {
+    background: color-mix(in srgb, var(--color-selection) 20%, var(--picker-fill));
   }
 }
 
@@ -1015,7 +1166,7 @@ function onImageError(id) {
 
   .slot-empty:active,
   .head-remove:active,
-  .dialog-add:active {
+  .dialog-add:active:not(:disabled) {
     transform: none;
   }
 }

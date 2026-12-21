@@ -70,10 +70,12 @@ function displayDeviceCount(node) {
 
 <template>
   <section class="brand-filter">
-    <h2 class="filter-title">品牌</h2>
-    <div class="sub-brand-switch">
-      <input :id="subId" type="checkbox" :checked="includeSubBrands" @change="onSubChange">
-      <label :for="subId">包含子品牌</label>
+    <div class="brand-head">
+      <h2 class="filter-title">品牌</h2>
+      <div class="sub-brand-switch">
+        <input :id="subId" type="checkbox" :checked="includeSubBrands" @change="onSubChange">
+        <label :for="subId">含子品牌</label>
+      </div>
     </div>
     <ul class="brand-list">
       <li>
@@ -92,14 +94,17 @@ function displayDeviceCount(node) {
           type="button"
           class="brand-item"
           :class="{ selected: modelValue === item.node.name }"
-          :style="{ paddingInlineStart: `${0.5 + item.depth * 0.875}rem` }"
+          :style="{ paddingInlineStart: `${0.625 + item.depth * 0.875}rem` }"
           :aria-pressed="modelValue === item.node.name"
           :aria-expanded="item.node.children?.length ? expanded.has(item.node.name) : undefined"
           @click="selectNode(item)"
         >
-          <span v-if="item.node.children?.length" class="brand-caret" aria-hidden="true">
-            {{ expanded.has(item.node.name) ? '▾' : '▸' }}
-          </span>
+          <span
+            v-if="item.node.children?.length"
+            class="brand-caret"
+            :class="{ open: expanded.has(item.node.name) }"
+            aria-hidden="true"
+          >▸</span>
           <span class="brand-name">{{ item.node.name }}</span>
           <span v-if="displayDeviceCount(item.node) != null" class="brand-count">{{ displayDeviceCount(item.node) }}</span>
         </button>
@@ -114,30 +119,54 @@ function displayDeviceCount(node) {
   min-inline-size: 0;
 }
 
+.brand-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-end: 0.625rem;
+}
+
 .filter-title {
-  margin-block-end: 0.5rem;
-  font-size: var(--text-sm);
+  color: var(--alg-text, var(--text-primary));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
 }
 
 .sub-brand-switch {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  margin-block-end: 0.5rem;
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
+  color: var(--alg-text-2, var(--text-secondary));
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .sub-brand-switch input {
-  inline-size: 1rem;
-  block-size: 1rem;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
   margin: 0;
+  accent-color: var(--alg-accent, var(--color-selection));
+  cursor: pointer;
 }
 
+.sub-brand-switch label {
+  cursor: pointer;
+}
+
+/* 独立限定品牌列表高度，保证下方的发布年份与价格区间在桌面端首屏直接可见 */
 .brand-list {
   display: grid;
   gap: 0.125rem;
+  max-block-size: 21rem;
+  padding-inline-end: 0.625rem;
   list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--alg-hairline-strong, var(--border-color)) transparent;
 }
 
 .brand-item {
@@ -145,37 +174,48 @@ function displayDeviceCount(node) {
   align-items: center;
   gap: 0.375rem;
   inline-size: 100%;
-  min-block-size: 1.875rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  min-block-size: 2rem;
+  padding: 0.3125rem 0.625rem;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
+  color: var(--alg-text-body, var(--text-secondary));
+  font-size: 0.875rem;
+  font-weight: 400;
   text-align: start;
   transition:
-    transform var(--dur-press) var(--ease-out),
-    border-color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease,
-    color var(--dur-fast) ease;
+    transform 100ms ease-out,
+    background-color 160ms var(--alg-ease-out, ease),
+    color 160ms var(--alg-ease-out, ease);
 }
 
 .brand-item.selected {
-  border-color: var(--color-selection);
-  background: var(--color-selection-surface);
-  box-shadow: 0 0 0 3px var(--color-selection-ring);
-  color: var(--color-selection-strong);
-  font-weight: 700;
+  background: var(--alg-accent-soft, var(--color-selection-soft));
+  color: var(--alg-accent-ink, var(--color-selection-strong));
+  font-weight: 600;
 }
 
 .brand-item:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
+}
+
+.brand-item:focus-visible {
+  outline: 2px solid var(--alg-accent, var(--color-selection));
+  outline-offset: -2px;
 }
 
 .brand-caret {
   flex: none;
-  inline-size: 0.875rem;
-  color: var(--text-muted);
+  display: inline-grid;
+  place-items: center;
+  inline-size: 0.75rem;
+  color: var(--alg-text-3, var(--text-muted));
+  font-size: 0.75rem;
+  transition: transform 160ms var(--alg-ease-out, ease);
+}
+
+.brand-caret.open {
+  transform: rotate(90deg);
 }
 
 .brand-name {
@@ -186,20 +226,27 @@ function displayDeviceCount(node) {
 
 .brand-count {
   flex: none;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  color: var(--alg-text-3, var(--text-muted));
+  font-size: 0.75rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
+.brand-item.selected .brand-count,
+.brand-item.selected .brand-caret {
+  color: inherit;
+  opacity: 0.82;
+}
+
 .brand-empty {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  color: var(--alg-text-3, var(--text-muted));
+  font-size: 0.75rem;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .brand-item:hover:not(.selected) {
-    background: var(--bg-surface-muted);
-    color: var(--text-primary);
+    background: var(--alg-band-alt, var(--bg-surface-muted));
+    color: var(--alg-text, var(--text-primary));
   }
 }
 
@@ -217,7 +264,11 @@ function displayDeviceCount(node) {
 
 @media (prefers-reduced-motion: reduce) {
   .brand-item {
-    transition-property: background-color, border-color, color;
+    transition-property: background-color, color;
+  }
+
+  .brand-caret {
+    transition: none;
   }
 
   .brand-item:active {

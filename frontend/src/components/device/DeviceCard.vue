@@ -8,6 +8,7 @@ import { getToken, isLoggedIn } from '../../utils/auth.js'
 import { addToCompare, isInCompare, removeFromCompare } from '../../utils/compare.js'
 import { resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
+import { theme } from '../../utils/theme.js'
 
 const props = defineProps({
   device: { type: Object, required: true },
@@ -16,6 +17,12 @@ const props = defineProps({
     type: String,
     default: 'grid',
     validator: (value) => ['grid', 'list'].includes(value)
+  },
+  // catalog 变体专用于 /devices 目录页的 Apple Liquid Glass 开放展台风格，避免波及其他复用页
+  variant: {
+    type: String,
+    default: 'default',
+    validator: (value) => ['default', 'catalog'].includes(value)
   }
 })
 
@@ -29,6 +36,7 @@ const priceText = computed(() => formatPrice(props.device.price, props.device.pr
 const inCompare = computed(() => isInCompare(props.device.id))
 const detailPath = computed(() => `/device/${encodeURIComponent(props.device.slug || '')}`)
 const isList = computed(() => props.layout === 'list')
+const isCatalog = computed(() => props.variant === 'catalog')
 const favorited = computed(() => (isLoggedIn.value ? resolveFavorited(props.device) : false))
 const listSpecs = computed(() => {
   if (!isList.value || !props.device?.specs || typeof props.device.specs !== 'object') return []
@@ -75,7 +83,7 @@ async function toggleFavorite() {
 </script>
 
 <template>
-  <li class="device-card" :class="{ 'is-ranked': rank > 0, 'is-list': isList }">
+  <li class="device-card" :class="{ 'is-ranked': rank > 0, 'is-list': isList, 'is-catalog': isCatalog, 'is-dark': theme === 'dark' }">
     <span v-if="rank > 0" class="visually-hidden">热门第 {{ rank }} 名</span>
     <svg
       v-if="rank > 0"
@@ -107,7 +115,11 @@ async function toggleFavorite() {
           :aria-label="favorited ? `取消收藏 ${device.name}` : `收藏 ${device.name}`"
           @click="toggleFavorite"
         >
-          <el-icon aria-hidden="true">
+          <span v-if="isCatalog" class="fav-glyphs" aria-hidden="true">
+            <el-icon class="fav-glyph" :data-current="String(!favorited)"><Star /></el-icon>
+            <el-icon class="fav-glyph fav-glyph-filled" :data-current="String(favorited)"><StarFilled /></el-icon>
+          </span>
+          <el-icon v-else aria-hidden="true">
             <StarFilled v-if="favorited" />
             <Star v-else />
           </el-icon>
@@ -129,19 +141,47 @@ async function toggleFavorite() {
         </ul>
       </div>
       <div class="card-footer">
-        <p class="card-price">{{ priceText }}</p>
-        <p v-if="!isList" class="card-summary">{{ device.summary || '' }}</p>
-        <div class="card-actions">
-          <button
-            type="button"
-            class="compare-toggle"
-            :class="{ active: inCompare }"
-            :aria-pressed="inCompare"
-            @click="toggleCompare"
-          >
-            {{ inCompare ? '已加入对比' : (isList ? '加入对比' : '对比') }}
-          </button>
-        </div>
+        <template v-if="isCatalog && !isList">
+          <p class="card-summary">{{ device.summary || '' }}</p>
+          <div class="card-bottom-row">
+            <p class="card-price">{{ priceText }}</p>
+            <div class="card-actions">
+              <button
+                type="button"
+                class="compare-toggle"
+                :class="{ active: inCompare }"
+                :aria-pressed="inCompare"
+                @click="toggleCompare"
+              >
+                <span class="compare-labels">
+                  <span class="compare-label" :data-current="String(!inCompare)" :aria-hidden="inCompare">对比</span>
+                  <span class="compare-label" :data-current="String(inCompare)" :aria-hidden="!inCompare">已对比</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <p class="card-price">{{ priceText }}</p>
+          <p v-if="!isList" class="card-summary">{{ device.summary || '' }}</p>
+          <div class="card-actions">
+            <button
+              type="button"
+              class="compare-toggle"
+              :class="{ active: inCompare }"
+              :aria-pressed="inCompare"
+              @click="toggleCompare"
+            >
+              <span v-if="isCatalog" class="compare-labels">
+                <span class="compare-label" :data-current="String(!inCompare)" :aria-hidden="inCompare">加入对比</span>
+                <span class="compare-label" :data-current="String(inCompare)" :aria-hidden="!inCompare">已加入对比</span>
+              </span>
+              <template v-else>
+                {{ inCompare ? '已加入对比' : (isList ? '加入对比' : '对比') }}
+              </template>
+            </button>
+          </div>
+        </template>
       </div>
     </article>
   </li>
@@ -530,6 +570,336 @@ async function toggleFavorite() {
   .favorite-toggle:active:not(:disabled),
   .compare-toggle:active {
     transform: none;
+  }
+}
+
+/* ==========================================================================
+   /devices 目录页专用变体：Apple Liquid Glass 开放展台 + Refactoring UI 层级
+   ========================================================================== */
+.device-card.is-catalog .card-surface {
+  grid-template-rows: auto auto auto 1fr auto;
+  row-gap: 0;
+  padding: 0.5rem 0.5rem 0.875rem;
+  border: 0;
+  border-radius: 20px;
+  background: var(--alg-card-bg, #ffffff);
+  box-shadow: none;
+  transition:
+    transform 220ms var(--alg-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    box-shadow 220ms var(--alg-ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    background-color 180ms ease;
+}
+
+.device-card.is-catalog.is-dark .card-surface {
+  border: 1px solid var(--alg-hairline, rgb(255 255 255 / 11%));
+}
+
+/* 同心圆角：外层 20px、内边距 8px -> 展台圆角 12px */
+.device-card.is-catalog .card-media {
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  background: var(--alg-stage, #f5f5f7);
+}
+
+/* 通过 multiply 融掉数码产品白底图的白框边缘，暗黑模式下配合柔和浅灰棚拍台保持统一无白块 */
+.device-card.is-catalog .card-media img {
+  inset: 0.875rem;
+  inline-size: calc(100% - 1.75rem);
+  block-size: calc(100% - 1.75rem);
+  border-radius: 0;
+  mix-blend-mode: multiply;
+  transition: transform 280ms var(--alg-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.device-card.is-catalog.is-dark .card-media img {
+  filter: brightness(0.96) contrast(1.02);
+}
+
+/* 暗黑模式下悬浮在浅灰棚拍台上的收藏钮改为亮雾玻璃以保证对比度 */
+.device-card.is-catalog.is-dark .favorite-toggle:not(.active) {
+  background: rgb(255 255 255 / 78%);
+  color: #424245;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), 0 2px 8px rgb(0 0 0 / 16%);
+}
+
+/* 收藏按钮覆盖在产品图上方属于真实层叠，采用克制液态玻璃圆钮与双图标同槽轻模糊过渡 */
+.device-card.is-catalog .favorite-toggle {
+  inset-block-start: 0.625rem;
+  inset-inline-end: 0.625rem;
+  inline-size: 2.125rem;
+  block-size: 2.125rem;
+  border: 0;
+  background: var(--alg-glass-btn, rgb(255 255 255 / 82%));
+  backdrop-filter: saturate(180%) blur(16px);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  color: var(--alg-text-2, #6e6e73);
+  box-shadow: var(--alg-sh-glass-edge, inset 0 1px 0 rgb(255 255 255 / 72%)), 0 2px 8px rgb(0 0 0 / 8%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.device-card.is-catalog .favorite-toggle.active {
+  background: var(--alg-accent, #0071e3);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgb(0 113 227 / 28%);
+}
+
+.device-card.is-catalog .fav-glyphs {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1em;
+  block-size: 1em;
+}
+
+.device-card.is-catalog .fav-glyph {
+  grid-area: 1 / 1;
+  transition:
+    opacity 240ms cubic-bezier(0.2, 0, 0, 1),
+    transform 240ms cubic-bezier(0.2, 0, 0, 1),
+    filter 240ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.device-card.is-catalog .fav-glyph[data-current="false"] {
+  opacity: 0;
+  transform: scale(0.35);
+  filter: blur(3px);
+}
+
+.device-card.is-catalog .fav-glyph[data-current="true"] {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+
+.device-card.is-catalog .card-meta {
+  margin-block-start: 0.75rem;
+  padding-inline: 0.5rem;
+  color: var(--alg-text-3, #86868b);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.device-card.is-catalog .card-name {
+  margin-block-start: 0.25rem;
+  padding-inline: 0.5rem;
+  min-block-size: 2.8em;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+.device-card.is-catalog .card-name a {
+  color: var(--alg-text, #1d1d1f);
+}
+
+.device-card.is-catalog .card-summary {
+  margin-block-start: 0.375rem;
+  padding-inline: 0.5rem;
+  min-block-size: 1.5em;
+  color: var(--alg-text-2, #6e6e73);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.device-card.is-catalog .card-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+  margin-inline: 0.5rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--alg-hairline, rgb(0 0 0 / 8%));
+}
+
+.device-card.is-catalog .card-price {
+  color: var(--alg-text, #1d1d1f);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.device-card.is-catalog .compare-toggle {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 4rem;
+  min-block-size: 1.875rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--alg-accent-soft, rgb(0 113 227 / 9%));
+  color: var(--alg-accent-ink, #0066cc);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 150ms var(--alg-ease-out, ease-out),
+    background-color 180ms var(--alg-ease-out, ease),
+    color 180ms var(--alg-ease-out, ease);
+}
+
+.device-card.is-catalog .compare-toggle:active {
+  transform: scale(0.96);
+}
+
+.device-card.is-catalog .compare-toggle.active {
+  background: var(--alg-accent, #0071e3);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* 同槽叠放「对比 / 已对比」文案锁定按钮宽度，状态切换时消除水平位移跳动 */
+.device-card.is-catalog .compare-labels {
+  display: inline-grid;
+  place-items: center;
+}
+
+.device-card.is-catalog .compare-label {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  transition:
+    opacity 180ms cubic-bezier(0.2, 0, 0, 1),
+    transform 180ms cubic-bezier(0.2, 0, 0, 1),
+    filter 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.device-card.is-catalog .compare-label[data-current="false"] {
+  opacity: 0;
+  transform: scale(0.9);
+  filter: blur(2px);
+  pointer-events: none;
+}
+
+.device-card.is-catalog .compare-label[data-current="true"] {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0);
+}
+
+/* 目录列表模式：开放无框细线行，去除多余圆角与阴影 */
+.device-card.is-catalog .card-surface.layout-list {
+  grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  padding: 1rem 0.5rem;
+  border: 0;
+  border-block-end: 1px solid var(--alg-hairline, rgb(0 0 0 / 8%));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.device-card.is-catalog .card-surface.layout-list .card-media-box {
+  inline-size: 7.5rem;
+}
+
+.device-card.is-catalog .card-surface.layout-list .card-media img {
+  inset: 0.5rem;
+  inline-size: calc(100% - 1rem);
+  block-size: calc(100% - 1rem);
+}
+
+.device-card.is-catalog .card-surface.layout-list .card-meta,
+.device-card.is-catalog .card-surface.layout-list .card-name {
+  margin-block-start: 0;
+  padding-inline: 0;
+}
+
+.device-card.is-catalog .card-surface.layout-list .card-name {
+  min-block-size: auto;
+  font-size: 1rem;
+}
+
+.device-card.is-catalog .card-surface.layout-list .list-specs {
+  gap: 0.375rem 0.5rem;
+  margin-block-start: 0.25rem;
+}
+
+.device-card.is-catalog .card-surface.layout-list .list-specs li {
+  padding: 0.1875rem 0.5rem;
+  border-radius: 6px;
+  background: var(--alg-band-alt, #f5f5f7);
+}
+
+.device-card.is-catalog .card-surface.layout-list .list-spec-key {
+  color: var(--alg-text-3, #86868b);
+}
+
+.device-card.is-catalog .card-surface.layout-list .list-spec-val {
+  color: var(--alg-text-body, #424245);
+  font-weight: 500;
+}
+
+.device-card.is-catalog .card-surface.layout-list .card-footer {
+  gap: 0.5rem;
+  min-inline-size: 8rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .device-card.is-catalog:not(.is-list):hover .card-surface {
+    transform: translateY(-3px);
+    box-shadow: var(--alg-sh-lift, 0 1px 2px rgb(0 0 0 / 4%), 0 12px 32px rgb(0 0 0 / 8%));
+  }
+
+  .device-card.is-catalog:hover .card-media img {
+    transform: scale(1.035);
+  }
+
+  .device-card.is-catalog.is-list:hover .card-surface {
+    transform: none;
+    background: var(--alg-hover, #fbfbfd);
+    box-shadow: none;
+  }
+
+  .device-card.is-catalog .card-name a:hover {
+    color: var(--alg-accent, #0071e3);
+  }
+
+  .device-card.is-catalog .favorite-toggle:hover:not(:disabled):not(.active) {
+    color: var(--alg-accent, #0071e3);
+  }
+
+  .device-card.is-catalog .compare-toggle:hover:not(.active) {
+    background: var(--alg-accent-soft-hover, rgb(0 113 227 / 15%));
+    color: var(--alg-accent, #0071e3);
+  }
+
+  .device-card.is-catalog .compare-toggle.active:hover {
+    background: var(--alg-accent-hover, #0066cc);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .device-card.is-catalog .favorite-toggle {
+    background: var(--alg-card-bg, #ffffff);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .device-card.is-catalog .card-surface {
+    border: 1px solid var(--alg-hairline-strong, rgb(0 0 0 / 45%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-card.is-catalog:hover .card-media img {
+    transform: none;
+  }
+
+  .device-card.is-catalog .fav-glyph,
+  .device-card.is-catalog .compare-label {
+    transition: opacity 150ms ease;
+  }
+
+  .device-card.is-catalog .fav-glyph[data-current="false"],
+  .device-card.is-catalog .compare-label[data-current="false"] {
+    transform: none;
+    filter: none;
   }
 }
 </style>

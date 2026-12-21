@@ -42,7 +42,8 @@ const routes = [
   {
     path: '/annual-2026/explore/:slug',
     name: 'annual-phone-explore',
-    component: () => import('../views/showcase/AnnualPhoneExploreView.vue'),
+    // 两个地址复用专题容器，切换探索模式时保留当前 WebGL 场景。
+    component: () => import('../views/showcase/AnnualPhonesView.vue'),
     meta: { title: '3D 探索 · 2026年度手机', standalone: true }
   },
   {

@@ -20,7 +20,6 @@ function goBack() {
       <el-icon class="forbidden-icon" aria-hidden="true"><Lock /></el-icon>
 
       <h1 id="forbidden-title" class="forbidden-title">你没有权限访问这个页面</h1>
-      <p class="forbidden-subtitle">如需访问，请联系管理员</p>
 
       <div class="forbidden-suggestions">
         <p class="forbidden-suggestions-label">请试试以下办法：</p>
@@ -68,13 +67,6 @@ function goBack() {
   font-weight: 500;
   letter-spacing: 0;
   line-height: 1.3;
-}
-
-.forbidden-subtitle {
-  margin-block: 0.75rem 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: 1.6;
 }
 
 .forbidden-suggestions {

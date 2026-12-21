@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Close, Delete } from '@element-plus/icons-vue'
 import { compareList, clearCompare, removeFromCompare } from '../../utils/compare.js'
 import { normalizeAssetUrl } from '../../utils/format.js'
+import GlassSurface from './GlassSurface.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -43,6 +44,7 @@ function startCompare() {
 <template>
   <transition name="compare-bar">
     <section v-if="visible" class="compare-bar" aria-label="已选对比设备">
+      <GlassSurface wide :radius="32" />
       <ul class="compare-items">
         <li v-for="device in compareList" :key="device.id" class="compare-item">
           <img
@@ -55,7 +57,7 @@ function startCompare() {
           <span v-else class="image-fallback" aria-hidden="true">
             {{ device.brand?.slice(0, 1) }}
           </span>
-          <span class="device-name">{{ device.name }}</span>
+          <span class="device-name" :title="device.name">{{ device.name }}</span>
           <button
             type="button"
             class="remove-button"
@@ -86,45 +88,51 @@ function startCompare() {
 
 <style scoped>
 .compare-bar {
+  --glass-tint: light-dark(rgb(250 252 255 / 46%), rgb(23 26 34 / 56%));
+  --bar-ink: light-dark(#181d26, #fafbff);
   position: fixed;
-  inset-block-end: 1rem;
+  inset-block-end: calc(1rem + env(safe-area-inset-bottom));
   inset-inline-start: 50%;
   z-index: 90;
+  isolation: isolate;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  width: min(calc(100% - 2rem), 62rem);
+  gap: 0.5rem;
+  inline-size: max-content;
+  max-inline-size: min(100% - 2rem, 68rem);
   padding: 0.625rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  box-shadow: var(--shadow-md);
+  border-radius: 32px;
   box-sizing: border-box;
-  backdrop-filter: blur(20px) saturate(150%);
+  color: var(--bar-ink);
 }
 
+/* 仅设备列表横向滚动，右侧操作始终留在玻璃面板内。 */
 .compare-items {
   display: flex;
-  gap: 0.5rem;
-  flex: 1;
+  gap: 0.375rem;
   min-inline-size: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow: auto;
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  border-radius: 22px;
 }
 
 .compare-item {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  flex: 1 1 0;
-  min-inline-size: 8rem;
+  gap: 0.375rem;
+  inline-size: 13.5rem;
+  min-inline-size: 11rem;
   padding: 0.375rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface-muted);
+  scroll-snap-align: start;
+  border-radius: 22px;
+  background: light-dark(rgb(255 255 255 / 48%), rgb(255 255 255 / 9%));
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 32%),
+    inset 0 0 0 1px light-dark(rgb(39 52 78 / 10%), rgb(255 255 255 / 10%));
 }
 
 .compare-item img,
@@ -132,25 +140,28 @@ function startCompare() {
   inline-size: 2.5rem;
   aspect-ratio: 1;
   flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--bg-image-stage);
+  border-radius: 1rem;
+  background: light-dark(rgb(236 240 245 / 85%), rgb(255 255 255 / 20%));
   object-fit: contain;
 }
 
 .image-fallback {
   display: grid;
   place-items: center;
-  color: var(--text-muted);
+  color: var(--bar-ink);
 }
 
 .device-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   flex: 1;
   min-inline-size: 0;
   overflow: hidden;
-  color: var(--text-primary);
   font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .remove-button,
@@ -158,18 +169,28 @@ function startCompare() {
   display: inline-grid;
   place-items: center;
   flex: none;
-  min-inline-size: 1.75rem;
-  min-block-size: 1.75rem;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--bar-ink);
   cursor: pointer;
   transition:
     transform var(--dur-press) var(--ease-out),
     color var(--dur-fast) ease,
     background-color var(--dur-fast) ease;
+}
+
+.clear-button {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  background: light-dark(rgb(27 40 65 / 7%), rgb(255 255 255 / 12%));
+}
+
+.remove-button:focus-visible {
+  outline-offset: -3px;
 }
 
 .compare-actions {
@@ -183,12 +204,13 @@ function startCompare() {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  min-block-size: 2.5rem;
+  min-block-size: 2.75rem;
   padding: 0.5rem 0.875rem;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 2rem;
   background: var(--color-primary);
   color: var(--color-on-primary);
+  box-shadow: inset 0 1px 2px rgb(255 255 255 / 32%), 0 2px 6px rgb(12 15 26 / 12%);
   font: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -201,7 +223,9 @@ function startCompare() {
 
 .primary-button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  background: light-dark(rgb(27 40 65 / 10%), rgb(255 255 255 / 12%));
+  color: light-dark(#555e6d, #cad0dc);
+  box-shadow: none;
 }
 
 .primary-button span {
@@ -228,29 +252,39 @@ function startCompare() {
   }
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 48rem) {
   .compare-bar {
-    inset-block-end: 0.5rem;
+    inset-block-end: calc(0.5rem + env(safe-area-inset-bottom));
     gap: 0.375rem;
-    width: calc(100% - 1rem);
+    max-inline-size: calc(100% - 1rem);
+    padding: 0.5rem;
   }
 
   .compare-item {
-    min-inline-size: 3.25rem;
+    flex: none;
+    inline-size: auto;
+    min-inline-size: 0;
+    padding: 0.25rem;
+    gap: 0;
+  }
+
+  .compare-item img,
+  .image-fallback {
+    inline-size: 2.25rem;
   }
 
   .device-name {
     display: none;
   }
 
-  .primary-button span {
-    display: none;
+  .primary-button {
+    padding-inline: 0.75rem;
+    gap: 0.25rem;
   }
 }
 
 @media (pointer: coarse) {
-  .remove-button,
-  .clear-button {
+  .remove-button {
     min-inline-size: 2.75rem;
     min-block-size: 2.75rem;
   }
@@ -270,10 +304,9 @@ function startCompare() {
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .compare-bar {
-    background: var(--bg-elevated);
-    backdrop-filter: none;
-  }
+@media (forced-colors: active) {
+  .compare-bar,
+  .compare-item,
+  .compare-actions button { outline: 1px solid ButtonText; }
 }
 </style>

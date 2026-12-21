@@ -1,34 +1,31 @@
 <script setup>
-import { computed, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { Back, Moon, Sunny } from '@element-plus/icons-vue'
 import { theme, toggleTheme } from '../../utils/theme.js'
-import PhoneModel3D from '../../components/device/PhoneModel3D.vue'
-import { annualPhones2026 } from '../../data/annualPhones2026.js'
+import GlassSurface from '../../components/layout/GlassSurface.vue'
 import harmonyLicense from '../../assets/harmonyos-sans/LICENSE.txt?url'
 
-const route = useRoute()
+const props = defineProps({
+  phone: { type: Object, required: true },
+  active: Boolean
+})
 const router = useRouter()
-const phone = computed(() => annualPhones2026.find(item => item.slug === route.params.slug))
-
-watch(phone, (current) => {
-  if (!current && route.name === 'annual-phone-explore') router.replace('/annual-2026')
-}, { immediate: true })
 
 function leaveExplore() {
   const back = window.history.state?.back
   if (back && router.resolve(back).path === '/annual-2026') {
     router.back()
   } else {
-    router.replace({ path: '/annual-2026', query: { slide: phone.value.rank } })
+    router.replace({ path: '/annual-2026', query: { slide: props.phone.rank } })
   }
 }
 </script>
 
 <template>
-  <main v-if="phone" class="explore-page" :style="{ '--accent': phone.palette.accent }">
+  <section class="explore-page" :inert="!active" :aria-label="phone.name + ' 3D 探索'">
     <header>
       <button class="back" type="button" aria-label="返回年度手机" @click="leaveExplore">
+        <GlassSurface />
         <el-icon><Back /></el-icon><span>年度手机</span>
       </button>
       <div class="identity">
@@ -36,18 +33,22 @@ function leaveExplore() {
         <h1>{{ phone.name }}</h1>
       </div>
       <button type="button" class="theme-switch" :aria-label="theme === 'light' ? '切换深色' : '切换浅色'" @click="toggleTheme">
+        <GlassSurface />
         <el-icon><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
       </button>
     </header>
-    <PhoneModel3D :key="phone.slug" :phone="phone" active :auto-orbit="false" />
+    <div id="annual-explore-model"></div>
     <a v-if="phone.brand === 'HUAWEI'" class="credit" :href="harmonyLicense" target="_blank" rel="noopener">
       屏幕字体 HarmonyOS Sans
     </a>
-  </main>
+  </section>
 </template>
 
 <style scoped>
 .explore-page {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   --text-primary: light-dark(#1b1b20, #fbfaf8);
   --text-muted: light-dark(#575760, #c3c2c7);
   --tone: light-dark(color-mix(in srgb, var(--accent) 40%, #18120f), var(--accent));
@@ -59,9 +60,26 @@ function leaveExplore() {
   box-sizing: border-box;
   padding: max(1.4rem, env(safe-area-inset-top)) max(2vw, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-left));
   color: var(--text-primary);
-  background:
-    radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%),
-    light-dark(#f7f7f6, #101012);
+}
+
+.explore-page[inert] {
+  visibility: hidden;
+}
+
+#annual-explore-model {
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .explore-page:not([inert]) header,
+  .explore-page:not([inert]) .credit {
+    animation: reveal 350ms 220ms both ease-out;
+  }
+}
+
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(-8px); }
 }
 
 header {
@@ -71,15 +89,17 @@ header {
 }
 
 header button {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   min-inline-size: 2.75rem;
   min-block-size: 2.75rem;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: 2rem;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: transparent;
   color: inherit;
   font: inherit;
   font-size: 0.875rem;
@@ -87,8 +107,7 @@ header button {
 }
 
 header button:hover {
-  background: var(--surface);
-  border-color: var(--tone);
+  color: var(--tone);
 }
 
 header .el-icon {

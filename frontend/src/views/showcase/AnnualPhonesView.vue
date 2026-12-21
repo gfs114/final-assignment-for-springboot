@@ -3,11 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import gsap from 'gsap'
 import { theme, toggleTheme } from '../../utils/theme.js'
-import { ArrowDown, ArrowRight, ArrowUp, Back, Grid, Moon, RefreshRight, Sunny } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, ArrowUp, Back, Close, Grid, Moon, RefreshRight, Sunny } from '@element-plus/icons-vue'
+import GlassSurface from '../../components/layout/GlassSurface.vue'
 import { annualPhones2026 } from '../../data/annualPhones2026.js'
 import PhoneModel3D from '../../components/device/PhoneModel3D.vue'
+import AnnualAwardBackdrop from '../../components/device/AnnualAwardBackdrop.vue'
+import AnnualPhoneExploreView from './AnnualPhoneExploreView.vue'
 import harmonyLicense from '../../assets/harmonyos-sans/LICENSE.txt?url'
 
+const catalogBase = import.meta.env.BASE_URL + 'annual-catalog/'
 const TOTAL = annualPhones2026.length
 const WHEEL_THRESHOLD = 40
 const WHEEL_GESTURE_IDLE_MS = 160
@@ -15,7 +19,8 @@ const NAVIGATION_LOCK_MS = 500
 const route = useRoute()
 const router = useRouter()
 const scrollerRef = ref(null)
-const activeIndex = ref(normalizeSlide(route.query.slide))
+const exploring = computed(() => route.name === 'annual-phone-explore')
+const activeIndex = ref(0)
 const slideElements = []
 
 let scrollFrame = null
@@ -44,9 +49,8 @@ function focusCurrentPhone() {
   const list = catalogRef.value
   const current = list?.querySelector('[aria-current="true"]')
   if (!current) return
-  // 按完整行定位，避免双列目录居中时上下各露出半行字。
-  const rowsBefore = Math.max(0, Math.floor((list.clientHeight / current.offsetHeight - 1) / 2))
-  list.scrollTop = current.offsetTop - rowsBefore * current.offsetHeight
+  // 目录随屏宽切换列数，按当前封面的实际位置居中，无需假设每行等高。
+  list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2
   current.focus({ preventScroll: true })
 }
 
@@ -65,19 +69,17 @@ function enterSlide(index, previous, replaying = false) {
   motion.add('(prefers-reduced-motion: no-preference)', () => {
     const timeline = gsap.timeline({ defaults: { ease: 'power3.out' } })
     if (!replaying) {
-      timeline.from('.award, .phone-name, .reason, .highlights, .slide-actions', {
+      timeline.from('.award, .phone-name, .highlights, .slide-actions', {
         y: direction * 14, opacity: previous == null ? 0 : 0.65, duration: 0.36, stagger: 0.045
       }, 0.03)
     }
-    timeline.from('.engraving', { rotation: -12 * direction, scale: 0.82, opacity: 0, duration: 1.25 }, 0)
-      .from('.laurel', { scale: 0.65, opacity: 0, duration: 0.48 }, 0.1)
+    timeline.from('.laurel', { scale: 0.65, opacity: 0, duration: 0.48 }, 0.1)
     const counter = slide.querySelector('.capacity')
     if (counter) {
       const capacity = counter.dataset.value
       timeline.fromTo(counter, { textContent: 0 }, {
         textContent: Number(capacity), snap: { textContent: 1 }, duration: 1.45, ease: 'power2.out'
       }, 0.22)
-      timeline.fromTo('.halo', { scale: 0.4, opacity: 0.25 }, { scale: 1, opacity: 1, duration: 1.65 }, 0)
       // 用户可能在数字递增到一半时翻页或开启减少动态效果。
       return () => { counter.textContent = capacity }
     }
@@ -110,10 +112,10 @@ function setSlideRef(element, index) {
 
 function updateScrollState() {
   const scroller = scrollerRef.value
-  if (!scroller?.clientHeight) return
+  if (exploring.value || !scroller?.clientHeight) return
   // 每款机型正好占满滚动区，跨过半屏后更新目录、进度和相邻模型。
   const position = scroller.scrollTop / scroller.clientHeight
-  // 只更新相邻两屏。跟手滚动时机身向后退，底纹移动得慢，反向滑动自然复原。
+  // 只更新相邻两屏。跟手滚动时机身向后退，跨过半屏再切换整页背景。
   const first = Math.max(0, Math.floor(position))
   for (let index = first; index <= Math.min(TOTAL - 1, first + 1); index++) {
     const offset = position - index
@@ -153,7 +155,7 @@ function normalizeWheelDelta(event) {
 
 // 触控板有惯性尾段，同一次连续滚动只触发一次翻页。
 function onWheel(event) {
-  if (event.ctrlKey || event.deltaY === 0) return
+  if (exploring.value || event.ctrlKey || event.deltaY === 0) return
   if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
   const scroller = scrollerRef.value
   if (!scroller) return
@@ -185,7 +187,7 @@ function isTypingTarget(target) {
 }
 
 function onKeydown(event) {
-  if (catalogOpen.value || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+  if (exploring.value || catalogOpen.value || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
   if (isTypingTarget(event.target)) return
   if (event.key === 'ArrowDown' || event.key === 'PageDown') {
     event.preventDefault()
@@ -209,7 +211,7 @@ onMounted(async () => {
   const initialSlide = slideElements[activeIndex.value]
   if (initialSlide) scroller.scrollTop = initialSlide.offsetTop
   updateScrollState()
-  enterSlide(activeIndex.value)
+  if (!exploring.value) enterSlide(activeIndex.value)
   scroller.addEventListener('scroll', onScroll, { passive: true })
   scroller.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('keydown', onKeydown)
@@ -234,41 +236,70 @@ onBeforeUnmount(() => {
 
 // 翻页只更新当前历史记录，退出探索时可直接回到原机型。
 watch(activeIndex, (index, previous) => {
+  if (route.path !== '/annual-2026') return
   enterSlide(index, previous)
   if (normalizeSlide(route.query.slide) === index) return
   router.replace({ query: { ...route.query, slide: index + 1 } })
 }, { flush: 'post' })
 
-watch(() => route.query.slide, (value) => {
+// 直达探索链接也按 slug 选中对应机型，返回和浏览器前进时同步到同一屏。
+watch(() => route.fullPath, () => {
+  if (!exploring.value && route.path !== '/annual-2026') return
+  const index = exploring.value
+    ? annualPhones2026.findIndex(phone => phone.slug === route.params.slug)
+    : normalizeSlide(route.query.slide)
+  if (index < 0) {
+    router.replace('/annual-2026')
+    return
+  }
+  if (activeIndex.value === index) return
+  activeIndex.value = index
   const scroller = scrollerRef.value
-  if (!scroller || route.path !== '/annual-2026') return
-  const next = normalizeSlide(value)
-  if (next === activeIndex.value) return
-  const slide = slideElements[next]
-  if (!slide) return
-  scroller.scrollTop = slide.offsetTop
-  updateScrollState()
+  if (scroller && !exploring.value && Math.abs(scroller.scrollTop - slideElements[index].offsetTop) > 1) {
+    scroller.scrollTop = slideElements[index].offsetTop
+    updateScrollState()
+  }
+}, { immediate: true })
+
+watch(exploring, async open => {
+  if (open) {
+    catalogOpen.value = false
+    motion?.revert()
+  }
+  await nextTick()
+  if (!open) {
+    goTo(activeIndex.value, true)
+    updateScrollState()
+  }
+  const focus = open ? document.querySelector('.explore-page .back') : slideElements[activeIndex.value]?.querySelector('.explore-link')
+  focus?.focus({ preventScroll: true })
 })
 </script>
 
 <template>
-  <main class="annual-deck" :style="{ '--accent': activePhone.palette.accent }">
-    <header class="masthead">
+  <main class="annual-deck" :class="{ exploring }" :style="{ '--accent': activePhone.palette.accent }">
+    <Transition name="scenery">
+      <AnnualAwardBackdrop :key="activePhone.slug" :phone="activePhone" :replay="replay" :explore="exploring" />
+    </Transition>
+    <AnnualPhoneExploreView :phone="activePhone" :active="exploring" />
+    <header class="masthead" :inert="exploring">
       <button type="button" class="back" aria-label="返回" @click="leaveShowcase">
+        <GlassSurface />
         <el-icon><Back /></el-icon><span>返回</span>
       </button>
       <h1><b>2026</b> 年度手机</h1>
       <nav aria-label="专题工具">
+        <GlassSurface />
         <button type="button" class="theme" :aria-label="theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'" @click="toggleTheme">
           <el-icon><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
         </button>
-        <button type="button" aria-haspopup="dialog" @click="catalogOpen = true">
-          <el-icon><Grid /></el-icon>获奖目录
+        <button type="button" class="catalog-link" aria-label="获奖目录" aria-haspopup="dialog" @click="catalogOpen = true">
+          <el-icon><Grid /></el-icon><span>获奖目录</span>
         </button>
       </nav>
     </header>
 
-    <div ref="scrollerRef" class="deck-scroll" role="region" aria-label="年度手机，可上下滚动或使用方向键切换">
+    <div ref="scrollerRef" class="deck-scroll" :inert="exploring" role="region" aria-label="年度手机，可上下滚动或使用方向键切换">
       <section
         v-for="(phone, index) in annualPhones2026"
         :key="phone.slug"
@@ -291,7 +322,6 @@ watch(() => route.query.slide, (value) => {
             <time :datetime="phone.released.replace('.', '-')">{{ phone.released }} 发布</time>
           </div>
           <h2 class="phone-name">{{ displayName(phone.name) }}</h2>
-          <p class="reason">{{ phone.tagline }}</p>
           <dl class="highlights" aria-label="核心亮点">
             <div v-for="item in phone.highlights" :key="item.label">
               <dt>{{ item.label }}</dt>
@@ -320,20 +350,18 @@ watch(() => route.query.slide, (value) => {
         </div>
 
         <div class="slide-stage" :class="{ 'close-up': phone.showcase === 'camera' || phone.showcase === 'ai' || phone.model.motion === 'gimbal' }">
-          <div v-if="Math.abs(activeIndex - index) <= 1" class="stage-art" :class="{ spread: phone.form?.axis === 'x' }" aria-hidden="true">
-            <div class="halo"></div>
-            <svg class="engraving" viewBox="-400 -350 800 700" fill="none" stroke="currentColor">
-              <ellipse v-for="line in 32" :key="line" :rx="326 + line * 1.9" :ry="278 - line * 3.6"
-                :transform="`rotate(${-7 - line * 0.84})`" />
-            </svg>
-          </div>
-          <PhoneModel3D
-            v-if="Math.abs(activeIndex - index) <= 1"
-            preview
-            :replay="index === activeIndex ? replay : 0"
-            :phone="phone"
-            :active="index === activeIndex"
-          />
+          <Teleport
+            v-if="index === activeIndex || (!exploring && Math.abs(activeIndex - index) === 1)"
+            defer to="#annual-explore-model" :disabled="!exploring"
+          >
+            <PhoneModel3D
+              :preview="!exploring"
+              :auto-orbit="!exploring"
+              :replay="index === activeIndex ? replay : 0"
+              :phone="phone"
+              :active="index === activeIndex"
+            />
+          </Teleport>
           <router-link
             class="stage-link"
             :to="{ name: 'annual-phone-explore', params: { slug: phone.slug } }"
@@ -347,7 +375,8 @@ watch(() => route.query.slide, (value) => {
       </section>
     </div>
 
-    <footer class="deck-bar">
+    <footer class="deck-bar" :inert="exploring">
+      <GlassSurface wide :radius="30" />
       <span class="count">{{ pad(activeIndex + 1) }} <small>/ {{ pad(TOTAL) }}</small></span>
       <div class="progress" role="progressbar" aria-label="浏览进度" :aria-valuemin="1" :aria-valuemax="TOTAL" :aria-valuenow="activeIndex + 1">
         <i v-for="step in TOTAL" :key="step" :class="{ filled: step <= activeIndex + 1 }"></i>
@@ -372,21 +401,32 @@ watch(() => route.query.slide, (value) => {
       第 {{ activeIndex + 1 }} 页，共 {{ TOTAL }} 页：{{ activePhone.name }}
     </p>
 
-    <el-dialog v-model="catalogOpen" class="award-dialog" title="获奖目录" width="min(55rem, 94%)" align-center @opened="focusCurrentPhone">
-      <template #header="{ titleId }">
-        <h2 :id="titleId" class="catalog-title">获奖目录 <small>共 {{ TOTAL }} 款</small></h2>
+    <el-dialog v-model="catalogOpen" class="award-dialog" modal-class="award-overlay" title="获奖目录" :show-close="false" width="min(72rem, 94vw)" align-center destroy-on-close @opened="focusCurrentPhone">
+      <template #header="{ titleId, close }">
+        <h2 :id="titleId" class="catalog-title"><i>2026</i> 获奖目录 <small>共 {{ TOTAL }} 款</small></h2>
+        <button type="button" class="catalog-close" aria-label="关闭获奖目录" @click="close">
+          <GlassSurface />
+          <el-icon><Close /></el-icon>
+        </button>
       </template>
+      <GlassSurface panel />
       <div ref="catalogRef" class="catalog">
         <button
           v-for="(phone, index) in annualPhones2026"
           :key="phone.slug"
           type="button"
+          :style="{ '--cover': phone.palette.accent }"
           :aria-current="index === activeIndex ? 'true' : undefined"
           @click="selectPhone(index)"
         >
-          <b>{{ pad(phone.rank) }}</b>
-          <span>{{ phone.award }}<strong>{{ phone.name }}</strong></span>
-          <span v-if="index === activeIndex" class="current-mark">当前</span>
+          <span class="cover">
+            <img :src="catalogBase + phone.slug + '.webp'" alt="" width="432" height="360" decoding="async" />
+            <b>{{ pad(phone.rank) }}</b>
+          </span>
+          <span class="caption">
+            <span class="caption-award">{{ phone.award }}<span v-if="index === activeIndex" class="current-mark">当前</span></span>
+            <strong>{{ displayName(phone.name) }}</strong>
+          </span>
         </button>
       </div>
     </el-dialog>
@@ -395,6 +435,8 @@ watch(() => route.query.slide, (value) => {
 
 <style scoped>
 .annual-deck {
+  position: relative;
+  isolation: isolate;
   --text-primary: light-dark(#1b1b20, #fbfaf8);
   --text-muted: light-dark(#5c5c62, #c3c2c7);
   --paper: light-dark(#fcfbf9, #0e0e11);
@@ -437,11 +479,39 @@ button:not(:disabled):active, .slide-actions a:active { transform: scale(0.96); 
   align-items: center;
 }
 
+.exploring .masthead,
+.exploring .slide-copy,
+.exploring .font-credit,
+.exploring .deck-bar {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.exploring .deck-scroll {
+  overflow: hidden;
+}
+
+.exploring:not(:has(.tracking-toggle[aria-pressed="true"])) {
+  --gimbal-scan: paused;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .masthead, .slide-copy, .font-credit, .deck-bar {
+    transition: opacity 320ms 120ms ease, visibility 0s;
+  }
+
+  /* 返回专题时先让机身移出文字区域，再显现奖项和参数。 */
+  .slide-copy { transition: opacity 260ms 380ms ease, visibility 0s; }
+
+  .exploring .masthead, .exploring .slide-copy, .exploring .font-credit, .exploring .deck-bar {
+    transition: opacity 180ms ease, visibility 0s 180ms;
+  }
+}
+
 .masthead {
   position: relative;
   justify-content: space-between;
   min-block-size: clamp(4rem, 9dvh, 5.5rem);
-  border-block-end: 1px solid var(--rule);
 }
 
 .masthead h1 {
@@ -471,7 +541,27 @@ nav, .arrows {
   font-size: 1.2rem;
 }
 
-.back, .theme {
+.masthead .back, .masthead nav, .catalog-close {
+  position: relative;
+  isolation: isolate;
+  border-radius: 2rem;
+}
+
+.masthead .back { padding-inline: 1rem; }
+.masthead nav { gap: 0; }
+.masthead nav button { border-radius: 2rem; }
+.catalog-link { position: relative; padding-inline: 0.8rem 1rem; }
+.catalog-link::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  block-size: 1rem;
+  inline-size: 1px;
+  background: currentColor;
+  opacity: 0.22;
+}
+
+.back, .theme, .catalog-close {
   min-inline-size: 2.75rem;
 }
 
@@ -540,14 +630,6 @@ nav, .arrows {
   text-wrap: wrap;
 }
 
-.reason {
-  max-inline-size: 27em;
-  color: var(--text-muted);
-  font-size: clamp(1rem, 1.34vw, 1.3rem);
-  line-height: 1.75;
-  text-wrap: balance;
-}
-
 .highlights {
   display: grid;
   grid-template-columns: auto auto auto;
@@ -603,33 +685,10 @@ nav, .arrows {
   margin-inline: -1vw -2.5vw;
 }
 
-.stage-art {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.stage-art.spread { inset: -8% -6%; }
-
-.engraving {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  color: var(--tone);
-  opacity: 0.18;
-  stroke-width: 0.75;
-  mask-image: linear-gradient(125deg, transparent 4%, black 30%, transparent 52%, black 74%, transparent 95%);
-}
-
-.halo {
-  position: absolute;
-  inset: -12% -15%;
-  background: radial-gradient(ellipse at 52% 50%, color-mix(in srgb, var(--accent) 44%, transparent), transparent 68%);
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .stage-art { transform: translateY(calc(var(--offset) * 23%)); }
+  .scenery-enter-active, .scenery-leave-active { transition: opacity 380ms ease; }
+  .scenery-enter-from, .scenery-leave-to { opacity: 0; }
+
   .slide-stage :deep(.phone-model) {
     transform: translateY(calc(var(--offset) * 6%)) scale(calc(1 - 0.2 * var(--distance)));
   }
@@ -639,7 +698,7 @@ nav, .arrows {
   filter: drop-shadow(0 1.5rem 1.2rem rgb(22 16 11 / 14%));
 }
 
-.close-up :deep(.phone-model) {
+.close-up :deep(.model-stage) {
   mask-image: linear-gradient(black 94%, transparent);
 }
 
@@ -659,9 +718,12 @@ nav, .arrows {
 }
 
 .deck-bar {
+  position: relative;
+  isolation: isolate;
   gap: 2.2vw;
-  min-block-size: clamp(4.5rem, 10.5dvh, 6.5rem);
-  border-block-start: 1px solid var(--rule);
+  min-block-size: 3.75rem;
+  padding-inline: 1.5rem 0.5rem;
+  margin-block: clamp(0.25rem, 1dvh, 0.75rem) clamp(0.5rem, 2dvh, 1.5rem);
 }
 
 .count {
@@ -684,18 +746,19 @@ nav, .arrows {
 .progress i {
   flex: 1;
   block-size: 3px;
-  background: var(--rule);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-primary) 19%, transparent);
   transition: background-color 240ms;
 }
 
 .progress .filled { background: var(--tone); }
 .next-name { margin-inline-start: 2vw; }
-.arrows button { width: 2.75rem; border-radius: 50%; border: 1px solid var(--rule); }
+.arrows button { width: 2.75rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--rule); }
 .arrows button:disabled { opacity: 0.35; }
 .arrows button:not(:disabled):hover { background: var(--rule); }
 .arrows button:last-child:not(:disabled) { background: var(--text-primary); color: var(--paper); }
 .arrows button:last-child:not(:disabled):hover { background: var(--tone); }
-.arrows .replay { border: none; color: var(--text-muted); }
+.arrows .replay { box-shadow: none; color: var(--text-muted); }
 .arrows .replay .el-icon { transition: transform 400ms ease-out; }
 .arrows .replay:hover .el-icon { transform: rotate(110deg); }
 
@@ -705,72 +768,232 @@ nav, .arrows {
   button:not(:disabled):active, .slide-actions a:active, .explore-link:hover svg { transform: none; }
 }
 
+:deep(.award-overlay) {
+  background-color: light-dark(rgb(25 28 38 / 26%), rgb(4 5 10 / 44%));
+}
+
 :deep(.award-dialog) {
-  --el-dialog-bg-color: var(--paper);
-  --el-dialog-padding-primary: clamp(0.85rem, 2vw, 1.75rem);
-  border-radius: 1.15rem;
+  --el-dialog-bg-color: transparent;
+  --el-dialog-box-shadow: none;
+  --el-dialog-padding-primary: clamp(0.9rem, 2vw, 1.75rem);
+  isolation: isolate;
+  border-radius: 30px;
+  color: var(--text-primary);
 }
 
-:deep(.award-dialog .el-dialog__headerbtn) {
-  top: calc(var(--el-dialog-padding-primary) - 0.5rem);
-  right: 0.6rem;
-  width: 2.75rem;
-  height: 2.75rem;
+.award-dialog .glass-panel {
+  --glass-tint: light-dark(rgb(248 248 251 / 55%), rgb(25 26 35 / 58%));
 }
 
-:deep(.award-dialog .el-dialog__close) { color: var(--text-muted); font-size: 1.2rem; }
-:deep(.award-dialog .el-dialog__headerbtn:hover .el-dialog__close) { color: var(--text-primary); }
+/* 未生成折射滤镜时加深底色，避免专题大标题透过卡片干扰阅读。 */
+.award-dialog .glass-panel:not(:has(svg)) {
+  --glass-tint: light-dark(rgb(248 248 251 / 84%), rgb(25 26 35 / 86%));
+}
+
+:deep(.award-dialog .el-dialog__header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 1.1rem;
+}
+
+.catalog-close { font-size: 1.25rem; }
 
 .catalog-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
   color: var(--text-primary);
-  font-size: 1.35rem;
+  font-size: clamp(1.2rem, 2vw, 1.6rem);
+  line-height: 2.5rem;
 }
 
-.catalog-title small, .current-mark {
-  margin-inline-start: 0.65rem;
-  font-size: 0.8rem;
+.catalog-title i {
+  font: italic bold 1.14em Georgia, serif;
+  color: var(--tone);
+}
+
+.catalog-title small {
+  font-size: 0.8125rem;
   color: var(--text-muted);
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .catalog {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  grid-auto-rows: minmax(4rem, auto);
-  column-gap: 0.75rem;
-  max-block-size: min(76dvh, 100dvh - 8rem);
-  max-block-size: round(down, min(76dvh, 100dvh - 8rem), 4rem);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(0.65rem, 1.35vw, 1.1rem);
+  max-block-size: min(76dvh, 100dvh - 9rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-inline: 0.2rem;
+  padding: 0.2rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
 }
 
 .catalog button {
-  justify-content: start;
-  padding: 0.45rem 0.65rem;
-  gap: 0.9rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: stretch;
+  gap: 0;
+  position: relative;
+  border-radius: 1rem;
+  color: var(--text-primary);
   text-align: start;
-  border-radius: 0.7rem;
-  font-size: 0.8rem;
-  color: var(--text-muted);
+  overflow: hidden;
+  background: light-dark(rgb(255 255 255 / 62%), rgb(26 27 34 / 64%));
+  box-shadow: 0 2px 5px rgb(12 13 22 / 7%);
+  transition: box-shadow 220ms, background-color 220ms;
 }
 
-.catalog b { min-inline-size: 1.5em; font: italic 1.4rem Georgia, serif; font-variant-numeric: tabular-nums; }
-.catalog strong { display: block; margin-block-start: 0.2rem; color: var(--text-primary); font-size: 1rem; font-weight: 600; }
-.catalog button:hover { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
-.catalog button[aria-current] { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--tone); }
-.current-mark { margin-inline-start: auto; color: inherit; flex: none; }
-.catalog button:focus-visible { outline-offset: -2px; outline: 2px solid var(--tone); }
+/* 卡片共用弹窗的折射层，滚动时只移动封面和描边。 */
+.catalog button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 16%)),
+    inset 0 1px 1px rgb(255 255 255 / 38%);
+}
+
+.cover {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: clamp(8.25rem, 20dvh, 13rem);
+  background:
+    linear-gradient(140deg, rgb(255 255 255 / 14%), transparent 36%),
+    radial-gradient(ellipse at 54% 66%, color-mix(in srgb, var(--cover) 59%, transparent), transparent 73%),
+    color-mix(in srgb, var(--cover) 18%, transparent);
+}
+
+.cover::before {
+  content: '';
+  position: absolute;
+  inset: 18% -24% -28% 4%;
+  transform: rotate(-24deg);
+  background: repeating-radial-gradient(ellipse, transparent 0 5px, currentColor 5px 6px);
+  mask-image: radial-gradient(ellipse, black 25%, transparent 68%);
+  opacity: 0.24;
+  z-index: -1;
+}
+
+.cover img {
+  width: 88%;
+  height: 92%;
+  object-fit: contain;
+  position: absolute;
+  filter: drop-shadow(0 0.5rem 0.5rem #19131e30);
+}
+
+.cover b {
+  position: absolute;
+  inset: 0.6rem auto auto 0.75rem;
+  font: italic 1.35rem Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.caption-award {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-block-size: 1.45em;
+  gap: 0.25rem;
+  text-wrap: balance;
+}
+
+.current-mark {
+  flex-shrink: 0;
+  padding: 0.1em 0.55em;
+  border-radius: 1rem;
+  font-size: 0.9em;
+  color: var(--paper);
+  background: var(--tone);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 35%);
+}
+
+.caption {
+  display: block;
+  padding: 0.85rem 1rem;
+  color: light-dark(color-mix(in srgb, var(--cover) 31%, #281915), color-mix(in srgb, var(--cover) 82%, white));
+  background: linear-gradient(115deg, color-mix(in srgb, var(--cover) 7%, transparent), transparent);
+  border-block-start: 1px solid rgb(255 255 255 / 18%);
+  font-size: 0.83rem;
+  line-height: 1.35;
+}
+
+.caption strong {
+  display: block;
+  margin-top: 0.25rem;
+  min-height: 2.7em;
+  color: var(--text-primary);
+  font-size: clamp(0.95rem, 1.35vw, 1.15rem);
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+.catalog button[aria-current] {
+  color: var(--text-primary);
+  background-color: light-dark(rgb(255 255 255 / 86%), rgb(25 26 33 / 88%));
+  box-shadow: 0 0 0 2px var(--tone), 0 3px 14px color-mix(in srgb, var(--cover) 22%, transparent);
+}
+
+@media (hover: hover) {
+  .catalog button:not([aria-current]):hover {
+    color: var(--text-primary);
+    box-shadow: 0 0 0 1px var(--tone), 0 4px 12px rgb(15 17 24 / 10%);
+  }
+}
+
+.catalog button:focus-visible { outline-offset: 0; outline: 3px solid var(--tone); }
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .catalog button, .catalog button[aria-current] { background-color: light-dark(#fff, #1c1c21); }
+  .catalog button[aria-current] { outline: 2px solid var(--tone); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog button { transition: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cover img { transition: transform 420ms cubic-bezier(.2,.72,.25,1); }
+  .catalog button:hover img, .catalog button:focus-visible img { transform: translateY(-2%) scale(1.08); }
+}
+
+@media (max-width: 62rem) {
+  .catalog { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 44rem) {
+  .catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cover { height: clamp(7rem, 34vw, 11rem); }
+  .cover img { width: 86%; height: 80%; bottom: 3%; }
+  .cover b { font-size: 1.1rem; inset: 0.4rem auto auto 0.5rem; }
+  .caption { padding: 0.65rem; font-size: 0.75rem; }
+  .caption strong { font-size: 0.9rem; }
+}
+
+@media (max-width: 23rem) {
+  .catalog-title i { display: none; }
+  .caption { padding-inline: 0.5rem; }
+  .current-mark { padding-inline: 0.4em; }
+}
 
 @media (max-width: 64rem) and (orientation: portrait), (max-width: 39rem) {
   .annual-deck { --gutter: 5vw; }
   .masthead { min-block-size: 3.6rem; }
   .masthead h1 { font-size: 0.96rem; letter-spacing: normal; }
   .masthead b { font-size: 1.18rem; }
-  .back { justify-content: start; }
+  .masthead .back { padding: 0; }
   .back span, .next-name { display: none; }
-  .theme { position: absolute; inset-inline-start: 2.75rem; }
   nav button { font-size: 0.8rem; gap: 0.3rem; }
   nav .el-icon { font-size: 1rem; }
   .phone-slide {
@@ -779,22 +1002,22 @@ nav, .arrows {
     padding-block: 0.5rem 3.5dvh;
   }
   .slide-stage { grid-row: 1; height: 95%; margin: 0 -3vw; }
-  .halo { inset: -10% -15%; }
-  .stage-art.spread { inset: 0 -6%; }
-  .engraving ellipse:nth-child(even) { display: none; }
-  .engraving { stroke-width: 1; }
   .font-credit { inset: 0.55rem var(--gutter) auto auto; }
   .award { font-size: 0.98rem; gap: 0.9rem; }
   .award time { font-size: 0.75rem; }
   .phone-name { font-size: clamp(1.4rem, 7.4vw, 3.1rem); margin-block: 0.65rem; }
-  .reason { max-width: 100%; font-size: clamp(0.92rem, 3.6vw, 1.15rem); line-height: 1.6; }
   .highlights { margin-block: 2.4dvh; font-size: clamp(0.75rem, 3.65vw, 1.35rem); }
   .highlights dt { font-size: 0.75rem; }
   .highlights div + div { margin-inline-start: 1em; padding-inline-start: 1em; }
   .slide-actions { gap: 4vw; }
   .slide-actions a, .price { font-size: clamp(0.75rem, 3.6vw, 1rem); }
   .slide-actions .explore-link { min-block-size: 2.8rem; padding-inline: 1rem; font-size: clamp(0.875rem, 3.8vw, 1rem); }
-  .deck-bar { min-block-size: 4rem; gap: 4vw; }
+  .deck-bar {
+    min-block-size: 3.375rem;
+    gap: 3vw;
+    padding-inline: 1rem 0.3125rem;
+    margin-block: 0 0.625rem;
+  }
   .count { font-size: 1.1rem; }
   .count small { font-size: 0.8rem; }
   .progress { gap: 2px; }
@@ -802,18 +1025,36 @@ nav, .arrows {
 }
 
 @media (max-width: 23rem) {
+  .deck-bar { gap: 0.5rem; padding-inline-start: 0.75rem; }
+  .arrows { gap: 0.125rem; }
+  .progress { gap: 1px; }
   .masthead h1 { font-size: 0.87rem; }
   .masthead b { font-size: 1rem; }
   .slide-actions { gap: 3vw; }
   .slide-actions .explore-link { padding-inline: 0.8rem; }
-  .catalog strong { font-size: 0.91rem; }
+}
+
+@media (max-width: 30rem) {
+  .catalog-link { padding-inline: 0.55rem 0.75rem; }
+  .catalog-link .el-icon { display: none; }
+  .masthead h1 { position: static; transform: none; }
+}
+
+@media (max-width: 21rem) {
+  .catalog-link { padding: 0; min-inline-size: 2.75rem; }
+  .catalog-link .el-icon { display: inline-flex; }
+  .catalog-link span { display: none; }
 }
 
 @media (max-height: 34rem), (max-width: 56rem) and (orientation: landscape) {
-  .masthead, .deck-bar { min-block-size: 3.1rem; }
+  .masthead { min-block-size: 3.1rem; }
+  .deck-bar {
+    min-block-size: 3rem;
+    padding-inline-end: 0.125rem;
+    margin-block: 0 0.25rem;
+  }
   .next-name, .highlights { display: none; }
   .phone-name { font-size: clamp(1.35rem, 3.7vw, 2.4rem); margin-block: 0.45rem; }
-  .reason { line-height: 1.5; font-size: 0.84rem; }
   .slide-actions { gap: 0.75rem; margin-block-start: 0.7rem; }
   .slide-actions a, .price { font-size: 0.8rem; }
   .slide-actions .explore-link { min-block-size: 2.75rem; padding-inline: 0.8rem; }
@@ -828,7 +1069,4 @@ nav, .arrows {
   .font-credit { inset-block-start: auto; }
 }
 
-@media (max-height: 22rem) {
-  .reason { display: none; }
-}
 </style>

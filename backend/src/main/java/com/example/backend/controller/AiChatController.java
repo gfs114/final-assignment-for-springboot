@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 前台全站 AI 助手接口：公开可查询运行状态与发起流式导购，携带 JWT 时自动解锁只读个人数据工具。
+ * 前台全站 AI 助手接口：状态查询公开可读，流式导购对话与会话记忆清空须登录（携带有效 JWT）后调用。
  */
 @Validated
 @RestController

@@ -3171,7 +3171,7 @@
           "14-全站-AI助手"
         ],
         "summary": "全站 AI 流式对话（SSE）",
-        "description": "游客按请求来源地址、登录用户按用户 ID 限流，默认每分钟 20 次。携带 JWT 时可查询本人收藏与纠错记录。建议 Accept 同时包含 text/event-stream 和 application/json。流内可能依次发送 meta、delta、cards、actions、done，异常以 error 结束。各事件的 JSON 数据结构见 AiStreamEvent。",
+        "description": "须登录后携带 JWT 调用，按用户 ID 限流（默认每分钟 20 次），支持查询本人收藏与纠错记录。建议 Accept 同时包含 text/event-stream 和 application/json。流内可能依次发送 meta、delta、cards、actions、done，异常以 error 结束。各事件的 JSON 数据结构见 AiStreamEvent。",
         "operationId": "streamAiChat",
         "responses": {
           "200": {
@@ -3190,6 +3190,9 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
           },
           "429": {
             "description": "提问过于频繁，请稍后再试",
@@ -3223,7 +3226,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearerAuth": []
           }
@@ -3246,7 +3248,7 @@
           "14-全站-AI助手"
         ],
         "summary": "清空当前会话 Redis 记忆",
-        "description": "按当前登录用户或访客归属键清理指定会话的 Redis 多轮记忆，不可清理他人会话。",
+        "description": "须登录后携带 JWT 调用，按当前登录用户归属键清理指定会话的 Redis 多轮记忆，不可清理他人会话。",
         "operationId": "clearAiConversation",
         "responses": {
           "200": {
@@ -3261,6 +3263,9 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
           },
           "503": {
             "description": "会话记忆清理失败，请稍后重试",
@@ -3279,7 +3284,6 @@
           }
         },
         "security": [
-          {},
           {
             "bearerAuth": []
           }

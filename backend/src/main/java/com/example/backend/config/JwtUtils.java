@@ -19,20 +19,27 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * JWT 签发与校验工具，基于 HMAC-SHA256 对称签名，支持普通会话（默认 24 小时）与记住登录（默认 7 天）两档有效期。
+ * JWT 签发与校验工具，使用 JJWT 根据密钥长度选择 HMAC 算法，支持普通会话（默认 24 小时）与记住登录（默认 7 天）两档有效期。
  */
 @Slf4j
 @Component
 public class JwtUtils {
 
-    @Value("${jwt.secret:mySecretKeyForJWTTokenGenerationAndValidation2024}")
-    private String secret;
+    private final SecretKey signingKey;
+    private final long expiration;
+    private final long rememberExpiration;
 
-    @Value("${jwt.expiration:86400000}")
-    private Long expiration;
-
-    @Value("${jwt.remember-expiration:604800000}")
-    private Long rememberExpiration;
+    // 启动时检查密钥，避免直到用户登录才发现部署配置缺失。
+    public JwtUtils(@Value("${jwt.secret}") String secret,
+                    @Value("${jwt.expiration}") long expiration,
+                    @Value("${jwt.remember-expiration}") long rememberExpiration) {
+        if (secret == null || secret.isBlank() || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException("JWT_SECRET 不能为空且至少需要 32 个 UTF-8 字节");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.expiration = expiration;
+        this.rememberExpiration = rememberExpiration;
+    }
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);
@@ -50,7 +57,7 @@ public class JwtUtils {
     public Claims extractAllClaims(String token) {
         try {
             return Jwts.parser()
-                    .verifyWith(getSignKey())
+                    .verifyWith(signingKey)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
@@ -69,7 +76,7 @@ public class JwtUtils {
     }
 
     /**
-     * 按登录模式签发 JWT，勾选记住登录时使用 7 天有效期，否则使用 24 小时默认有效期。
+     * 签发令牌时按登录选项选择有效期，与返回给前端的过期时长一致。
      */
     public String generateToken(UserDetails userDetails, boolean rememberMe) {
         log.info("开始生成 Token，用户: {}, 记住登录: {}", userDetails.getUsername(), rememberMe);
@@ -84,11 +91,7 @@ public class JwtUtils {
     }
 
     public long getExpirationMs(boolean rememberMe) {
-        long base = expiration != null ? expiration : 86400000L;
-        if (!rememberMe) {
-            return base;
-        }
-        return rememberExpiration != null ? rememberExpiration : 604800000L;
+        return rememberMe ? rememberExpiration : expiration;
     }
 
     private String createToken(Map<String, Object> claims, String subject, long ttlMillis) {
@@ -104,7 +107,7 @@ public class JwtUtils {
                     .subject(subject)
                     .issuedAt(now)
                     .expiration(expiryDate)
-                    .signWith(getSignKey())
+                    .signWith(signingKey)
                     .compact();
 
             log.info("Token 生成成功，长度: {}", token.length());
@@ -125,16 +128,6 @@ public class JwtUtils {
             log.error("Token 验证失败: {}", e.getMessage());
             return false;
         }
-    }
-
-    private SecretKey getSignKey() {
-        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (keyBytes.length < 32) {
-            byte[] newKey = new byte[32];
-            System.arraycopy(keyBytes, 0, newKey, 0, Math.min(keyBytes.length, 32));
-            keyBytes = newKey;
-        }
-        return Keys.hmacShaKeyFor(keyBytes);
     }
 
 }

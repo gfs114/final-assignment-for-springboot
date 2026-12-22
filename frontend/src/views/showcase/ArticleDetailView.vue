@@ -184,6 +184,10 @@ onBeforeUnmount(() => {
           <h1 class="article-title">{{ article.title }}</h1>
           <p class="article-meta">
             <span class="article-category">{{ ARTICLE_CATEGORY_MAP[article.category] || article.category }}</span>
+            <span v-if="article.authorNickname" class="article-author">
+              {{ article.authorNickname }}
+              <span v-if="article.authorRole === 'REVIEWER'" class="reviewer-pill">认证测评人</span>
+            </span>
             <span v-if="article.createdAt">{{ formatDate(article.createdAt) }}</span>
             <span v-if="article.viewCount != null">阅读 {{ article.viewCount }}</span>
           </p>
@@ -304,6 +308,21 @@ onBeforeUnmount(() => {
 
 .article-category {
   color: var(--color-primary-ink);
+  font-weight: 600;
+}
+
+.article-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.reviewer-pill {
+  padding: 0.06rem 0.42rem;
+  border-radius: 4px;
+  background: var(--color-primary-soft, #edf4fe);
+  color: var(--color-primary-ink, #005bb5);
+  font-size: 0.7rem;
   font-weight: 600;
 }
 

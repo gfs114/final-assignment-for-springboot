@@ -12,10 +12,10 @@ export function checkFavorite(deviceId) {
   return http.get(`/user/favorites/check/${deviceId}`)
 }
 
-export function addFavorite(deviceId) {
-  return http.post(`/user/favorites/${deviceId}`)
+export function addFavorite(deviceId, params) {
+  return http.post(`/user/favorites/${deviceId}`, null, { params })
 }
 
-export function removeFavorite(deviceId) {
-  return http.delete(`/user/favorites/${deviceId}`)
+export function removeFavorite(deviceId, params) {
+  return http.delete(`/user/favorites/${deviceId}`, { params })
 }

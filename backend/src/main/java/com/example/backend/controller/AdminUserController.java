@@ -2,6 +2,7 @@ package com.example.backend.controller;
 
 import com.example.backend.common.JsonResult;
 import com.example.backend.common.PageVO;
+import com.example.backend.dto.UserPageQueryDTO;
 import com.example.backend.dto.UserRoleDTO;
 import com.example.backend.dto.UserStatusDTO;
 import com.example.backend.service.UserService;
@@ -14,9 +15,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 管理员可调整其他账号的角色和启用状态，个人资料修改由当前用户接口处理。 */
 @RestController
 @RequestMapping("/api/admin/users")
 @PreAuthorize("hasRole('ADMIN')")
@@ -26,13 +28,9 @@ public class AdminUserController {
     private final UserService userService;
 
     @GetMapping
-    public JsonResult<PageVO<UserProfileVO>> listUsers(
-            @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) String role,
-            @RequestParam(required = false) Integer status) {
-        return JsonResult.success("查询成功", userService.pageAdminUsers(pageNum, pageSize, keyword, role, status));
+    public JsonResult<PageVO<UserProfileVO>> listUsers(@Valid @ModelAttribute UserPageQueryDTO query) {
+        return JsonResult.success("查询成功", userService.pageAdminUsers(
+                query.getPageNum(), query.getPageSize(), query.getKeyword(), query.getRole(), query.getStatus()));
     }
 
     @PutMapping("/{id}/role")

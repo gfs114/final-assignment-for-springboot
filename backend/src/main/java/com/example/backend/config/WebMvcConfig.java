@@ -8,6 +8,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
+/** 分别映射预置图片与上传目录，部署时可更换磁盘位置并沿用已有资源地址。 */
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
@@ -28,6 +29,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private String toFileLocation(String rawPath) {
         Path path = Paths.get(rawPath).toAbsolutePath().normalize();
         String uri = path.toUri().toString();
+        // 保留末尾斜杠，确保相对资源路径从目录下解析。
         return uri.endsWith("/") ? uri : uri + "/";
     }
 

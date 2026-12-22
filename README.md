@@ -35,16 +35,27 @@ final-assignment-for-springboot/
 │       ├── utils/                        
 │       └── views/                        
 ├── sql/
-│   └── init.sql                        
+│   ├── add_device_corrections.sql
+│   ├── device_db.sql
+│   └── init.sql
 └── docs/
     ├── apifox-openapi.json               
     └── 数据库设计文档.md
 ```
 
+## 参数纠错
+
+已有数据库先备份并选中目标库，再执行 [增量脚本](sql/add_device_corrections.sql)。全新安装使用下方任一初始化方案即可。
+
+登录后从设备详情的「规格参数」进入「参数纠错」。每张工单提交一个字段和依据。在「我的 → 我的纠错」查看进度或撤回待审核工单。其他管理员在「审核中心」核对原值、建议值和依据，通过后自动更新设备，驳回时必须填写理由。两种审核结果都可在「审计日志」查看。
+
 ## 环境配置与初始化提示
 
-- **Java 与构建工具**：后端使用 Java 17 LTS；可通过仓库自带的 Maven Wrapper 构建，`cd backend && ./mvnw clean test`（Windows 可使用 `mvnw.cmd`）。
+后端使用 Java 17。启动前设置 `DB_USERNAME` 和 `DB_PASSWORD`。MySQL 默认连接本机 3306 端口的 `device_db`，可通过 `DB_HOST`、`DB_PORT`、`DB_NAME` 调整。Redis 可配置 `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 和 `REDIS_DB`。
 
-- **环境变量覆盖默认凭据**：`backend/src/main/resources/application.yml` 中的数据库连接与 JWT 密钥默认值仅用于本地快速启动，交付或非本地部署前请通过环境变量显式配置 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`、`REDIS_HOST`、`REDIS_PASSWORD`、`JWT_SECRET`、`JWT_EXPIRATION`（默认 24 小时）与 `JWT_REMEMBER_EXPIRATION`（默认 7 天）。
-- **初始化脚本安全提示**：`sql/init.sql` 顶部包含 `USE device_db` 与 `DROP TABLE IF EXISTS` 重建语句，仅用于首次空库初始化；已有数据的环境或独立测试库（`device_db_test`）请勿直接重复执行。
+- **默认环境**需设置 `JWT_SECRET`，使用至少 32 个 UTF-8 字节的随机密钥。多实例使用同一密钥。普通登录默认 24 小时，记住登录默认 7 天，可用 `JWT_EXPIRATION` 和 `JWT_REMEMBER_EXPIRATION` 调整，单位为毫秒。
+- **本地开发**可设置 `SPRING_PROFILES_ACTIVE=dev`。未提供 `JWT_SECRET` 时，应用每次启动会生成临时密钥，重启后需重新登录。
+- **课程演示**请在 MySQL 8 新建并选中空库，再导入 [device_db.sql](sql/device_db.sql)。快照只保留两组演示账号和授权，不含真实用户、会话、收藏和上传记录。对外开放前更换演示凭据。
+- **初始化脚本** [init.sql](sql/init.sql) 会切换到 `device_db` 并删除同名表。它与课程快照二选一，已有数据的库请勿执行。
+- **后端测试**先按[交付清单第 4 节](docs/服务器端交付与测试清单.md)准备独立的 MySQL 和 Redis，注入测试库账号和密码。进入 `backend` 后运行 `./mvnw test`，Windows 使用 `.\mvnw.cmd test`。
 

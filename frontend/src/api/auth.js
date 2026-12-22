@@ -34,7 +34,13 @@ export function refreshSession() {
       updateAuthUserInfo({
         nickname: profile.nickname,
         role: profile.role,
-        authorities: [profile.role === 'ADMIN' ? 'ROLE_ADMIN' : 'ROLE_USER']
+        authorities: [
+          profile.role === 'ADMIN'
+            ? 'ROLE_ADMIN'
+            : profile.role === 'REVIEWER'
+              ? 'ROLE_REVIEWER'
+              : 'ROLE_USER'
+        ]
       })
     })
     .catch(() => {

@@ -8,6 +8,8 @@ public enum ResultCode {
     UNAUTHORIZED(401, "未登录或 Token 已过期"),
     FORBIDDEN(403, "权限不足"),
     NOT_FOUND(404, "找不到资源"),
+    METHOD_NOT_ALLOWED(405, "请求方法不支持"),
+    UNSUPPORTED_MEDIA_TYPE(415, "请求内容类型不支持"),
     INTERNAL_SERVER_ERROR(500, "服务器内部错误");
 
     private final Integer code;

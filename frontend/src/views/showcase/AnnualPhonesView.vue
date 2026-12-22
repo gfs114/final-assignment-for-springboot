@@ -518,6 +518,7 @@ button:not(:disabled):active, .slide-actions a:active { transform: scale(0.96); 
   position: absolute;
   inset-inline-start: 50%;
   transform: translateX(-50%);
+  color: light-dark(#c62828, #ff6b6b);
   font-size: 1.16rem;
   white-space: nowrap;
   letter-spacing: 0.08em;

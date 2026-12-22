@@ -51,6 +51,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> register(RegisterDTO dto) {
         String username = dto.getUsername().trim();
+        // 逻辑删除的账号仍占用用户名唯一索引，注册查重需要包含历史记录。
         if (userMapper.countAllByUsername(username) > 0) {
             throw new BusinessException(400, "用户名已存在，请更换其他用户名");
         }
@@ -63,6 +64,7 @@ public class AuthServiceImpl implements AuthService {
         user.setDeleted(0);
         userMapper.insert(user);
 
+        // 注册与绑定默认角色共用事务，基础角色缺失时一并撤销新账号。
         SysRole userRole = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
                 .eq(SysRole::getRoleCode, "ROLE_USER"));
         if (userRole == null) {
@@ -108,11 +110,15 @@ public class AuthServiceImpl implements AuthService {
         List<String> authorities = userDetails.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .toList();
-        String role = authorities.contains("ROLE_ADMIN") ? "ADMIN" : "USER";
+        // 前端导航使用单一主角色，优先级严格保持 ADMIN > REVIEWER > USER。
+        String role = authorities.contains("ROLE_ADMIN")
+                ? "ADMIN"
+                : (authorities.contains("ROLE_REVIEWER") ? "REVIEWER" : "USER");
         boolean rememberMe = Boolean.TRUE.equals(dto.getRememberMe());
         long expiresIn = jwtUtils.getExpirationMs(rememberMe);
         String token = jwtUtils.generateToken(userDetails, rememberMe);
         Claims claims = jwtUtils.extractAllClaims(token);
+        // 按签发的令牌编号和到期时间登记会话，允许单独撤销某次登录。
         userTokenMapper.removeExpired(System.currentTimeMillis());
         userTokenMapper.register(user.getId(), claims.getId(), claims.getExpiration().getTime());
 

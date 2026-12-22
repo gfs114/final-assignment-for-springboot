@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+/** 管理员通过表单上传图片，后续编辑业务记录时使用返回的访问地址。 */
 @RestController
 @RequestMapping("/api/admin/files")
 @PreAuthorize("hasRole('ADMIN')")

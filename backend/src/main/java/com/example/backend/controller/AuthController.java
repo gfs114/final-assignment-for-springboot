@@ -1,6 +1,7 @@
 package com.example.backend.controller;
 
 import com.example.backend.common.JsonResult;
+import com.example.backend.dto.CheckUsernameDTO;
 import com.example.backend.dto.LoginDTO;
 import com.example.backend.dto.RegisterDTO;
 import com.example.backend.service.AuthService;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/** 用户名预检查仅供分步登录提示，登录凭据由认证服务独立校验。 */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
@@ -32,8 +34,8 @@ public class AuthController {
     }
 
     @PostMapping("/check-username")
-    public JsonResult<Map<String, Boolean>> checkUsername(@RequestBody(required = false) Map<String, String> body) {
-        String username = body != null ? body.get("username") : null;
+    public JsonResult<Map<String, Boolean>> checkUsername(@Valid @RequestBody(required = false) CheckUsernameDTO dto) {
+        String username = dto != null ? dto.getUsername() : null;
         return JsonResult.success("ok", Map.of("exists", authService.usernameExists(username)));
     }
 

@@ -2,12 +2,16 @@ package com.example.backend.controller;
 
 import com.example.backend.common.JsonResult;
 import com.example.backend.common.PageVO;
+import com.example.backend.dto.AdminArticlePageQueryDTO;
 import com.example.backend.dto.ArticleBatchStatusDTO;
+import com.example.backend.dto.ArticleReviewDTO;
 import com.example.backend.dto.ArticleSaveDTO;
 import com.example.backend.dto.BatchIdsDTO;
+import com.example.backend.dto.PageQueryDTO;
 import com.example.backend.service.ArticleService;
 import com.example.backend.vo.ArticleBriefVO;
 import com.example.backend.vo.ArticleDetailVO;
+import com.example.backend.vo.ArticleReviewLogVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,7 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -35,13 +39,9 @@ public class AdminArticleController {
     private final ArticleService articleService;
 
     @GetMapping
-    public JsonResult<PageVO<ArticleBriefVO>> listArticles(
-            @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "20") int pageSize,
-            @RequestParam(required = false) String category,
-            @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) String keyword) {
-        return JsonResult.success("查询成功", articleService.pageAdminArticles(pageNum, pageSize, category, status, keyword));
+    public JsonResult<PageVO<ArticleBriefVO>> listArticles(@Valid @ModelAttribute AdminArticlePageQueryDTO query) {
+        return JsonResult.success("查询成功", articleService.pageAdminArticles(
+                query.getPageNum(), query.getPageSize(), query.getCategory(), query.getStatus(), query.getKeyword()));
     }
 
     @GetMapping("/{id}")
@@ -75,6 +75,17 @@ public class AdminArticleController {
     public JsonResult<Map<String, Integer>> batchUpdateArticleStatus(@Valid @RequestBody ArticleBatchStatusDTO dto) {
         int updatedCount = articleService.batchUpdateArticleStatus(dto.getIds(), dto.getStatus());
         return JsonResult.success("批量更新成功", Map.of("updatedCount", updatedCount));
+    }
+
+    @PutMapping("/{id}/review")
+    public JsonResult<Void> reviewArticle(@PathVariable Long id, @Valid @RequestBody ArticleReviewDTO dto) {
+        articleService.reviewArticle(id, dto);
+        return JsonResult.success(Boolean.TRUE.equals(dto.getApproved()) ? "已审核通过并发布" : "已退回创作者修改");
+    }
+
+    @GetMapping("/review-logs")
+    public JsonResult<PageVO<ArticleReviewLogVO>> listReviewLogs(@Valid @ModelAttribute PageQueryDTO query) {
+        return JsonResult.success("查询成功", articleService.pageArticleReviewLogs(query.getPageNum(), query.getPageSize()));
     }
 
 }

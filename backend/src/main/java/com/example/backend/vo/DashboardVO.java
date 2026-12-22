@@ -19,5 +19,7 @@ public class DashboardVO {
     private CacheStatsVO cacheStats;
     private List<RecentDeviceVO> recentDevices;
     private List<RecentArticleVO> recentArticles;
+    private HotRankingVO hotRanking;
+    private PriceDistributionVO priceDistribution;
 
 }

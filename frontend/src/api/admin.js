@@ -4,6 +4,14 @@ export function getDashboard() {
   return http.get('/admin/dashboard')
 }
 
+export function getDashboardHot(params) {
+  return http.get('/admin/dashboard/hot', { params })
+}
+
+export function getPriceDistribution(category) {
+  return http.get('/admin/dashboard/price-distribution', { params: { category } })
+}
+
 export function getAdminDevice(id) {
   return http.get(`/admin/devices/${id}`)
 }
@@ -77,6 +85,14 @@ export function batchDeleteArticles(ids) {
 
 export function batchUpdateArticleStatus(ids, status) {
   return http.put('/admin/articles/batch/status', { ids, status })
+}
+
+export function reviewArticle(id, data) {
+  return http.put(`/admin/articles/${id}/review`, data)
+}
+
+export function listArticleReviewLogs(params) {
+  return http.get('/admin/articles/review-logs', { params })
 }
 
 export function listUsers(params) {

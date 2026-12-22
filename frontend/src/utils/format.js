@@ -20,6 +20,13 @@ export const ARTICLE_CATEGORY_MAP = {
   guide: '导购'
 }
 
+export const ARTICLE_STATUS_MAP = {
+  0: { label: '草稿', tagType: 'info' },
+  1: { label: '已发布', tagType: 'success' },
+  2: { label: '待审核', tagType: 'warning' },
+  3: { label: '已退回', tagType: 'danger' }
+}
+
 export const BRAND_RELATION_MAP = {
   independent: '独立品牌',
   subbrand: '旗下子品牌',
@@ -35,6 +42,14 @@ export function normalizeAssetUrl(url) {
   if (/^(https?:)?\/\//.test(url) || /^(data|blob):/.test(url)) return url
   const path = url.startsWith('/') ? url : `/${url}`
   return assetOrigin ? `${assetOrigin}${path}` : path
+}
+
+export const DEVICE_KEYWORD_LIMIT = 50
+
+// 地址栏和历史记录不受输入框长度限制，截断时避免保留半个表情字符。
+export function normalizeDeviceKeyword(value) {
+  if (typeof value !== 'string') return ''
+  return value.trim().slice(0, DEVICE_KEYWORD_LIMIT).replace(/[\uD800-\uDBFF]$/, '')
 }
 
 export function formatPrice(price, priceValue) {
@@ -95,6 +110,21 @@ export function validateImageFile(file) {
   const allowed = ['jpg', 'jpeg', 'png', 'webp', 'svg']
   if (!allowed.includes(extension)) {
     ElMessage.error('仅支持 jpg、jpeg、png、webp、svg 格式')
+    return false
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    ElMessage.error('图片大小不能超过 10MB')
+    return false
+  }
+  return true
+}
+
+// 创作中心端图片上传校验：禁用 SVG 防止用户侧脚本注入，与后端 CreatorFileController 保持一致
+export function validateCreatorImageFile(file) {
+  const extension = file?.name?.split('.').pop()?.toLowerCase()
+  const allowed = ['jpg', 'jpeg', 'png', 'webp']
+  if (!allowed.includes(extension)) {
+    ElMessage.error('创作中心仅支持 jpg、jpeg、png、webp 格式图片')
     return false
   }
   if (file.size > 10 * 1024 * 1024) {

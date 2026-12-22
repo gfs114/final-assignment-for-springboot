@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 
+/** 已认证用户权限不足时返回 403，前端可保留登录状态并提示无权访问。 */
 @Slf4j
 @Component
 public class AccessDeniedHandlerImpl implements AccessDeniedHandler {

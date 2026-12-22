@@ -18,7 +18,6 @@ public class DeviceSkuVO {
     private String label;
     private String price;
     private BigDecimal priceValue;
-    private Long zolId;
     private Integer sortOrder;
 
 }

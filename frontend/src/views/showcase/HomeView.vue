@@ -81,7 +81,6 @@ const allHotLoaded = ref(false)
 const categoryHotMap = ref({})
 let hotRequestSeq = 0
 
-// 品牌跑马灯悬停或手动暂停状态
 const brandPaused = ref(false)
 
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -139,7 +138,6 @@ const heroPriceText = computed(() => activeHero.value
 const heroInCompare = computed(() => activeHero.value ? isInCompare(activeHero.value.id) : false)
 const heroCategoryLabel = computed(() => CATEGORY_MAP[activeHero.value?.category] || '')
 
-// 直接消费后端 DeviceBriefVO.specs 提取前 3 项关键参数用于首屏遥测格
 const activeHeroSpecs = computed(() => {
   const specs = activeHero.value?.specs
   if (!specs || typeof specs !== 'object') return []
@@ -149,7 +147,7 @@ const activeHeroSpecs = computed(() => {
     .map(([key, value]) => ({ key, value: String(value).trim() }))
 })
 
-// 热门榜单展示列表：在「全部」下自动避开首屏已主推的 4 台旗舰（当数据充足时），彻底消除视觉撞车
+// 剔除首屏机型后至少还有四台才去重，并保留原榜单名次。
 const displayedHotItems = computed(() => {
   if (activeHotCategory.value === 'all') {
     const heroIds = new Set(heroSlides.value.map((item) => item.id))
@@ -186,7 +184,7 @@ const hotMorePath = computed(() => (
     : `/category/${encodeURIComponent(activeHotCategory.value)}`
 ))
 
-// 同品类旗舰快比数据池：合并当前热榜与最新机型，交由 QuickCompareStrip 纯前端配对
+// 合并热榜和最新机型，为同品类对比提供候选设备。
 const comparePool = computed(() => [...hotDevices.value, ...latestDevices.value])
 
 const logoBrands = computed(() => {
@@ -284,7 +282,7 @@ function onReducedMotionChange(event) {
   reducedMotion.value = event.matches
 }
 
-// 桌面精细指针下为首屏产品展台提供极克制的 3D 微倾视差，触控或减弱动效自动跳过
+// 仅在支持精细指针且允许动效时启用跟随指针的倾斜效果。
 function onStagePointerMove(event) {
   if (reducedMotion.value || !finePointerQuery.matches || !heroStageRef.value) return
   const rect = heroStageRef.value.getBoundingClientRect()
@@ -362,7 +360,6 @@ function onCoverError(id) {
   failedCovers.value = next
 }
 
-// 统一初始化 GSAP 首屏入场编排、3D 展台微倾和下方货架滚动显隐
 function setupGsapMotion() {
   if (!pageRef.value) return
   gsapCtx?.revert()
@@ -421,7 +418,7 @@ function setupGsapMotion() {
   })
 }
 
-// 轮播切镜过渡：取消旧动画后由切换方向平滑推入新主推文案与产品图
+// 快速切换时先取消上一段动画，避免多次写入同一元素的位移。
 function animateHeroSlideTransition() {
   if (reducedMotion.value || !heroIntroPlayed) return
   const dir = slideDirection.value >= 0 ? 1 : -1
@@ -532,7 +529,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="pageRef" class="home-page home-lab-theme" :class="{ 'is-dark': theme === 'dark' }">
-    <!-- 区域 1：工业精密实验室首屏旗舰展示舞台 -->
     <section
       class="billboard"
       aria-roledescription="carousel"
@@ -565,7 +561,6 @@ onBeforeUnmount(() => {
                 {{ activeHero.summary }}
               </p>
 
-              <!-- 实装后端 DeviceBriefVO.specs 前 3 项核心规格遥测条 -->
               <dl v-if="activeHeroSpecs.length" class="hero-telemetry" data-hero-stagger>
                 <div v-for="spec in activeHeroSpecs" :key="spec.key" class="telemetry-cell">
                   <dt>{{ spec.key }}</dt>
@@ -640,7 +635,6 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 底部精密缩略切换条（所有交互热区 >= 44px） -->
           <div v-if="heroSlides.length > 1" class="billboard-dock" data-hero-stagger>
             <nav class="dock-tabs" aria-label="切换主推机型">
               <button
@@ -709,7 +703,6 @@ onBeforeUnmount(() => {
     </section>
 
     <div class="page-container home-shelves">
-      <!-- 区域 2：紧凑品类标尺条（取代旧版占高过大的方块网格） -->
       <section class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
         <div class="section-header">
           <div class="section-heading-group">
@@ -739,7 +732,6 @@ onBeforeUnmount(() => {
         </ul>
       </section>
 
-      <!-- 区域 3：热门榜单重构（品类实时切换 + 首屏去重 + 非对称焦点排布） -->
       <section class="home-section hot-board-section" aria-labelledby="home-hot" data-lab-reveal>
         <div class="section-header hot-board-header">
           <div class="section-heading-group">
@@ -778,7 +770,6 @@ onBeforeUnmount(() => {
           <button type="button" @click="selectHotCategory(activeHotCategory)">重新加载</button>
         </p>
         <div v-else-if="hotLeadEntry" class="hot-board-grid">
-          <!-- 左侧焦点主推卡 -->
           <article class="hot-lead-card">
             <div class="hot-lead-head">
               <span class="rank-pill">NO.{{ padTwo(hotLeadEntry.rank) }}</span>
@@ -840,7 +831,6 @@ onBeforeUnmount(() => {
             </div>
           </article>
 
-          <!-- 右侧 2x3 精密排行卡片矩阵 -->
           <ol v-if="hotRestEntries.length" class="hot-sub-grid">
             <li v-for="entry in hotRestEntries" :key="entry.device.id" class="hot-sub-card">
               <span class="sub-rank-num" aria-hidden="true">{{ padTwo(entry.rank) }}</span>
@@ -887,12 +877,10 @@ onBeforeUnmount(() => {
         <p v-else class="empty-text">当前品类暂无热门设备</p>
       </section>
 
-      <!-- 区域 4：同品类旗舰快比（纯前端自动配对，直达 /compare） -->
       <div data-lab-reveal>
         <QuickCompareStrip :devices="comparePool" :loading="loading" />
       </div>
 
-      <!-- 区域 5：最新机型（保留全页唯一的横向设备轨道，彻底消除双轨疲劳） -->
       <div class="latest-rail-wrap" data-lab-reveal>
         <ContentRail
           title="最新机型"
@@ -911,7 +899,6 @@ onBeforeUnmount(() => {
         </ContentRail>
       </div>
 
-      <!-- 区域 6：品牌矩阵（双排边缘渐隐慢速标尺墙，悬停或聚焦即停，减弱动效自动回退静轨） -->
       <section class="home-section brand-wall-section" aria-labelledby="home-brands" data-lab-reveal>
         <div class="section-header">
           <div class="section-heading-group">
@@ -1047,7 +1034,6 @@ onBeforeUnmount(() => {
         <p v-else class="empty-text">暂无品牌数据</p>
       </section>
 
-      <!-- 区域 7：精选评测（1 主推 + 2 侧栏不对称杂志网格，适配 160x212 竖版白底实拍图不裁切） -->
       <section
         v-if="loading || featuredArticles.length"
         class="home-section editorial-section"
@@ -1150,7 +1136,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 首页专属：工业精密实验室风双主题 Token（冷灰纸底 / 石墨碳黑 + 精密实验室钴蓝） */
 .home-lab-theme {
   --font-mono: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --bg-page: #f2f3f5;
@@ -1212,9 +1197,7 @@ onBeforeUnmount(() => {
   filter: contrast(1.03);
 }
 
-/* =========================================================
-   区域 1：首屏旗舰舞台（MotionSites 工艺 + Three.js + GSAP）
-   ========================================================= */
+/* 首屏轮播 */
 .billboard {
   position: relative;
   margin-block-start: calc(-1 * var(--header-height));
@@ -1306,7 +1289,6 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* 遵循项目规范：中文主标题不使用负 letter-spacing */
 .hero-title {
   font-size: clamp(2.125rem, 1.45rem + 2.8vw, 3.75rem);
   font-weight: 800;
@@ -1380,7 +1362,6 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   font-size: clamp(1.25rem, 1rem + 0.6vw, 1.55rem);
   font-weight: 700;
-  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1658,9 +1639,7 @@ onBeforeUnmount(() => {
   background: var(--bg-surface-muted);
 }
 
-/* =========================================================
-   公共货架标题标尺与容器节奏
-   ========================================================= */
+/* 首页区块布局 */
 .home-shelves {
   padding-block-start: 2.25rem;
 }
@@ -1692,9 +1671,7 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* =========================================================
-   区域 2：紧凑品类标尺条
-   ========================================================= */
+/* 品类导航 */
 .category-ruler {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1771,9 +1748,7 @@ onBeforeUnmount(() => {
   border-radius: 0;
 }
 
-/* =========================================================
-   区域 3：热门榜单重构（品类 Tab + 非对称焦点网格）
-   ========================================================= */
+/* 热门榜单 */
 .hot-board-header {
   flex-wrap: wrap;
   align-items: center;
@@ -2120,9 +2095,7 @@ onBeforeUnmount(() => {
   min-block-size: 7.5rem;
 }
 
-/* =========================================================
-   区域 5：最新机型（保留唯一横向设备轨道）
-   ========================================================= */
+/* 最新机型 */
 .latest-rail-wrap :deep(.rail-section) {
   margin-block-end: 3rem;
 }
@@ -2155,9 +2128,7 @@ onBeforeUnmount(() => {
   scroll-snap-align: start;
 }
 
-/* =========================================================
-   区域 6：品牌矩阵（双排慢速边缘渐隐标尺墙）
-   ========================================================= */
+/* 品牌列表 */
 .brand-header-actions {
   display: flex;
   align-items: center;
@@ -2269,9 +2240,7 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-/* =========================================================
-   区域 7：精选评测（1 主推 + 2 副栏不对称编辑网格）
-   ========================================================= */
+/* 精选评测 */
 .editorial-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);

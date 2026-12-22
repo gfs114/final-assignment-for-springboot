@@ -511,6 +511,7 @@ export function createZhangRunEngine(canvas, options = {}) {
     }
   }
 
+  // 按角色姿势和障碍物类型内缩碰撞框，命中后立即停用该对象，防止重复结算。
   function checkCollisions() {
     const box = getPlayerDrawBox()
     const px = box.x + 6
@@ -893,6 +894,7 @@ export function createZhangRunEngine(canvas, options = {}) {
     render()
   }
 
+  // 切到后台时重置帧计时并暂停音乐，回来后仍尊重静音设置。
   function handleVisibilityChange() {
     if (state.gameState !== 'playing') return
     if (document.hidden) {

@@ -23,3 +23,6 @@ Thumbs.db
 .workbuddy/
 backend/storage/uploads/*
 !backend/storage/uploads/.gitkeep
+backend/storage/ai/
+design-previews/
+docs/superpowers/

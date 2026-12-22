@@ -8,7 +8,7 @@ import lombok.Data;
 public class UserRoleDTO {
 
     @NotBlank(message = "角色不能为空")
-    @Pattern(regexp = "^(USER|ADMIN)$", message = "角色仅允许 USER 或 ADMIN")
+    @Pattern(regexp = "^(USER|REVIEWER|ADMIN)$", message = "角色仅允许 USER、REVIEWER 或 ADMIN")
     private String role;
 
 }

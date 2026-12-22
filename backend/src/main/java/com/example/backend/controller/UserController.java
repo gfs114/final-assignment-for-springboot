@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 个人资料和密码操作使用当前登录身份，退出时只撤销请求携带的会话。 */
 @RestController
 @RequestMapping("/api/user")
 @RequiredArgsConstructor

@@ -28,8 +28,6 @@ public class DeviceSku {
 
     private BigDecimal priceValue;
 
-    private Long zolId;
-
     private Integer sortOrder;
 
 }

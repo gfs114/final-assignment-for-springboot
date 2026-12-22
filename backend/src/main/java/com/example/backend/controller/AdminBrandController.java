@@ -2,6 +2,7 @@ package com.example.backend.controller;
 
 import com.example.backend.common.JsonResult;
 import com.example.backend.common.PageVO;
+import com.example.backend.dto.BrandPageQueryDTO;
 import com.example.backend.dto.BrandSaveDTO;
 import com.example.backend.service.BrandService;
 import com.example.backend.vo.BrandTreeVO;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -30,11 +31,9 @@ public class AdminBrandController {
     private final BrandService brandService;
 
     @GetMapping
-    public JsonResult<PageVO<BrandTreeVO>> listBrands(
-            @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "100") int pageSize,
-            @RequestParam(required = false) String keyword) {
-        return JsonResult.success("查询成功", brandService.pageAdminBrands(pageNum, pageSize, keyword));
+    public JsonResult<PageVO<BrandTreeVO>> listBrands(@Valid @ModelAttribute BrandPageQueryDTO query) {
+        return JsonResult.success("查询成功", brandService.pageAdminBrands(
+                query.getPageNum(), query.getPageSize(), query.getKeyword()));
     }
 
     @PostMapping

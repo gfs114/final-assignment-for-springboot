@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession } from '../api/auth.js'
-import { getUserInfo, isLoggedIn } from '../utils/auth.js'
+import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/auth.js'
 
 const whitePass = ['/', '/devices', '/category', '/device', '/compare', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 
@@ -72,6 +72,21 @@ const routes = [
     meta: { title: '我的' }
   },
   {
+    path: '/creator',
+    component: () => import('../views/creator/CreatorCenterView.vue'),
+    meta: { title: '创作中心' }
+  },
+  {
+    path: '/creator/editor',
+    component: () => import('../views/creator/CreatorEditorView.vue'),
+    meta: { title: '新建稿件 · 编稿室', standalone: true }
+  },
+  {
+    path: '/creator/editor/:id',
+    component: () => import('../views/creator/CreatorEditorView.vue'),
+    meta: { title: '编辑稿件 · 编稿室', standalone: true }
+  },
+  {
     path: '/admin',
     component: () => import('../components/layout/AdminLayout.vue'),
     meta: { title: '后台管理', roles: ['ADMIN'] },
@@ -87,6 +102,11 @@ const routes = [
         meta: { title: '设备管理' }
       },
       {
+        path: 'corrections',
+        component: () => import('../views/admin/AdminCorrectionsView.vue'),
+        meta: { title: '审核中心' }
+      },
+      {
         path: 'brands',
         component: () => import('../views/admin/AdminBrandsView.vue'),
         meta: { title: '品牌管理' }
@@ -100,6 +120,11 @@ const routes = [
         path: 'users',
         component: () => import('../views/admin/AdminUsersView.vue'),
         meta: { title: '用户管理' }
+      },
+      {
+        path: 'ai',
+        component: () => import('../views/admin/AdminAiView.vue'),
+        meta: { title: 'AI 管理' }
       }
     ]
   },
@@ -128,6 +153,7 @@ const router = createRouter({
 
 // 全局前置守卫：校验访客页、登录态以及后台 ADMIN 角色，404 兜底路由不拦截
 router.beforeEach(async (to) => {
+  if (!isLoggedIn.value) syncAuthFromStorage()
   if (to.meta.roles && isLoggedIn.value) await refreshSession()
   if (to.meta.guestOnly && isLoggedIn.value) return '/'
   if (!isWhitePass(to.path) && !isLoggedIn.value && to.name !== 'not-found') {

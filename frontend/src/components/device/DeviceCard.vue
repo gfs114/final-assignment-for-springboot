@@ -18,7 +18,7 @@ const props = defineProps({
     default: 'grid',
     validator: (value) => ['grid', 'list'].includes(value)
   },
-  // catalog 变体专用于 /devices 目录页的 Apple Liquid Glass 开放展台风格，避免波及其他复用页
+  // 目录页与详情页的推荐区共用 catalog 样式，其余页面保留原版。
   variant: {
     type: String,
     default: 'default',
@@ -716,7 +716,6 @@ async function toggleFavorite() {
   color: var(--alg-text, #1d1d1f);
   font-size: 1rem;
   font-weight: 700;
-  letter-spacing: -0.015em;
 }
 
 .device-card.is-catalog .compare-toggle {

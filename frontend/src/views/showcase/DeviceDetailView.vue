@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Link } from '@element-plus/icons-vue'
+import { ArrowRight, Link, Plus, Remove, Star, StarFilled } from '@element-plus/icons-vue'
+import GlassSurface from '../../components/layout/GlassSurface.vue'
+import { theme } from '../../utils/theme.js'
 import { getDeviceBySlug } from '../../api/device.js'
 import { addFavorite, checkFavorite, removeFavorite } from '../../api/favorite.js'
 import { isLoggedIn } from '../../utils/auth.js'
 import { addToCompare, isInCompare, removeFromCompare } from '../../utils/compare.js'
-import { resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
+import { favoriteMutationSeq, resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
 import { addRecentView, clearRecentViews, recentViews } from '../../utils/recentViews.js'
 import {
   ARTICLE_CATEGORY_MAP,
@@ -19,6 +21,7 @@ import {
 import ContentRail from '../../components/layout/ContentRail.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import SpecsTable from '../../components/device/SpecsTable.vue'
+import CorrectionForm from '../../components/device/CorrectionForm.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,6 +35,7 @@ const favorited = ref(false)
 const favoriteBusy = ref(false)
 const failedChipImages = ref(new Set())
 const selectedSkuIndex = ref(0)
+const correctionFormRef = ref(null)
 
 let requestSeq = 0
 let favoriteSeq = 0
@@ -77,7 +81,7 @@ async function refreshFavorite() {
     if (seq !== favoriteSeq) return
     if (!isLoggedIn.value || device.value?.id !== deviceId) return
     favorited.value = Boolean(result?.favorited)
-    setCachedFavorite(deviceId, favorited.value)
+    setCachedFavorite(deviceId, favorited.value, { notify: false })
   } catch {
     if (seq !== favoriteSeq) return
     if (device.value?.id === deviceId) favorited.value = false
@@ -128,6 +132,18 @@ watch(() => route.params.slug, (slug) => {
   if (typeof slug === 'string' && slug) load(slug)
 }, { immediate: true })
 
+// 切换机型时需等新表单挂载，不能由旧机型的表单消费跳转标记。
+watch([correctionFormRef, () => route.query.openCorrection], ([form, flag]) => {
+  if (form && flag === '1' && device.value?.slug === route.params.slug) form.show()
+}, { flush: 'post' })
+
+function onCorrectionOpened(deviceId) {
+  if (route.query.openCorrection !== '1' || device.value?.id !== deviceId || device.value.slug !== route.params.slug) return
+  const query = { ...route.query }
+  delete query.openCorrection
+  router.replace({ path: route.path, query, hash: route.hash })
+}
+
 watch(isLoggedIn, (logged) => {
   if (!device.value) return
   if (logged) {
@@ -136,6 +152,12 @@ watch(isLoggedIn, (logged) => {
     favoriteSeq += 1
     favorited.value = false
   }
+})
+
+// AI 操作卡片或设备列表卡片修改收藏后，即时同步当前详情页星标状态。
+watch(favoriteMutationSeq, () => {
+  if (!device.value || !isLoggedIn.value) return
+  favorited.value = resolveFavorited(device.value)
 })
 
 onBeforeUnmount(() => {
@@ -200,7 +222,7 @@ function onChipImageError(id) {
 </script>
 
 <template>
-  <div class="detail-page">
+  <div class="catalog-shell product-page detail-page" :class="{ 'is-dark': theme === 'dark' }">
     <div v-if="loading" class="page-container">
       <div class="detail-skeleton" aria-hidden="true">
         <div class="skeleton-hero"></div>
@@ -220,33 +242,45 @@ function onChipImageError(id) {
     </div>
     <template v-else-if="device">
       <section class="detail-spotlight">
-        <div class="spotlight-backdrop" aria-hidden="true"></div>
         <div class="spotlight-inner">
           <nav class="brand-path" aria-label="品牌归属">
-            <template v-for="(name, index) in brandPath" :key="name">
-              <span v-if="index > 0" class="path-sep" aria-hidden="true">/</span>
+            <router-link to="/devices">全部机型</router-link>
+            <template v-for="name in brandPath" :key="name">
+              <el-icon aria-hidden="true"><ArrowRight /></el-icon>
               <router-link :to="brandLink(name)">{{ name }}</router-link>
             </template>
+            <span v-if="device.released" class="hero-released">{{ device.released }} 发布</span>
           </nav>
           <div class="detail-hero">
             <div class="hero-media">
               <img
                 v-if="imageUrl && !imageFailed"
                 class="product-stage-img"
+                fetchpriority="high"
                 :src="imageUrl"
                 :alt="device.name"
                 @error="imageFailed = true"
               >
               <span v-else class="media-fallback">暂无图片</span>
+              <button
+                type="button"
+                class="hero-favorite"
+                :disabled="favoriteBusy"
+                :aria-pressed="favorited"
+                @click="toggleFavorite"
+              >
+                <GlassSurface />
+                <el-icon aria-hidden="true"><StarFilled v-if="favorited" /><Star v-else /></el-icon>
+                {{ favorited ? '已收藏' : '收藏' }}
+              </button>
             </div>
             <div class="hero-info">
               <h1 class="hero-name">{{ device.name }}</h1>
               <div class="hero-price-row">
-                <p class="hero-price">{{ priceText }}</p>
+                <p class="hero-price" aria-live="polite">{{ priceText }}</p>
                 <span v-if="activeSkuLabel" class="hero-sku-tag">{{ activeSkuLabel }}</span>
                 <span v-if="basePriceHint" class="hero-base-price">全系 {{ basePriceHint }}</span>
               </div>
-              <p v-if="device.released" class="hero-released">{{ device.released }} 发布</p>
               <p v-if="brandNote" class="brand-note">{{ brandNote }}</p>
               <p v-if="device.summary" class="hero-summary">{{ device.summary }}</p>
               <div v-if="skus.length" class="sku-picker" role="group" aria-label="选择配置版本与对应价格">
@@ -273,14 +307,10 @@ function onChipImageError(id) {
                   class="primary-action"
                   :aria-pressed="inCompare"
                   @click="toggleCompare"
-                >{{ inCompare ? '移出对比' : '加入对比' }}</button>
-                <button
-                  type="button"
-                  class="secondary-action"
-                  :disabled="favoriteBusy"
-                  :aria-pressed="favorited"
-                  @click="toggleFavorite"
-                >{{ favorited ? '已收藏' : '收藏' }}</button>
+                >
+                  <el-icon aria-hidden="true"><Remove v-if="inCompare" /><Plus v-else /></el-icon>
+                  {{ inCompare ? '移出对比' : '加入对比' }}
+                </button>
                 <button
                   type="button"
                   class="secondary-action copy-link-action"
@@ -297,7 +327,10 @@ function onChipImageError(id) {
 
       <div class="page-container detail-body">
         <section class="detail-section" aria-labelledby="detail-specs">
-          <h2 id="detail-specs">规格参数</h2>
+          <div class="specs-heading">
+            <h2 id="detail-specs">规格参数</h2>
+            <CorrectionForm ref="correctionFormRef" :key="device.id" :device-id="device.id" @opened="onCorrectionOpened" />
+          </div>
           <SpecsTable :specs="device.specs" :caption="`${device.name} 规格参数`" />
         </section>
 
@@ -332,7 +365,7 @@ function onChipImageError(id) {
           aria-label="关联机型横向列表"
         >
           <ul class="rail-list">
-            <DeviceCard v-for="item in relatedDevices" :key="item.id" :device="item" />
+            <DeviceCard v-for="item in relatedDevices" :key="item.id" :device="item" variant="catalog" />
           </ul>
         </ContentRail>
 
@@ -357,7 +390,7 @@ function onChipImageError(id) {
           aria-label="同类推荐横向列表"
         >
           <ul class="rail-list">
-            <DeviceCard v-for="item in similarDevices" :key="item.id" :device="item" />
+            <DeviceCard v-for="item in similarDevices" :key="item.id" :device="item" variant="catalog" />
           </ul>
         </ContentRail>
 
@@ -372,7 +405,7 @@ function onChipImageError(id) {
             <button type="button" class="clear-recent-btn" @click="clearRecentViews">清空</button>
           </template>
           <ul class="rail-list">
-            <DeviceCard v-for="item in visibleRecentViews" :key="item.id" :device="item" />
+            <DeviceCard v-for="item in visibleRecentViews" :key="item.id" :device="item" variant="catalog" />
           </ul>
         </ContentRail>
       </div>
@@ -380,263 +413,222 @@ function onChipImageError(id) {
   </div>
 </template>
 
+<style scoped src="../../assets/catalog-theme.css"></style>
 <style scoped>
-.detail-spotlight {
-  position: relative;
-  overflow: clip;
-  border-block-end: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
-}
-
-.spotlight-backdrop {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(
-      ellipse 55% 90% at 24% 50%,
-      color-mix(in srgb, var(--color-primary) 16%, transparent),
-      transparent 70%
-    ),
-    linear-gradient(
-      to top,
-      var(--bg-page) 0%,
-      transparent 32%
-    );
-  pointer-events: none;
+.spotlight-inner, .detail-body {
+  width: var(--product-width);
+  margin-inline: auto;
+  padding-inline: var(--page-gutter);
 }
 
 .spotlight-inner {
-  position: relative;
-  z-index: 1;
-  width: min(100%, var(--container-max));
-  margin-inline: auto;
-  padding: 1.5rem 1.75rem 2.25rem;
+  padding-block: 1.625rem var(--section-space);
 }
 
-.detail-body {
-  padding-block-start: 1.5rem;
+.brand-path, .brand-path a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--alg-text-2);
+  font-size: 0.875rem;
 }
 
 .brand-path {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-  margin-block-end: 1.25rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  margin-block-end: 1.625rem;
 }
 
 .brand-path a {
-  min-inline-size: 0;
-  color: var(--text-secondary);
   text-decoration: none;
-  overflow-wrap: break-word;
-  transition: color var(--dur-fast) ease;
+  overflow-wrap: anywhere;
 }
 
-.path-sep {
-  color: var(--text-muted);
+.brand-path .el-icon {
+  font-size: 0.75rem;
+}
+
+.hero-released {
+  margin-inline-start: auto;
 }
 
 .detail-hero {
   display: grid;
-  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
-  gap: 2.25rem;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 5rem);
   align-items: center;
 }
 
 .hero-media {
   position: relative;
-  display: block;
-  inline-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 0;
-  aspect-ratio: 4 / 3;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-image-stage);
-  box-shadow: var(--shadow-md);
-  overflow: clip;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.12;
+  border-radius: clamp(1.5rem, 2.5vw, 2rem);
+  background: var(--alg-stage);
 }
 
 .hero-media img {
   position: absolute;
-  inset: 1rem;
-  inline-size: calc(100% - 2rem);
-  block-size: calc(100% - 2rem);
-  border-radius: var(--radius-sm);
+  filter: none;
+  width: 84%;
+  height: 81%;
   object-fit: contain;
+  mix-blend-mode: multiply;
 }
 
 .media-fallback {
+  display: grid;
   position: absolute;
   inset: 0;
-  display: grid;
   place-items: center;
-  padding: 0.5rem;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+  color: #5c5c61;
+  font-size: 0.9375rem;
 }
 
+/* 玻璃只覆盖悬浮收藏操作，产品图保持原始比例。 */
+.hero-favorite {
+  position: absolute;
+  isolation: isolate;
+  top: 1rem;
+  right: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2.75rem;
+  padding: 0 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--alg-text);
+  border-radius: 99px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: transform 120ms var(--alg-ease-out);
+  --glass-tint: var(--alg-glass-btn);
+}
+
+.hero-favorite .el-icon { font-size: 1.25rem; }
+.hero-favorite[aria-pressed="true"] { color: var(--alg-accent-ink); }
+.hero-favorite:disabled { opacity: 0.65; }
+
 .hero-info {
-  display: grid;
-  gap: 0.75rem;
-  align-content: start;
-  min-inline-size: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .hero-name {
-  font-size: clamp(1.75rem, 1.35rem + 1.8vw, 2.75rem);
-  font-weight: 800;
-  line-height: 1.16;
-  overflow-wrap: break-word;
+  font-size: clamp(2.25rem, 3.7vw, 3.625rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0;
 }
 
 .hero-price-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.375rem 0.75rem;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+  margin-block: 1rem 1.25rem;
 }
 
 .hero-price {
-  color: var(--color-primary-ink);
-  font-size: 1.625rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: break-word;
-}
-
-.hero-sku-tag {
-  padding: 0.15rem 0.5rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
-  color: var(--text-primary);
-  font-size: var(--text-xs);
+  color: var(--alg-text);
+  font-size: clamp(1.5rem, 2vw, 1.875rem);
   font-weight: 600;
 }
 
-.hero-base-price {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
+.hero-sku-tag, .hero-base-price, .brand-note {
+  font-size: 0.875rem;
+  color: var(--alg-text-2);
+}
+
+.hero-sku-tag {
+  padding: 0.25rem 0.625rem;
+  border-radius: 99px;
+  background: var(--alg-band-alt);
+  color: var(--alg-text-body);
+}
+
+.brand-note { margin-block-end: 0.625rem; }
+
+.hero-summary {
+  color: var(--alg-text-body);
+  font-size: 1rem;
+  line-height: 1.75;
+  text-wrap: pretty;
 }
 
 .sku-picker {
-  display: grid;
-  gap: 0.5rem;
-  margin-block-start: 0.25rem;
+  margin-block-start: 1.75rem;
 }
 
 .sku-picker-label {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  margin-block-end: 0.625rem;
+  font-weight: 600;
 }
 
 .sku-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
-  gap: 0.5rem;
-  max-block-size: 15.5rem;
-  padding-inline-end: 0.125rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  margin: -0.25rem;
+  padding: 0.25rem;
+  max-height: 16.5rem;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .sku-option {
-  display: grid;
-  align-content: space-between;
+  display: flex;
+  flex-direction: column;
   gap: 0.25rem;
-  min-inline-size: 0;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  padding: 0.75rem 0.875rem;
+  min-width: 0;
+  border: 1px solid var(--alg-control-border);
+  background: transparent;
+  border-radius: 0.9375rem;
+  color: var(--alg-text);
   text-align: start;
-  transition: transform var(--dur-press) var(--ease-out);
+  transition: transform 120ms var(--alg-ease-out), border-color 160ms, background-color 160ms;
 }
 
 .sku-option.active {
-  border-color: var(--color-selection);
-  background: var(--color-selection-surface);
-  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  border-color: var(--alg-accent);
+  background: var(--alg-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--alg-accent);
 }
 
-.sku-option:active {
-  transform: scale(0.98);
+.sku-option:active, .hero-favorite:active {
+  transform: scale(0.97);
 }
 
 .sku-mem {
-  font-size: var(--text-sm);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: break-word;
+  font-size: 0.9375rem;
+  font-weight: 600;
 }
 
-.sku-edition {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: 1.35;
-  overflow-wrap: break-word;
+.sku-edition, .sku-price {
+  color: var(--alg-text-2);
+  font-size: 0.8125rem;
 }
 
-.sku-option.active .sku-edition {
-  color: var(--text-secondary);
-}
-
-.sku-price {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.sku-option.active .sku-price {
-  color: var(--color-selection-strong);
-}
-
-.hero-released {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.brand-note {
-  max-inline-size: 65ch;
-  padding: 0.625rem 0.875rem;
-  border-inline-start: 3px solid var(--color-primary);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: color-mix(in srgb, var(--bg-surface-muted) 80%, transparent);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-}
-
-.hero-summary {
-  max-inline-size: 65ch;
-  color: var(--text-secondary);
-  font-size: var(--text-base);
-  line-height: 1.7;
-  overflow-wrap: break-word;
-  text-wrap: pretty;
-}
+.sku-price { margin-block-start: auto; }
+.sku-option.active .sku-price { color: var(--alg-accent-ink); }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  margin-block-start: 0.5rem;
+  margin-block-start: 1.875rem;
 }
 
-.copy-link-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
+.hero-actions .primary-action {
+  flex: 1;
+  max-width: 18rem;
+}
+
+.hero-actions button {
+  min-height: 3rem;
 }
 
 .clear-recent-btn {
@@ -658,21 +650,44 @@ function onChipImageError(id) {
   outline-offset: 2px;
 }
 
-.detail-section {
-  margin-block-start: 2.25rem;
+.detail-body {
+  padding-block-start: 0;
+}
+
+.detail-section, .detail-rail {
+  margin-block: var(--section-space) 0;
 }
 
 .detail-section:first-child {
-  margin-block-start: 0.5rem;
+  background: var(--alg-band-alt);
+  box-shadow: 0 0 0 100vmax var(--alg-band-alt);
+  clip-path: inset(0 -100vmax);
+  margin-block-start: 0;
+  padding-block: clamp(2rem, 4.5vw, 3.75rem);
 }
 
-.detail-section h2 {
-  margin-block-end: 1rem;
+.detail-section h2, .detail-rail :deep(h2) {
+  font-size: clamp(1.5rem, 2.4vw, 2rem);
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
-.detail-rail {
-  margin-block-start: 2.25rem;
-  margin-block-end: 0;
+.detail-section h2, .specs-heading {
+  margin-block-end: 1.25rem;
+}
+
+.specs-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.specs-heading h2 { margin: 0; }
+.specs-heading :deep(.correction-button) {
+  background: var(--alg-canvas);
+  border-color: var(--alg-hairline);
+  font-weight: 500;
 }
 
 .rail-list {
@@ -698,16 +713,10 @@ function onChipImageError(id) {
   display: grid;
   gap: 0.375rem;
   min-inline-size: 0;
-  padding: 0.75rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  padding: 0.25rem;
   color: var(--text-primary);
   text-decoration: none;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--alg-ease-out);
 }
 
 .chip-card:active {
@@ -726,6 +735,7 @@ function onChipImageError(id) {
 
 .chip-media img {
   position: absolute;
+  mix-blend-mode: multiply;
   inset: 0.375rem;
   inline-size: calc(100% - 0.75rem);
   block-size: calc(100% - 0.75rem);
@@ -816,15 +826,24 @@ function onChipImageError(id) {
 }
 
 @media (max-width: 50rem) {
-  .spotlight-inner {
-    padding: 1rem 0.875rem 1.75rem;
-  }
-
-  .detail-hero,
-  .detail-skeleton {
+  .spotlight-inner { padding-block-start: 1rem; }
+  .brand-path { margin-block-end: 1rem; }
+  .detail-hero, .detail-skeleton {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.25rem;
+    gap: 1.625rem;
   }
+  .hero-media {
+    aspect-ratio: auto;
+    height: clamp(15rem, 70vw, 23rem);
+  }
+  .hero-favorite {
+    top: 0.75rem;
+    right: 0.75rem;
+    padding-inline: 0.75rem;
+  }
+  .hero-name { font-size: clamp(2rem, 6vw, 2.625rem); }
+  .hero-actions .primary-action { max-width: none; }
+  .hero-actions button { padding-inline: 0.875rem; }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -839,8 +858,7 @@ function onChipImageError(id) {
 
   .chip-card:hover {
     transform: translateY(-3px);
-    border-color: var(--color-primary);
-    box-shadow: var(--shadow-sm);
+    color: var(--alg-accent-ink);
   }
 
   .article-item:hover,
@@ -850,11 +868,13 @@ function onChipImageError(id) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hero-favorite,
   .chip-card,
   .sku-option {
     transition-property: opacity;
   }
 
+  .hero-favorite:active,
   .chip-card:hover,
   .chip-card:active,
   .sku-option:active {

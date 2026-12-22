@@ -2,14 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  ArrowDown, Cellphone, Check, House, Menu, Moon, Reading, Search as SearchIcon,
+  ArrowDown, Cellphone, Check, EditPen, House, Menu, Moon, Reading, Search as SearchIcon,
   Setting, Sunny, Switch, SwitchButton, Trophy, User
 } from '@element-plus/icons-vue'
 import { authState, isAdmin, isLoggedIn } from '../../utils/auth.js'
 import { theme, toggleTheme } from '../../utils/theme.js'
 import { signOut as signOutSession } from '../../api/auth.js'
 import { pageDevices } from '../../api/device.js'
-import { normalizeAssetUrl } from '../../utils/format.js'
+import { DEVICE_KEYWORD_LIMIT, normalizeAssetUrl, normalizeDeviceKeyword } from '../../utils/format.js'
 import GlassSurface from './GlassSurface.vue'
 
 const RECENT_SEARCH_KEY = 'recentSearches'
@@ -18,7 +18,7 @@ const SUGGEST_DEBOUNCE_MS = 300
 
 const route = useRoute()
 const router = useRouter()
-const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+const keyword = ref(normalizeDeviceKeyword(route.query.keyword))
 const scrolled = ref(false)
 const searchWrapRef = ref(null)
 const searchInputRef = ref(null)
@@ -39,7 +39,7 @@ let suggestSeq = 0
 
 const isHeroRoute = computed(() => route.path === '/')
 const isOverlay = computed(() => isHeroRoute.value && !scrolled.value)
-const trimmedKeyword = computed(() => keyword.value.trim())
+const trimmedKeyword = computed(() => normalizeDeviceKeyword(keyword.value))
 const isRecentMode = computed(() => !trimmedKeyword.value)
 const showDropdown = computed(() => (
   dropdownOpen.value && (Boolean(trimmedKeyword.value) || recentSearches.value.length > 0)
@@ -88,8 +88,8 @@ function readRecentSearches() {
       return []
     }
     return parsed
-      .filter((item) => typeof item === 'string' && item.trim())
-      .map((item) => item.trim())
+      .map(normalizeDeviceKeyword)
+      .filter(Boolean)
       .slice(0, MAX_RECENT_SEARCHES)
   } catch {
     try {
@@ -136,6 +136,7 @@ function closeDropdown() {
   activeIndex.value = -1
 }
 
+// 防抖等待期间输入仍会变化，序号和关键词都匹配时才能回填联想结果。
 async function fetchSuggestions(queryText) {
   const seq = ++suggestSeq
   suggestions.value = []
@@ -186,6 +187,7 @@ function onSearchFocus() {
   }
 }
 
+// 快捷键聚焦搜索框后，部分浏览器还会把这次按下的斜杠写入输入框。
 function onSearchBeforeInput(event) {
   if (suppressShortcutSlash && event.data === '/') {
     event.preventDefault()
@@ -235,6 +237,8 @@ function selectOption(option) {
 }
 
 function onSearchKeydown(event) {
+  // 输入法选词时，方向键和回车交由输入法处理。
+  if (event.isComposing || event.keyCode === 229) return
   suppressShortcutSlash = false
   if (event.key === 'Escape') {
     if (showDropdown.value) {
@@ -263,6 +267,7 @@ function onSearchKeydown(event) {
     if (option) {
       event.preventDefault()
       event.stopPropagation()
+      // 同一次回车可能继续触发表单提交，避免重复跳转。
       justSelectedOnEnter = true
       if (enterSelectTimer !== null) window.clearTimeout(enterSelectTimer)
       enterSelectTimer = window.setTimeout(() => {
@@ -306,7 +311,7 @@ function onDocumentPointerdown(event) {
 }
 
 watch(() => route.query.keyword, (value) => {
-  keyword.value = typeof value === 'string' ? value : ''
+  keyword.value = normalizeDeviceKeyword(value)
 })
 
 watch(() => route.fullPath, () => {
@@ -340,26 +345,34 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerdown)
 })
 
-const links = [
-  { path: '/', label: '首页', icon: House, match: (path) => path === '/' },
-  {
-    path: '/devices',
-    label: '全部机型',
-    icon: Cellphone,
-    match: (path) => path.startsWith('/devices')
-      || path.startsWith('/device/')
-      || path.startsWith('/category/')
-  },
-  {
-    path: '/annual-2026',
-    label: '2026年度手机',
-    icon: Trophy,
-    match: (path) => path === '/annual-2026'
-  },
-  { path: '/compare', label: '参数对比', icon: Switch, match: (path) => path === '/compare' },
-  { path: '/articles', label: '评测资讯', icon: Reading, match: (path) => path.startsWith('/articles') || path.startsWith('/article/') },
-  { path: '/mine', label: '我的', icon: User, match: (path) => path === '/mine' }
-]
+const links = computed(() => {
+  const items = [
+    { path: '/', label: '首页', icon: House, match: (path) => path === '/' },
+    {
+      path: '/devices',
+      label: '全部机型',
+      icon: Cellphone,
+      match: (path) => path.startsWith('/devices')
+        || path.startsWith('/device/')
+        || path.startsWith('/category/')
+    },
+    {
+      path: '/annual-2026',
+      label: '2026年度手机',
+      icon: Trophy,
+      featured: true,
+      match: (path) => path === '/annual-2026'
+    },
+    { path: '/compare', label: '参数对比', icon: Switch, match: (path) => path === '/compare' },
+    { path: '/articles', label: '评测资讯', icon: Reading, match: (path) => path.startsWith('/articles') || path.startsWith('/article/') }
+  ]
+  // 创作中心仅在用户已登录时展示，未登录访客不显示入口
+  if (isLoggedIn.value) {
+    items.push({ path: '/creator', label: '创作中心', icon: EditPen, match: (path) => path.startsWith('/creator') })
+  }
+  items.push({ path: '/mine', label: '我的', icon: User, match: (path) => path === '/mine' })
+  return items
+})
 
 function handleFormSubmit() {
   if (justSelectedOnEnter) {
@@ -377,7 +390,7 @@ function handleFormSubmit() {
 }
 
 function submitSearch() {
-  const value = keyword.value.trim()
+  const value = trimmedKeyword.value
   if (value) recordRecentSearch(value)
   closeDropdown()
   router.push({ path: '/devices', query: value ? { keyword: value } : {} })
@@ -401,7 +414,7 @@ function signOut() {
           v-for="link in links"
           :key="link.path"
           :to="link.path"
-          :class="{ active: link.match(route.path) }"
+          :class="{ active: link.match(route.path), 'is-featured': link.featured }"
           :aria-current="link.match(route.path) ? 'page' : undefined"
         >{{ link.label }}</router-link>
       </nav>
@@ -424,6 +437,7 @@ function signOut() {
                 v-for="link in links"
                 :key="link.path"
                 :icon="link.icon"
+                :class="{ 'is-featured': link.featured }"
                 :aria-current="link.match(route.path) ? 'page' : undefined"
                 @click="router.push(link.path)"
               >
@@ -448,7 +462,7 @@ function signOut() {
             aria-controls="header-search-listbox"
             :aria-activedescendant="activeOptionId || undefined"
             autocomplete="off"
-            maxlength="50"
+            :maxlength="DEVICE_KEYWORD_LIMIT"
             placeholder="搜索设备"
             @focus="onSearchFocus"
             @beforeinput="onSearchBeforeInput"
@@ -556,10 +570,13 @@ function signOut() {
               <div class="header-panel nav-popup account-popup">
                 <GlassSurface panel :radius="7" />
                 <el-dropdown-menu class="panel-list">
+                  <el-dropdown-item :icon="EditPen" @click="router.push('/creator')">
+                    创作中心
+                  </el-dropdown-item>
                   <el-dropdown-item v-if="isAdmin" :icon="Setting" @click="router.push('/admin')">
                     后台管理
                   </el-dropdown-item>
-                  <el-dropdown-item :icon="SwitchButton" :divided="isAdmin" @click="signOut">
+                  <el-dropdown-item :icon="SwitchButton" divided @click="signOut">
                     退出登录
                   </el-dropdown-item>
                 </el-dropdown-menu>
@@ -667,6 +684,17 @@ function signOut() {
   font-weight: 700;
 }
 
+.desktop-nav a.is-featured {
+  color: light-dark(#c62828, #ff6b6b);
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-nav a.is-featured:hover {
+    background: light-dark(rgb(198 40 40 / 9%), rgb(255 107 107 / 14%));
+  }
+}
+
 /* 导航和账号菜单都挂在 body 下，只清除这两处弹层的默认底色。 */
 :global(.el-popper.header-nav-popper) {
   background: transparent;
@@ -721,6 +749,11 @@ function signOut() {
   border-radius: 13px;
   color: light-dark(#17181d, #fafafa);
   font-weight: 500;
+}
+
+.nav-popup :deep(.el-dropdown-menu__item.is-featured) {
+  color: light-dark(#c62828, #ff6b6b);
+  font-weight: 600;
 }
 
 .nav-popup :deep(.el-dropdown-menu__item .el-icon) {

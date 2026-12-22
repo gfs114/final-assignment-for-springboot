@@ -134,11 +134,14 @@ function syncPriceText(value) {
   form.price = value === '' || !Number.isFinite(Number(value)) ? '' : `¥${Number(value)}${text.endsWith('起') ? ' 起' : ''}`
 }
 
+// 基础报价与配置报价共用数据库的 DECIMAL(10, 2) 范围，提交前检查原始小数位。
+function validPrice(value) {
+  return /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(String(value)) && Number(value) <= 99999999.99
+}
+
 function validatePriceValue(rule, value, callback) {
-  if (value === '' || value === null || value === undefined) callback()
-  else if (!Number.isFinite(Number(value)) || Number(value) < 0) {
-    callback(new Error('价格数值必须为大于或等于 0 的数字'))
-  } else callback()
+  if (value === '' || value == null || validPrice(value)) callback()
+  else callback(new Error('价格应在 0 至 99999999.99 之间，最多保留两位小数'))
 }
 
 const rules = {
@@ -165,7 +168,7 @@ const rules = {
     { max: 64, message: '根品牌不能超过 64 个字符', trigger: 'blur' }
   ],
   released: [
-    { max: 16, message: '发布年月不能超过 16 个字符', trigger: 'blur' }
+    { pattern: /^[0-9]{4}-(0[1-9]|1[0-2])$/, message: '发布年月格式应为 YYYY-MM', trigger: 'blur' }
   ],
   price: [
     { max: 64, message: '价格文案不能超过 64 个字符', trigger: 'blur' }
@@ -420,8 +423,7 @@ async function openEdit(row) {
       label: isGeneratedLabel(item) ? '' : item.label || '',
       originalLabel: item.label || '',
       price: item.priceValue == null ? item.price || '' : '',
-      priceValue: item.priceValue ?? '',
-      zolId: item.zolId ?? null
+      priceValue: item.priceValue ?? ''
     }))
     specRows.value = Object.entries(detail.specs || {}).map(([key, value]) => ({
       key,
@@ -463,8 +465,7 @@ function addSku() {
     edition: '',
     label: '',
     price: '',
-    priceValue: '',
-    zolId: null
+    priceValue: ''
   })
 }
 
@@ -528,12 +529,11 @@ function buildSkus() {
     labels.add(label)
     let priceValue = null
     if (rawPriceVal !== '') {
-      const parsed = Number(rawPriceVal)
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        ElMessage.error(`配置“${label}”的价格数值不合法`)
+      if (!validPrice(rawPriceVal)) {
+        ElMessage.error(`配置“${label}”的价格应在 0 至 99999999.99 之间，最多保留两位小数`)
         return null
       }
-      priceValue = parsed
+      priceValue = Number(rawPriceVal)
     }
     result.push({
       ram,
@@ -542,7 +542,6 @@ function buildSkus() {
       label,
       price: priceValue != null ? null : (price || null),
       priceValue,
-      zolId: row.zolId ?? null,
       sortOrder: result.length
     })
   }
@@ -731,73 +730,73 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="admin-page">
-    <div class="page-heading">
-      <button type="button" class="primary-action" @click="openCreate">新建设备</button>
-    </div>
-
-    <form class="filters surface-panel" @submit.prevent="search">
-      <div class="filter-field">
-        <label for="device-filter-category">品类</label>
-        <el-select
-          id="device-filter-category"
-          v-model="query.category"
-          :empty-values="[null, undefined]"
-          placeholder="全部品类"
-          @change="search"
-        >
-          <el-option value="" label="全部品类" />
-          <el-option
-            v-for="item in CATEGORY_LIST"
-            :key="item.value"
-            :value="item.value"
-            :label="item.label"
+    <section class="workbench-sheet" aria-label="设备列表">
+      <form class="workbench-toolbar" @submit.prevent="search">
+        <div class="filter-field">
+          <label for="device-filter-category">品类</label>
+          <el-select
+            id="device-filter-category"
+            v-model="query.category"
+            :empty-values="[null, undefined]"
+            placeholder="全部品类"
+            @change="search"
+          >
+            <el-option value="" label="全部品类" />
+            <el-option
+              v-for="item in CATEGORY_LIST"
+              :key="item.value"
+              :value="item.value"
+              :label="item.label"
+            />
+          </el-select>
+        </div>
+        <div class="filter-field keyword-field">
+          <label for="device-filter-keyword">关键词</label>
+          <el-input
+            id="device-filter-keyword"
+            v-model="query.keyword"
+            clearable
+            autocomplete="off"
+            maxlength="50"
+            placeholder="设备名称、品牌或 slug"
+            @clear="search"
+            @keydown.enter.prevent="search"
           />
-        </el-select>
-      </div>
-      <div class="filter-field keyword-field">
-        <label for="device-filter-keyword">关键词</label>
-        <el-input
-          id="device-filter-keyword"
-          v-model="query.keyword"
-          clearable
-          autocomplete="off"
-          maxlength="50"
-          placeholder="设备名称、品牌或 slug"
-          @clear="search"
-          @keydown.enter.prevent="search"
-        />
-      </div>
-      <div class="filter-field">
-        <label for="device-filter-order">排序</label>
-        <el-select id="device-filter-order" v-model="query.orderBy" @change="search">
-          <el-option value="released" label="发布年月" />
-          <el-option value="priceValue" label="价格" />
-          <el-option value="id" label="ID" />
-        </el-select>
-      </div>
-      <div class="filter-field direction-field">
-        <label for="device-filter-direction">方向</label>
-        <el-select id="device-filter-direction" v-model="query.isAsc" @change="search">
-          <el-option :value="false" label="降序" />
-          <el-option :value="true" label="升序" />
-        </el-select>
-      </div>
-      <div class="filter-actions">
-        <button type="submit" class="primary-action">查询</button>
-        <button type="button" class="secondary-action" @click="resetFilters">重置</button>
-      </div>
-    </form>
+        </div>
+        <div class="filter-field">
+          <label for="device-filter-order">排序</label>
+          <el-select id="device-filter-order" v-model="query.orderBy" @change="search">
+            <el-option value="released" label="发布年月" />
+            <el-option value="priceValue" label="价格" />
+            <el-option value="id" label="ID" />
+          </el-select>
+        </div>
+        <div class="filter-field direction-field">
+          <label for="device-filter-direction">方向</label>
+          <el-select id="device-filter-direction" v-model="query.isAsc" @change="search">
+            <el-option :value="false" label="降序" />
+            <el-option :value="true" label="升序" />
+          </el-select>
+        </div>
+        <div class="filter-actions workbench-toolbar-end">
+          <button type="submit" class="secondary-action">查询</button>
+          <button type="button" class="secondary-action" @click="resetFilters">重置</button>
+          <button type="button" class="primary-action" @click="openCreate">新建设备</button>
+        </div>
+      </form>
 
-    <BatchBar :count="selectedRows.length" :busy="batchDeleting" @clear="clearSelection">
-      <button
-        type="button"
-        class="secondary-action batch-danger-btn"
-        :disabled="batchDeleting"
-        @click="confirmBatchDelete"
-      >{{ batchDeleting ? '删除中…' : '批量删除' }}</button>
-    </BatchBar>
+      <div v-if="selectedRows.length" class="workbench-batch">
+        <BatchBar :count="selectedRows.length" :busy="batchDeleting" @clear="clearSelection">
+          <button
+            type="button"
+            class="secondary-action is-danger-outline"
+            :disabled="batchDeleting"
+            @click="confirmBatchDelete"
+          >{{ batchDeleting ? '删除中…' : '批量删除' }}</button>
+        </BatchBar>
+      </div>
 
-    <section class="table-panel surface-panel" aria-label="设备列表">
+      <div class="workbench-table-wrap">
       <el-table
         ref="tableRef"
         :data="records"
@@ -872,7 +871,8 @@ onBeforeUnmount(() => {
           <span class="empty-text">暂无设备</span>
         </template>
       </el-table>
-      <div class="pagination-row">
+      </div>
+      <div class="workbench-footer">
         <el-pagination
           :current-page="query.pageNum"
           :page-size="query.pageSize"
@@ -1014,6 +1014,7 @@ onBeforeUnmount(() => {
                     type="number"
                     autocomplete="off"
                     min="0"
+                    max="99999999.99"
                     step="0.01"
                   />
                 </el-form-item>
@@ -1025,7 +1026,7 @@ onBeforeUnmount(() => {
 
               <section class="specs-editor" aria-labelledby="skus-title">
                 <div class="specs-heading">
-                  <h2 id="skus-title">配置报价（RAM+ROM / SKU）</h2>
+                  <h2 id="skus-title">配置报价</h2>
                   <button type="button" class="secondary-action" @click="addSku">新增配置</button>
                 </div>
                 <div v-if="skuRows.length" class="specs-list">
@@ -1067,7 +1068,8 @@ onBeforeUnmount(() => {
                         v-model="row.priceValue"
                         type="number"
                         min="0"
-                        step="1"
+                        max="99999999.99"
+                        step="0.01"
                         autocomplete="off"
                         placeholder="价格(元)"
                       />
@@ -1209,8 +1211,6 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
 }
 
-.page-heading,
-.filters,
 .filter-actions,
 .table-actions,
 .upload-row,
@@ -1219,36 +1219,33 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.625rem;
-}
-
-.page-heading {
-  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .specs-heading {
   justify-content: space-between;
 }
 
-.filters {
-  align-items: end;
-  padding: 1rem;
+.workbench-batch {
+  padding: 0.75rem 1.25rem;
+  border-block-end: 1px solid var(--border-subtle);
+  background: var(--bg-surface-muted);
 }
 
 .filter-field {
   display: grid;
-  flex: 0 1 10rem;
-  gap: 0.35rem;
-  min-inline-size: 8rem;
+  flex: 0 1 9.5rem;
+  gap: 0.3rem;
+  min-inline-size: 7.5rem;
 }
 
 .keyword-field {
-  flex: 1 1 16rem;
+  flex: 1 1 14rem;
 }
 
 .direction-field {
-  flex-basis: 7rem;
-  min-inline-size: 6rem;
+  flex-basis: 6.5rem;
+  min-inline-size: 5.5rem;
 }
 
 .filter-field label,
@@ -1260,13 +1257,7 @@ onBeforeUnmount(() => {
 
 .filter-field :deep(.el-input__wrapper),
 .filter-field :deep(.el-select__wrapper) {
-  min-block-size: 2.375rem;
-}
-
-.table-panel {
-  min-inline-size: 0;
-  padding: 0.75rem;
-  overflow: clip;
+  min-block-size: 2.25rem;
 }
 
 .device-image {
@@ -1345,12 +1336,13 @@ onBeforeUnmount(() => {
 }
 
 .danger-action {
-  color: var(--color-primary-ink);
+  color: var(--color-danger);
 }
 
-.batch-danger-btn {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+.text-action:focus-visible {
+  outline: 2px solid var(--color-selection);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .tab-label {

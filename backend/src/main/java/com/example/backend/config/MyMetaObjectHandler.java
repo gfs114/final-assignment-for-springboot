@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 
 /**
- * MyBatis-Plus 公共字段自动填充器，负责在新增和更新时写入 createdAt、updatedAt 与 uploadTime。
+ * 新增时按实体字段填充创建、更新或上传时间，修改时只刷新更新时间。
  */
 @Component
 public class MyMetaObjectHandler implements MetaObjectHandler {

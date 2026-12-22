@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** 分页查询最多返回 100 条，删除记录导致页码越界时回到第一页，前端据此同步页码。 */
 @Configuration
 public class MybatisPlusConfig {
 

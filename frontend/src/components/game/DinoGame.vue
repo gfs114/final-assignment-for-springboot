@@ -25,6 +25,7 @@ function isInteractiveControl(target) {
   return Boolean(target.closest('a, button, summary, [role="button"], [role="menuitem"], [role="tab"]'))
 }
 
+// 监听整个页面的游戏按键时，保留输入框打字和按钮键盘激活行为。
 function onKeyDown(event) {
   if (!engine || event.metaKey || event.ctrlKey || event.altKey) return
   if (isEditableElement(event.target)) return
@@ -79,6 +80,7 @@ function onCanvasTouchStart(event) {
   engine.startJump()
 }
 
+// 触屏按下先起跳，下滑超过阈值后转为快速下落，松手解除下蹲。
 function onCanvasTouchMove(event) {
   if (!engine || !event.touches.length) return
   const deltaY = event.touches[0].clientY - touchStartY

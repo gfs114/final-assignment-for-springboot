@@ -99,6 +99,7 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private String adminToken;
     private String userToken;
+    private Long user01Id;
     private final String visitorId = "vis_" + UUID.randomUUID();
     private final String conversationId = "conv_" + UUID.randomUUID();
     private Long switchAuditId;
@@ -110,12 +111,18 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
                 "集成测试向量索引必须隔离至 target/test-ai/，避免触碰正式索引");
         adminToken = login("admin", "admin123");
         userToken = login("user01", "user123456");
+        user01Id = jdbcTemplate.queryForObject("SELECT id FROM users WHERE username='user01'", Long.class);
+        assertNotNull(user01Id);
     }
 
     @AfterEach
     void tearDown() {
         if (switchAuditId != null) {
             jdbcTemplate.update("DELETE FROM admin_action_logs WHERE id=? AND target_type='AI_CONFIG' AND action='SWITCH_PROVIDER'", switchAuditId);
+        }
+        if (user01Id != null) {
+            memoryService.clear("u:" + user01Id, conversationId);
+            redisUtils.delete("ai:rate:u:" + user01Id);
         }
         memoryService.clear("g:" + visitorId, conversationId);
         memoryService.clear("ip:" + visitorId, conversationId);
@@ -447,12 +454,23 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
             );
         });
 
+        // 未登录直接调用流式对话与会话清空接口必须被拦截为 401
         mockMvc.perform(post("/api/ai/chat/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(chatRequest("推荐手机")))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/ai/conversations/{conversationId}", conversationId)
+                        .param("visitorId", visitorId))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/ai/chat/stream")
+                        .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(chatRequest("")))
                 .andExpect(status().isBadRequest());
 
         MvcResult asyncResult = mockMvc.perform(post("/api/ai/chat/stream")
+                        .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .with(req -> { req.setRemoteAddr(visitorId); return req; })
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -488,6 +506,7 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
         assertEquals(beforeHeat2, redisUtils.zScore("device:hot:all", dev2Id.toString()));
 
         mockMvc.perform(post("/api/ai/chat/stream")
+                        .header("Authorization", "Bearer " + userToken)
                         .with(req -> { req.setRemoteAddr(visitorId); return req; })
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.TEXT_EVENT_STREAM, MediaType.APPLICATION_JSON)
@@ -495,13 +514,15 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value(429));
 
-        assertEquals(2, memoryService.loadHistory("openai", "g:" + visitorId, conversationId).size());
-        assertTrue(memoryService.loadHistory("ollama", "g:" + visitorId, conversationId).isEmpty());
+        String userOwner = "u:" + user01Id;
+        assertEquals(2, memoryService.loadHistory("openai", userOwner, conversationId).size());
+        assertTrue(memoryService.loadHistory("ollama", userOwner, conversationId).isEmpty());
 
         mockMvc.perform(delete("/api/ai/conversations/{conversationId}", conversationId)
+                        .header("Authorization", "Bearer " + userToken)
                         .param("visitorId", visitorId))
                 .andExpect(status().isOk());
-        assertTrue(memoryService.loadHistory("openai", "g:" + visitorId, conversationId).isEmpty());
+        assertTrue(memoryService.loadHistory("openai", userOwner, conversationId).isEmpty());
     }
 
     @Test
@@ -561,7 +582,7 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
 
     @Test
     void concurrentTurnsSurviveAndClearedConversationRejectsLateWrites() throws Exception {
-        String owner = "ip:" + visitorId;
+        String owner = "u:" + user01Id;
         String generation = memoryService.beginTurn("openai", owner, conversationId);
         assertNotNull(generation);
         assertEquals(generation, memoryService.beginTurn("openai", owner, conversationId));
@@ -571,6 +592,7 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
         ).join();
         assertEquals(4, memoryService.loadHistory("openai", owner, conversationId).size());
         mockMvc.perform(delete("/api/ai/conversations/{id}", conversationId)
+                        .header("Authorization", "Bearer " + userToken)
                         .with(req -> { req.setRemoteAddr(visitorId); return req; }))
                 .andExpect(status().isOk());
         assertTrue(memoryService.loadHistory("openai", owner, conversationId).isEmpty());

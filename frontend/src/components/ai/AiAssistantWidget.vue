@@ -7,7 +7,7 @@ import MarkdownIt from 'markdown-it'
 import { Bubble, Prompts, XSender } from 'vue-element-plus-x'
 import 'vue-element-plus-x/styles/index.css'
 import { clearAiConversation, getAiStatus, streamAiChat } from '../../api/ai.js'
-import { authState, isLoggedIn } from '../../utils/auth.js'
+import { authState, isLoggedIn, syncAuthFromStorage } from '../../utils/auth.js'
 import { compareIds, compareList } from '../../utils/compare.js'
 import AiActionCard from './AiActionCard.vue'
 import AiDeviceCardList from './AiDeviceCardList.vue'
@@ -373,7 +373,20 @@ async function refreshStatus() {
   }
 }
 
+// 未登录用户点击或调用选机助手时，先提示未登录并携带当前路径跳转至登录页。
+function requireLoginForAi() {
+  syncAuthFromStorage()
+  if (isLoggedIn.value) return true
+  closeDrawer()
+  ElMessage.warning('请先登录后再使用选机助手')
+  if (route.path !== '/login') {
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+  }
+  return false
+}
+
 function openDrawer() {
+  if (!requireLoginForAi()) return
   drawerOpen.value = true
   refreshStatus()
 }
@@ -396,12 +409,14 @@ function stopStreaming() {
 }
 
 async function resetConversation(notify = true) {
+  if (notify && !requireLoginForAi()) return
   stopStreaming()
   const oldConvId = conversationId.value
   const nextId = randomToken('conv')
   conversationId.value = nextId
   messages.value = []
   senderRef.value?.clear()
+  if (!isLoggedIn.value) return
   try {
     await clearAiConversation(oldConvId, getVisitorId())
     if (notify && conversationId.value === nextId) ElMessage.success('已开启新对话')
@@ -413,6 +428,7 @@ async function resetConversation(notify = true) {
 async function sendText(rawText, { reuseUserBubble = false } = {}) {
   const text = typeof rawText === 'string' ? rawText.trim() : ''
   if (!text || streaming.value) return
+  if (!requireLoginForAi()) return
   if (providerUnavailable.value) {
     ElMessage.warning(unavailableNotice.value)
     return
@@ -542,6 +558,7 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
 
 function retryMessage(msg) {
   if (streaming.value || !msg?.promptText) return
+  if (!requireLoginForAi()) return
   if (providerUnavailable.value) {
     ElMessage.warning(unavailableNotice.value)
     return
@@ -559,6 +576,7 @@ function retryMessage(msg) {
 
 function handleSenderSubmit() {
   if (streaming.value) return
+  if (!requireLoginForAi()) return
   if (providerUnavailable.value) {
     ElMessage.warning(unavailableNotice.value)
     return
@@ -575,9 +593,12 @@ function handlePromptClick(item) {
   sendText(item.label)
 }
 
-// 切换或退出账号时立即清空本地会话与待确认卡片，防止跨账号撤销或串号。
-watch(() => authState.value.token, () => {
+// 切换或退出账号时立即清空本地会话与待确认卡片，并在退出后收起侧边栏，防止跨账号撤销或未登录滞留。
+watch(() => authState.value.token, (token) => {
   stopStreaming()
+  if (!token) {
+    closeDrawer()
+  }
   conversationId.value = randomToken('conv')
   messages.value = []
   senderRef.value?.clear()

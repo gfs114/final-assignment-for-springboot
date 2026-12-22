@@ -154,10 +154,10 @@ export async function streamAiChat(payload, handlers = {}, signal) {
       else if (response.status === 403) message = '权限不足，无法访问该资源'
     }
     if (response.status === 401) {
-      ElMessage.error(message)
-      if (clearAuth(sessionToken) && router.currentRoute.value.path !== '/login') {
-        const redirect = encodeURIComponent(router.currentRoute.value.fullPath)
-        router.push(`/login?redirect=${redirect}`)
+      ElMessage.warning(message)
+      const shouldRedirect = sessionToken ? clearAuth(sessionToken) : true
+      if (shouldRedirect && router.currentRoute.value.path !== '/login') {
+        router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
       }
     } else if (response.status === 403) {
       ElMessage.error(message)

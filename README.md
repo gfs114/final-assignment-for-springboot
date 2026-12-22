@@ -54,7 +54,6 @@ final-assignment-for-springboot/
 后端使用 Java 17。启动前设置 `DB_USERNAME` 和 `DB_PASSWORD`。MySQL 默认连接本机 3306 端口的 `device_db`，可通过 `DB_HOST`、`DB_PORT`、`DB_NAME` 调整。Redis 可配置 `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 和 `REDIS_DB`。
 
 - **默认环境**需设置 `JWT_SECRET`，使用至少 32 个 UTF-8 字节的随机密钥。多实例使用同一密钥。普通登录默认 24 小时，记住登录默认 7 天，可用 `JWT_EXPIRATION` 和 `JWT_REMEMBER_EXPIRATION` 调整，单位为毫秒。
-- **本地开发**可设置 `SPRING_PROFILES_ACTIVE=dev`。未提供 `JWT_SECRET` 时，应用每次启动会生成临时密钥，重启后需重新登录。
 - **课程演示**请在 MySQL 8 新建并选中空库，再导入 [device_db.sql](sql/device_db.sql)。快照只保留两组演示账号和授权，不含真实用户、会话、收藏和上传记录。对外开放前更换演示凭据。
 - **初始化脚本** [init.sql](sql/init.sql) 会切换到 `device_db` 并删除同名表。它与课程快照二选一，已有数据的库请勿执行。
 - **后端测试**先按[交付清单第 4 节](docs/服务器端交付与测试清单.md)准备独立的 MySQL 和 Redis，注入测试库账号和密码。进入 `backend` 后运行 `./mvnw test`，Windows 使用 `.\mvnw.cmd test`。

@@ -1,6 +1,0 @@
-jwt:
-  # 本地未配置密钥时，每次启动生成新密钥，重启后需要重新登录。
-  secret: ${JWT_SECRET:${random.uuid}}
-logging:
-  level:
-    com.example.backend: DEBUG

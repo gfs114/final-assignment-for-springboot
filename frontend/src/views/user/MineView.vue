@@ -1,17 +1,18 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, Edit, Loading, Setting, Star } from '@element-plus/icons-vue'
+import { ArrowRight, Edit, EditPen, Loading, Setting, Star } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { getProfile, updatePassword, updateProfile } from '../../api/auth.js'
 import { pageFavorites, removeFavorite } from '../../api/favorite.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
-import { clearAuth, getToken, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
-import { setCachedFavorite } from '../../utils/favorite.js'
+import CorrectionList from '../../components/device/CorrectionList.vue'
+import { clearAuth, formatRoleLabel, getToken, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
+import { favoriteMutationSeq, setCachedFavorite } from '../../utils/favorite.js'
 import { clearRecentViews, recentViews } from '../../utils/recentViews.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
 
-const TAB_ORDER = ['favorites', 'password', 'recent']
+const TAB_ORDER = ['favorites', 'corrections', 'password', 'recent']
 
 const router = useRouter()
 const pageToken = getToken()
@@ -78,21 +79,21 @@ const profileRules = {
 }
 
 function validateNewPassword(rule, value, callback) {
-  if (!value) callback(new Error('请输入新密码'))
+  if (!value?.trim()) callback(new Error('请输入新密码'))
   else if (value.length < 6 || value.length > 64) callback(new Error('新密码长度需为 6 至 64 位'))
   else if (value === passwordForm.oldPassword) callback(new Error('新密码不能与旧密码相同'))
   else callback()
 }
 
 function validateConfirm(rule, value, callback) {
-  if (!value) callback(new Error('请再次输入新密码'))
+  if (!value?.trim()) callback(new Error('请再次输入新密码'))
   else if (value !== passwordForm.newPassword) callback(new Error('两次输入的新密码不一致'))
   else callback()
 }
 
 const passwordRules = {
   oldPassword: [
-    { required: true, message: '请输入当前密码', trigger: 'blur' }
+    { required: true, whitespace: true, message: '请输入当前密码', trigger: 'blur' }
   ],
   newPassword: [
     { required: true, validator: validateNewPassword, trigger: ['blur', 'change'] }
@@ -180,7 +181,13 @@ async function loadProfile() {
       updateAuthUserInfo({
         nickname: data.nickname,
         role: data.role,
-        authorities: data.role === 'ADMIN' ? ['ROLE_ADMIN'] : ['ROLE_USER']
+        authorities: [
+          data.role === 'ADMIN'
+            ? 'ROLE_ADMIN'
+            : data.role === 'REVIEWER'
+              ? 'ROLE_REVIEWER'
+              : 'ROLE_USER'
+        ]
       })
     }
   } catch {
@@ -204,10 +211,14 @@ async function loadFavorites() {
     if (request !== favoritesRequest) return
     favorites.value = data?.records || []
     for (const item of favorites.value) {
-      setCachedFavorite(item.id, true)
+      setCachedFavorite(item.id, true, { notify: false })
     }
     total.value = Number(data?.total) || 0
     query.pageNum = Number(data?.pageNum) || query.pageNum
+    if (favorites.value.length === 0 && query.pageNum > 1 && total.value > 0) {
+      query.pageNum -= 1
+      loadFavorites()
+    }
   } catch {
     if (request === favoritesRequest) favoritesFailed.value = true
   } finally {
@@ -229,6 +240,12 @@ async function cancelFavorite(device) {
     removingId.value = null
   }
 }
+
+// 监听 AI 助手或其他组件触发的收藏变更，自动刷新我的收藏分页列表。
+watch(favoriteMutationSeq, () => {
+  if (removingId.value !== null || pageToken !== getToken()) return
+  loadFavorites()
+})
 
 function changePage(page) {
   if (page === query.pageNum) return
@@ -388,7 +405,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <dt>角色</dt>
-              <dd>{{ profile ? (profile.role === 'ADMIN' ? '管理员' : '用户') : '暂无' }}</dd>
+              <dd>{{ profile ? formatRoleLabel(profile.role) : '暂无' }}</dd>
             </div>
             <div>
               <dt>注册时间</dt>
@@ -398,6 +415,14 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
+
+    <router-link to="/creator" class="admin-entry surface-panel">
+      <span class="admin-entry-icon" aria-hidden="true">
+        <el-icon><EditPen /></el-icon>
+      </span>
+      <strong class="admin-entry-title">创作中心</strong>
+      <el-icon class="admin-entry-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+    </router-link>
 
     <router-link v-if="isAdmin" to="/admin" class="admin-entry surface-panel">
       <span class="admin-entry-icon" aria-hidden="true">
@@ -424,6 +449,18 @@ onBeforeUnmount(() => {
         @click="activeTab = 'favorites'"
       >
         我的收藏
+      </button>
+      <button
+        id="corrections-tab"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === 'corrections'"
+        :tabindex="activeTab === 'corrections' ? 0 : -1"
+        aria-controls="corrections-panel"
+        :class="{ active: activeTab === 'corrections' }"
+        @click="activeTab = 'corrections'"
+      >
+        我的纠错
       </button>
       <button
         id="password-tab"
@@ -517,6 +554,15 @@ onBeforeUnmount(() => {
           @size-change="changePageSize"
         />
       </div>
+    </section>
+
+    <section
+      id="corrections-panel"
+      role="tabpanel"
+      aria-labelledby="corrections-tab"
+      v-show="activeTab === 'corrections'"
+    >
+      <CorrectionList v-if="activeTab === 'corrections'" />
     </section>
 
     <section
@@ -780,13 +826,15 @@ onBeforeUnmount(() => {
 
 .mine-tabs {
   display: flex;
+  overflow-x: auto;
+  white-space: nowrap;
   gap: 0.375rem;
   border-block-end: 1px solid var(--border-color);
 }
 
 .mine-tabs button {
   min-block-size: 2.5rem;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem clamp(0.375rem, 1.6vw, 1rem);
   border: 0;
   border-block-end: 2px solid transparent;
   background: transparent;

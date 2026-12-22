@@ -55,10 +55,21 @@ function readInitialAuth() {
   return { token: '', userInfo: null }
 }
 
-export const authState = ref(readInitialAuth())
+// 将响应式登录态挂载为全局单例，避免 Vite HMR 热更新时 router/http 与页面组件持有两份 authState 引发登录跳转死循环
+const AUTH_STATE_KEY = '__DIGITAL_CATALOG_AUTH_STATE__'
+const AUTH_STORAGE_BOUND_KEY = '__DIGITAL_CATALOG_AUTH_STORAGE_BOUND__'
+
+export const authState = globalThis[AUTH_STATE_KEY] || (globalThis[AUTH_STATE_KEY] = ref(readInitialAuth()))
 
 export const isLoggedIn = computed(() => Boolean(authState.value.token))
 export const isAdmin = computed(() => authState.value.userInfo?.role === 'ADMIN')
+export const isReviewer = computed(() => authState.value.userInfo?.role === 'REVIEWER')
+
+export function formatRoleLabel(role) {
+  if (role === 'ADMIN') return '管理员'
+  if (role === 'REVIEWER') return '认证测评人'
+  return '用户'
+}
 
 export function getToken() {
   return authState.value.token
@@ -139,8 +150,9 @@ export function syncAuthFromStorage() {
   }
 }
 
-// 监听同源其他标签页对 localStorage 登录态的退出或切号操作，防止多标签页混用账号信息
-if (typeof window !== 'undefined') {
+// 监听同源其他标签页对 localStorage 登录态的退出或切号操作，防止多标签页混用账号信息（HMR 下只注册一次）
+if (typeof window !== 'undefined' && !globalThis[AUTH_STORAGE_BOUND_KEY]) {
+  globalThis[AUTH_STORAGE_BOUND_KEY] = true
   window.addEventListener('storage', (event) => {
     if (event.storageArea !== localStorage) return
     if (event.key !== null && ![TOKEN_KEY, USER_KEY, EXPIRES_KEY].includes(event.key)) return

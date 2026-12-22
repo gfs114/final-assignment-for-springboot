@@ -1,6 +1,7 @@
 package com.example.backend.config;
 
 import com.example.backend.handler.AccessDeniedHandlerImpl;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -49,12 +50,15 @@ public class SecurityConfig {
                         .authenticationEntryPoint(jwtAuthenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/check-username", "/error").permitAll()
                         .requestMatchers("/images/**", "/uploads/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/brands/**", "/api/devices/**", "/api/articles/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/devices/page").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/brands/**", "/api/devices/**", "/api/articles/**", "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/devices/page", "/api/ai/chat/stream").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, "/api/ai/conversations/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/api/creator/**").authenticated()
                         .requestMatchers("/api/user/**").authenticated()
                         .anyRequest().authenticated())
                 .authenticationProvider(authenticationProvider())

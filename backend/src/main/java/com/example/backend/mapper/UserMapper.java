@@ -23,6 +23,15 @@ public interface UserMapper extends BaseMapper<User> {
             """)
     List<Long> findAdminIds(@Param("ids") List<Long> ids);
 
+    @Select("""
+            <script>
+            SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+            WHERE r.role_code = #{roleCode} AND ur.user_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<Long> findUserIdsByRoleCode(@Param("roleCode") String roleCode, @Param("ids") List<Long> ids);
+
     @Select("SELECT COUNT(*) FROM users WHERE username = #{username}")
     long countAllByUsername(@Param("username") String username);
 

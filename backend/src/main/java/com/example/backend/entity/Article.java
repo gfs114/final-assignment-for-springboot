@@ -14,6 +14,12 @@ import java.time.LocalDateTime;
 @TableName("articles")
 public class Article {
 
+    /** 文章状态常量：0草稿 / 1已发布 / 2待审核 / 3已退回。 */
+    public static final int STATUS_DRAFT = 0;
+    public static final int STATUS_PUBLISHED = 1;
+    public static final int STATUS_PENDING = 2;
+    public static final int STATUS_REJECTED = 3;
+
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -34,6 +40,14 @@ public class Article {
     private Integer viewCount;
 
     private Integer status;
+
+    private String reviewReason;
+
+    private LocalDateTime submittedAt;
+
+    private Long reviewedBy;
+
+    private LocalDateTime reviewedAt;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

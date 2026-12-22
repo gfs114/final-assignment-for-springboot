@@ -363,6 +363,7 @@ export function createDinoEngine(canvas, options = {}) {
     ]
   }
 
+  // 先按横向距离排除前方障碍，再用分块碰撞框判断，减少透明边缘的误判。
   function hasCollision() {
     if (!state.obstacles.length) return false
     const first = state.obstacles[0]
@@ -833,6 +834,7 @@ export function createDinoEngine(canvas, options = {}) {
     drawGameOverOverlay(colors)
   }
 
+  // 限制单帧推进时间，避免切回标签页时障碍物直接越过恐龙。
   function loop(timestamp) {
     if (destroyed) return
     if (!lastTimestamp) {

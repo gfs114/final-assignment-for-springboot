@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 
+/** 受保护的请求缺少有效身份时，由安全过滤链直接返回统一的 401 响应，供前端处理登录失效。 */
 @Slf4j
 @Component
 public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {

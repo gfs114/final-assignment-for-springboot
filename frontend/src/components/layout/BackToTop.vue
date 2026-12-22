@@ -40,6 +40,7 @@ function scrollToTop() {
     focusMainContent()
     return
   }
+  // 平滑滚动结束后把键盘焦点移到正文，滚动被打断时由超时回调兜底。
   const checkTop = () => {
     if (window.scrollY <= 2) {
       clearTimers()
@@ -86,7 +87,7 @@ onBeforeUnmount(() => {
 .back-to-top {
   --glass-tint: light-dark(rgb(255 255 255 / 50%), rgb(23 26 34 / 58%));
   position: fixed;
-  inset-inline-end: 1.5rem;
+  inset-inline-end: calc(1.5rem + var(--ai-sidebar-offset, 0px));
   inset-block-end: calc(1.5rem + env(safe-area-inset-bottom));
   z-index: 85;
   isolation: isolate;
@@ -105,7 +106,12 @@ onBeforeUnmount(() => {
     opacity var(--dur-normal) var(--ease-out),
     transform var(--dur-fast) var(--ease-out),
     inset-block-end var(--dur-normal) var(--ease-out),
+    inset-inline-end 260ms cubic-bezier(0.22, 1, 0.36, 1),
     color var(--dur-fast) ease;
+}
+
+:global(html.ai-sidebar-resizing) .back-to-top {
+  transition: none;
 }
 
 .back-to-top.with-compare-bar {

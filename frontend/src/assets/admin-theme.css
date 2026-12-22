@@ -1,0 +1,358 @@
+/* 管理员后台统一设计契约（与 frontend/DESIGN.md 同步），作用域限定在 .admin-shell 内，不影响前台展示页。 */
+.admin-shell {
+  --adm-canvas: #f6f7f9;
+  --adm-surface: #ffffff;
+  --adm-surface-subtle: #f2f4f7;
+  --adm-surface-hover: #eaedf2;
+  --adm-ink: #141518;
+  --adm-ink-2: #4b5058;
+  --adm-ink-3: #5d636e;
+  --adm-hairline: #e4e7ec;
+  --adm-border: #d0d5dd;
+  --adm-border-strong: #98a2b3;
+  --adm-accent: #0071e3;
+  --adm-accent-hover: #0062c4;
+  --adm-accent-ink: #005bb5;
+  --adm-accent-soft: rgb(0 113 227 / 9%);
+  --adm-accent-ring: rgb(0 113 227 / 20%);
+  --adm-danger: #c62828;
+  --adm-danger-hover: #a61e1e;
+  --adm-danger-soft: rgb(198 40 40 / 8%);
+  --adm-success: #16794a;
+  --adm-success-soft: rgb(22 121 74 / 10%);
+  --adm-warning: #a15c07;
+  --adm-warning-soft: rgb(161 92 7 / 10%);
+
+  /* 覆盖旧版全局青蓝/大红变量，确保后台全部子视图与 Element Plus 控件统一收敛。 */
+  --bg-page: var(--adm-canvas);
+  --bg-surface: var(--adm-surface);
+  --bg-surface-muted: var(--adm-surface-subtle);
+  --bg-elevated: var(--adm-surface);
+  --bg-image-stage: var(--adm-surface-subtle);
+  --bg-logo-stage: #ffffff;
+  --border-subtle: var(--adm-hairline);
+  --border-color: var(--adm-border);
+  --border-strong: var(--adm-border-strong);
+  --text-primary: var(--adm-ink);
+  --text-secondary: var(--adm-ink-2);
+  --text-muted: var(--adm-ink-3);
+  --color-primary: var(--adm-accent);
+  --color-primary-hover: var(--adm-accent-hover);
+  --color-primary-soft: var(--adm-accent-soft);
+  --color-primary-ink: var(--adm-accent-ink);
+  --color-on-primary: #ffffff;
+  --color-selection: var(--adm-accent);
+  --color-selection-strong: var(--adm-accent-ink);
+  --color-selection-soft: var(--adm-accent-soft);
+  --color-selection-surface: var(--adm-accent-soft);
+  --color-selection-ring: var(--adm-accent-ring);
+  --color-on-selection: #ffffff;
+  --color-danger: var(--adm-danger);
+  --color-danger-hover: var(--adm-danger-hover);
+  --color-danger-soft: var(--adm-danger-soft);
+  --color-success: var(--adm-success);
+  --color-warning: var(--adm-warning);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 4%);
+
+  --el-color-primary: var(--adm-accent);
+  --el-color-primary-light-3: #3b95ef;
+  --el-color-primary-light-5: #74b4f5;
+  --el-color-primary-light-7: #add2fa;
+  --el-color-primary-light-8: #c9e1fc;
+  --el-color-primary-light-9: var(--adm-accent-soft);
+  --el-color-primary-dark-2: var(--adm-accent-hover);
+  --el-color-success: var(--adm-success);
+  --el-color-warning: var(--adm-warning);
+  --el-color-danger: var(--adm-danger);
+  --el-bg-color: var(--adm-surface);
+  --el-bg-color-page: var(--adm-canvas);
+  --el-bg-color-overlay: var(--adm-surface);
+  --el-fill-color-blank: var(--adm-surface);
+  --el-fill-color-light: var(--adm-surface-subtle);
+  --el-fill-color-lighter: var(--adm-canvas);
+  --el-text-color-primary: var(--adm-ink);
+  --el-text-color-regular: var(--adm-ink-2);
+  --el-text-color-secondary: var(--adm-ink-3);
+  --el-border-color: var(--adm-border);
+  --el-border-color-light: var(--adm-hairline);
+  --el-border-color-lighter: var(--adm-hairline);
+  --el-border-radius-base: 6px;
+  --el-table-bg-color: var(--adm-surface);
+  --el-table-tr-bg-color: var(--adm-surface);
+  --el-table-header-bg-color: var(--adm-surface-subtle);
+  --el-table-row-hover-bg-color: #f8fafc;
+  --el-table-border-color: var(--adm-hairline);
+  --el-table-text-color: var(--adm-ink);
+  --el-table-header-text-color: var(--adm-ink-2);
+
+  color: var(--adm-ink);
+  accent-color: var(--adm-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-theme="dark"] .admin-shell,
+html.dark .admin-shell {
+  --adm-canvas: #0d0e11;
+  --adm-surface: #15161a;
+  --adm-surface-subtle: #1d1f25;
+  --adm-surface-hover: #262932;
+  --adm-ink: #f3f4f6;
+  --adm-ink-2: #c2c7d0;
+  --adm-ink-3: #939aa6;
+  --adm-hairline: rgb(255 255 255 / 9%);
+  --adm-border: rgb(255 255 255 / 16%);
+  --adm-border-strong: rgb(255 255 255 / 28%);
+  --adm-accent: #2997ff;
+  --adm-accent-hover: #47a6ff;
+  --adm-accent-ink: #64b5ff;
+  --adm-accent-soft: rgb(41 151 255 / 15%);
+  --adm-accent-ring: rgb(41 151 255 / 28%);
+  --adm-danger: #ff5b66;
+  --adm-danger-hover: #ff7a83;
+  --adm-danger-soft: rgb(255 91 102 / 14%);
+  --adm-success: #3dd68c;
+  --adm-success-soft: rgb(61 214 140 / 14%);
+  --adm-warning: #f5b942;
+  --adm-warning-soft: rgb(245 185 66 / 15%);
+
+  --bg-logo-stage: #e8eaee;
+  --color-on-primary: #06182b;
+  --color-on-selection: #06182b;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 28%);
+
+  --el-color-primary-light-3: #1f74c7;
+  --el-color-primary-light-5: #175491;
+  --el-color-primary-light-7: #113a63;
+  --el-color-primary-light-8: #0d2c4b;
+  --el-color-primary-light-9: var(--adm-accent-soft);
+  --el-color-primary-dark-2: var(--adm-accent-hover);
+  --el-table-row-hover-bg-color: rgb(255 255 255 / 3%);
+}
+
+/* 后台所有容器采用平直 1px 细线秩序，取消每张卡片的弥散阴影。 */
+.admin-shell .surface-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: none;
+}
+
+/* 列表页一体化细线工作区：筛选工具栏 + 数据表 + 分页条收拢在单层容器内。 */
+.admin-shell .workbench-sheet {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  overflow: clip;
+}
+
+.admin-shell .workbench-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-block-end: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.admin-shell .workbench-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.admin-shell .workbench-table-wrap {
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.admin-shell .workbench-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.875rem 1.25rem;
+  border-block-start: 1px solid var(--border-subtle);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+/* 后台统一按钮语言：更紧凑的 36px 高度、明确的主次层级与仅限危险操作的红色。 */
+.admin-shell .primary-action,
+.admin-shell .secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-block-size: 2.25rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.admin-shell .primary-action {
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.admin-shell .secondary-action {
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.admin-shell .secondary-action.is-danger-outline {
+  border-color: color-mix(in srgb, var(--color-danger) 42%, var(--border-color));
+  color: var(--color-danger);
+}
+
+/* 后台统一分段切换控件：替换原先混用的红边圆胶囊与蓝渐变方按钮。 */
+.admin-shell .segmented-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-muted);
+}
+
+.admin-shell .segmented-btn {
+  min-block-size: 1.875rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 1px);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.admin-shell .segmented-btn.is-active {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-shell .segmented-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.admin-shell .segmented-btn:focus-visible,
+.admin-shell .primary-action:focus-visible,
+.admin-shell .secondary-action:focus-visible {
+  outline: 2px solid var(--color-selection);
+  outline-offset: 2px;
+}
+
+/* Element Plus 表格、输入框、标签与分页细节收敛。 */
+.admin-shell .el-table {
+  font-size: var(--text-sm);
+}
+
+.admin-shell .el-table th.el-table__cell {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-surface-muted);
+}
+
+.admin-shell .el-table td.el-table__cell {
+  padding-block: 0.7rem;
+}
+
+.admin-shell .el-table::before {
+  display: none;
+}
+
+.admin-shell .el-input__wrapper,
+.admin-shell .el-select__wrapper {
+  box-shadow: 0 0 0 1px var(--border-color) inset;
+  border-radius: var(--radius-sm);
+}
+
+.admin-shell .el-input__wrapper:hover,
+.admin-shell .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--border-strong) inset;
+}
+
+.admin-shell .el-input__wrapper.is-focus,
+.admin-shell .el-select__wrapper.is-focused {
+  box-shadow:
+    0 0 0 1px var(--color-selection) inset,
+    0 0 0 3px var(--color-selection-ring);
+}
+
+.admin-shell .el-tabs__nav-wrap::after {
+  height: 1px;
+  background-color: var(--border-subtle);
+}
+
+.admin-shell .el-tabs__item {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.admin-shell .el-tabs__item.is-active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.admin-shell .el-tabs__active-bar {
+  background-color: var(--color-primary);
+}
+
+.admin-shell .el-form-item__label {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .admin-shell .secondary-action:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--bg-surface-muted);
+    color: var(--text-primary);
+  }
+
+  .admin-shell .secondary-action.is-danger-outline:hover:not(:disabled) {
+    border-color: var(--color-danger);
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+
+  .admin-shell .segmented-btn:hover:not(.is-active):not(:disabled) {
+    color: var(--text-primary);
+  }
+}
+
+@media (pointer: coarse) {
+  .admin-shell .primary-action,
+  .admin-shell .secondary-action {
+    min-block-size: 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell .segmented-btn {
+    transition-property: color, background-color, border-color;
+  }
+}

@@ -5,6 +5,7 @@ import { refreshSession } from './api/auth.js'
 import AppHeader from './components/layout/AppHeader.vue'
 import BackToTop from './components/layout/BackToTop.vue'
 import CompareBar from './components/layout/CompareBar.vue'
+import AiAssistantWidget from './components/ai/AiAssistantWidget.vue'
 import { authState, isAdmin as hasAdminRole, isLoggedIn } from './utils/auth.js'
 import { ensureFavoritesLoaded } from './utils/favorite.js'
 
@@ -13,7 +14,9 @@ const router = useRouter()
 const isAdmin = computed(() => route.matched.some((record) => record.path === '/admin'))
 const isAuthPage = computed(() => ['/login', '/register'].includes(route.path))
 
-const protectedPage = computed(() => isAdmin.value || route.path === '/mine')
+const protectedPage = computed(() => (
+  isAdmin.value || route.path === '/mine' || route.path.startsWith('/creator')
+))
 const canShowPage = computed(() => !protectedPage.value ||
   (isLoggedIn.value && (!isAdmin.value || hasAdminRole.value)))
 
@@ -57,17 +60,36 @@ onBeforeUnmount(() => {
     <router-view v-if="canShowPage" :key="isAdmin ? sessionVersion : 0" />
   </template>
   <template v-else>
-    <AppHeader />
-    <main id="main-content" tabindex="-1">
-      <router-view v-if="canShowPage" :key="sessionVersion" />
-    </main>
+    <div class="app-stage">
+      <AppHeader />
+      <main id="main-content" tabindex="-1">
+        <router-view v-if="canShowPage" :key="sessionVersion" />
+      </main>
+    </div>
     <CompareBar />
+    <AiAssistantWidget />
     <BackToTop />
   </template>
 </template>
 
 <style scoped>
+.app-stage {
+  min-inline-size: 0;
+  padding-inline-end: var(--ai-sidebar-offset, 0px);
+  transition: padding-inline-end 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:global(html.ai-sidebar-resizing) .app-stage {
+  transition: none;
+}
+
 #main-content {
   min-block-size: calc(100dvh - var(--header-height));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-stage {
+    transition: none;
+  }
 }
 </style>

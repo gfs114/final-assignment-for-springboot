@@ -8,7 +8,7 @@ import { pageDevices } from '../../api/device.js'
 import { getBrandTree } from '../../api/brand.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import BrandFilterPanel from '../../components/device/BrandFilterPanel.vue'
-import { CATEGORY_LIST, CATEGORY_MAP } from '../../utils/format.js'
+import { CATEGORY_LIST, CATEGORY_MAP, normalizeDeviceKeyword } from '../../utils/format.js'
 import { theme } from '../../utils/theme.js'
 
 gsap.registerPlugin(Flip)
@@ -287,11 +287,13 @@ function normalizePrice(value) {
 
 function applyRoute() {
   const query = route.query
-  const page = Number.parseInt(query.page, 10)
+  const page = typeof query.page === 'string' ? Number(query.page) : 1
   const size = Number(query.size)
   filters.category = typeof route.params.category === 'string' ? route.params.category : ''
-  filters.keyword = typeof query.keyword === 'string' ? query.keyword.slice(0, 50) : ''
-  filters.brand = typeof query.brand === 'string' ? query.brand : ''
+  filters.keyword = normalizeDeviceKeyword(query.keyword)
+  // 品牌按名称精确筛选，超长参数直接忽略，避免截成其他品牌。
+  const brand = typeof query.brand === 'string' ? query.brand.trim() : ''
+  filters.brand = brand.length <= 64 ? brand : ''
   filters.includeSubBrands = query.sub !== '0'
   filters.yearFrom = validYear(query.yearFrom)
   filters.yearTo = validYear(query.yearTo)
@@ -309,7 +311,7 @@ function applyRoute() {
   }
   filters.orderBy = ORDER_OPTIONS.some((item) => item.value === query.orderBy) ? query.orderBy : 'released'
   filters.isAsc = query.asc === '1'
-  filters.page = Number.isInteger(page) && page > 0 ? page : 1
+  filters.page = Number.isInteger(page) && page > 0 && page <= 2147483647 ? page : 1
   filters.pageSize = PAGE_SIZES.includes(size) ? size : 20
   minPriceDraft.value = filters.minPrice
   maxPriceDraft.value = filters.maxPrice
@@ -869,94 +871,8 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
+<style scoped src="../../assets/catalog-theme.css"></style>
 <style scoped>
-/* 仅作用于 /devices 目录页的 Apple Liquid Glass + Refactoring UI 中性灰与 Apple 蓝令牌 */
-.catalog-shell {
-  --alg-canvas: #ffffff;
-  --alg-band-alt: #f5f5f7;
-  --alg-stage: #f5f5f7;
-  --alg-card-bg: #ffffff;
-  --alg-hover: #fbfbfd;
-  --alg-track: #e8e8ed;
-  --alg-text: #1d1d1f;
-  --alg-text-body: #424245;
-  --alg-text-2: #6e6e73;
-  --alg-text-3: #86868b;
-  --alg-hairline: rgb(0 0 0 / 8%);
-  --alg-hairline-strong: rgb(0 0 0 / 15%);
-  --alg-control-border: rgb(0 0 0 / 16%);
-  --alg-accent: #0071e3;
-  --alg-accent-hover: #0066cc;
-  --alg-accent-ink: #0066cc;
-  --alg-accent-soft: rgb(0 113 227 / 9%);
-  --alg-accent-soft-hover: rgb(0 113 227 / 15%);
-  --alg-accent-ring: rgb(0 113 227 / 18%);
-  --alg-glass-sheet: rgb(255 255 255 / 84%);
-  --alg-glass-btn: rgb(255 255 255 / 82%);
-  --alg-sh-glass-edge: inset 0 1px 0 rgb(255 255 255 / 72%);
-  --alg-sh-lift: 0 1px 2px rgb(0 0 0 / 4%), 0 12px 32px rgb(0 0 0 / 8%);
-  --alg-sh-overlay: 0 2px 8px rgb(0 0 0 / 10%), 0 30px 80px rgb(0 0 0 / 24%);
-  --alg-sh-seg: 0 1px 3px rgb(0 0 0 / 9%), 0 1px 1px rgb(0 0 0 / 4%);
-  --alg-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --alg-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-
-  /* 将本页内部继承的语义变量与 Element Plus 主色收敛为纯中性灰 + Apple 蓝 */
-  --text-primary: var(--alg-text);
-  --text-secondary: var(--alg-text-2);
-  --text-muted: var(--alg-text-3);
-  --color-selection: var(--alg-accent);
-  --color-selection-strong: var(--alg-accent-ink);
-  --color-selection-soft: var(--alg-accent-soft);
-  --color-selection-ring: var(--alg-accent-ring);
-  --color-on-selection: #ffffff;
-  --el-color-primary: var(--alg-accent);
-  --el-color-primary-light-3: #3b95ef;
-  --el-color-primary-light-9: var(--alg-accent-soft);
-  --el-text-color-primary: var(--alg-text);
-  --el-text-color-regular: var(--alg-text-body);
-  --el-text-color-secondary: var(--alg-text-3);
-  --el-border-color: var(--alg-control-border);
-  --el-border-color-light: var(--alg-hairline);
-  --el-fill-color-blank: var(--alg-canvas);
-  --el-fill-color-light: var(--alg-band-alt);
-  --el-border-radius-base: 10px;
-
-  min-block-size: calc(100dvh - var(--header-height));
-  background: var(--alg-canvas);
-  color: var(--alg-text);
-  accent-color: var(--alg-accent);
-  font-optical-sizing: auto;
-}
-
-.catalog-shell.is-dark {
-  --alg-canvas: #000000;
-  --alg-band-alt: #161618;
-  --alg-stage: #e4e4e8;
-  --alg-card-bg: #141416;
-  --alg-hover: rgb(255 255 255 / 4%);
-  --alg-track: #2c2c2e;
-  --alg-text: #f5f5f7;
-  --alg-text-body: #d2d2d7;
-  --alg-text-2: #a1a1a6;
-  --alg-text-3: #86868b;
-  --alg-hairline: rgb(255 255 255 / 11%);
-  --alg-hairline-strong: rgb(255 255 255 / 20%);
-  --alg-control-border: rgb(255 255 255 / 20%);
-  --alg-accent: #2997ff;
-  --alg-accent-hover: #47a6ff;
-  --alg-accent-ink: #64b5ff;
-  --alg-accent-soft: rgb(41 151 255 / 16%);
-  --alg-accent-soft-hover: rgb(41 151 255 / 25%);
-  --alg-accent-ring: rgb(41 151 255 / 28%);
-  --alg-glass-sheet: rgb(28 28 30 / 84%);
-  --alg-glass-btn: rgb(28 28 30 / 72%);
-  --alg-sh-glass-edge: inset 0 1px 0 rgb(255 255 255 / 16%);
-  --alg-sh-lift: 0 2px 6px rgb(0 0 0 / 35%), 0 16px 36px rgb(0 0 0 / 55%);
-  --alg-sh-overlay: 0 4px 12px rgb(0 0 0 / 40%), 0 30px 80px rgb(0 0 0 / 72%);
-  --alg-sh-seg: 0 1px 3px rgb(0 0 0 / 45%);
-  --el-fill-color-blank: #161618;
-  --el-fill-color-light: #242426;
-}
 
 .catalog-hero {
   background: var(--alg-canvas);
@@ -1729,19 +1645,6 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (prefers-contrast: more) {
-  .catalog-shell {
-    --alg-hairline: rgb(0 0 0 / 24%);
-    --alg-hairline-strong: rgb(0 0 0 / 48%);
-    --alg-control-border: rgb(0 0 0 / 48%);
-  }
-
-  .catalog-shell.is-dark {
-    --alg-hairline: rgb(255 255 255 / 28%);
-    --alg-hairline-strong: rgb(255 255 255 / 52%);
-    --alg-control-border: rgb(255 255 255 / 52%);
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .filter-panel,

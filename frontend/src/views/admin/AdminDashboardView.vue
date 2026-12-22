@@ -2,10 +2,23 @@
 import { computed, onMounted, ref } from 'vue'
 import { EditPen, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { flushCache, getCacheStats, getDashboard } from '../../api/admin.js'
+import {
+  flushCache,
+  getCacheStats,
+  getDashboard,
+  getDashboardHot,
+  getPriceDistribution
+} from '../../api/admin.js'
+import {
+  getAdminAiConfig,
+  rebuildAdminAiKnowledge,
+  switchAdminAiProvider
+} from '../../api/ai.js'
 import {
   CATEGORY_LIST,
+  CATEGORY_MAP,
   formatDateTime,
+  formatPrice,
   formatRelativeTime,
   normalizeAssetUrl
 } from '../../utils/format.js'
@@ -14,7 +27,23 @@ const loading = ref(true)
 const loadFailed = ref(false)
 const cacheLoading = ref(false)
 const flushing = ref(false)
+const hotLoading = ref(false)
+const hotLoadFailed = ref(false)
+const priceLoading = ref(false)
+const priceLoadFailed = ref(false)
+const aiConfigLoading = ref(false)
+const aiSwitching = ref(false)
+const aiRebuilding = ref(false)
+const aiConfig = ref(null)
+const aiBusy = computed(() => aiConfigLoading.value || aiSwitching.value || aiRebuilding.value)
+const selectedHotCategory = ref('all')
+const selectedPriceCategory = ref('phones')
 const failedDeviceThumbs = ref(new Set())
+const failedHotThumbs = ref(new Set())
+let hotRequestSeq = 0
+let priceRequestSeq = 0
+let aiConfigSeq = 0
+
 const dashboard = ref({
   totalDevices: 0,
   totalBrands: 0,
@@ -23,6 +52,19 @@ const dashboard = ref({
   categoryStats: [],
   recentDevices: [],
   recentArticles: [],
+  hotRanking: {
+    category: 'all',
+    available: true,
+    items: []
+  },
+  priceDistribution: {
+    category: 'phones',
+    categoryLabel: '手机',
+    totalCount: 0,
+    pricedCount: 0,
+    unpricedCount: 0,
+    buckets: []
+  },
   cacheStats: {
     totalKeys: 0,
     deviceKeys: 0,
@@ -31,6 +73,11 @@ const dashboard = ref({
     hotKeys: 0
   }
 })
+
+const hotCategoryOptions = [
+  { value: 'all', label: '全站' },
+  ...CATEGORY_LIST
+]
 
 const cards = computed(() => [
   { label: '设备总数', value: dashboard.value.totalDevices, to: '/admin/devices' },
@@ -52,6 +99,36 @@ const maxCategoryCount = computed(() => Math.max(
   1
 ))
 
+const hotRanking = computed(() => dashboard.value.hotRanking || {
+  category: selectedHotCategory.value,
+  available: false,
+  items: []
+})
+
+const hotItems = computed(() => hotRanking.value.items || [])
+
+const maxHotScore = computed(() => Math.max(
+  ...hotItems.value.map((item) => Number(item.heatScore) || 0),
+  1
+))
+
+const priceDistribution = computed(() => dashboard.value.priceDistribution || {
+  category: selectedPriceCategory.value,
+  categoryLabel: CATEGORY_MAP[selectedPriceCategory.value] || '',
+  totalCount: 0,
+  pricedCount: 0,
+  unpricedCount: 0,
+  buckets: []
+})
+
+const priceBuckets = computed(() => priceDistribution.value.buckets || [])
+
+const maxPriceBucketCount = computed(() => Math.max(
+  ...priceBuckets.value.map((item) => Number(item.count) || 0),
+  Number(priceDistribution.value.unpricedCount) || 0,
+  1
+))
+
 const recentDevices = computed(() => dashboard.value.recentDevices || [])
 const recentArticles = computed(() => dashboard.value.recentArticles || [])
 
@@ -63,8 +140,25 @@ const cacheItems = computed(() => [
   { label: '热门榜缓存', value: dashboard.value.cacheStats?.hotKeys }
 ])
 
-function percentage(count) {
-  return Math.round((count / maxCategoryCount.value) * 100)
+const aiMetrics = computed(() => {
+  if (!aiConfig.value) return []
+  const isOllama = aiConfig.value.activeProvider === 'ollama'
+  return [
+    { label: '当前引擎', value: isOllama ? '本地 Ollama' : '在线 API' },
+    { label: '当前模型', value: isOllama ? aiConfig.value.ollamaModel : aiConfig.value.openaiModel },
+    { label: '知识片段', value: Number(aiConfig.value.ragDocumentCount || 0).toLocaleString() }
+  ]
+})
+
+function percentage(count, maxValue = maxCategoryCount.value) {
+  return Math.round(((Number(count) || 0) / Math.max(maxValue, 1)) * 100)
+}
+
+function shareText(count, total) {
+  const denominator = Number(total) || 0
+  if (denominator <= 0) return '0%'
+  const pct = ((Number(count) || 0) / denominator) * 100
+  return pct > 0 && pct < 1 ? '<1%' : `${Math.round(pct)}%`
 }
 
 function onThumbError(id) {
@@ -73,16 +167,67 @@ function onThumbError(id) {
   failedDeviceThumbs.value = next
 }
 
+function onHotThumbError(id) {
+  const next = new Set(failedHotThumbs.value)
+  next.add(id)
+  failedHotThumbs.value = next
+}
+
 async function loadDashboard() {
   loading.value = true
   try {
-    dashboard.value = await getDashboard()
+    const data = await getDashboard()
+    dashboard.value = data
+    selectedHotCategory.value = data?.hotRanking?.category || 'all'
+    selectedPriceCategory.value = data?.priceDistribution?.category || 'phones'
     loadFailed.value = false
+    hotLoadFailed.value = false
+    priceLoadFailed.value = false
     failedDeviceThumbs.value = new Set()
+    failedHotThumbs.value = new Set()
   } catch {
     loadFailed.value = true
   } finally {
     loading.value = false
+  }
+}
+
+// 递增请求序号，防止快速切换品类时旧响应覆盖最新选中的统计视图。
+async function loadHotRanking(category = selectedHotCategory.value) {
+  selectedHotCategory.value = category
+  const seq = ++hotRequestSeq
+  hotLoading.value = true
+  hotLoadFailed.value = false
+  try {
+    const data = await getDashboardHot({
+      category: category === 'all' ? undefined : category,
+      limit: 10
+    })
+    if (seq !== hotRequestSeq) return
+    dashboard.value.hotRanking = data
+    failedHotThumbs.value = new Set()
+  } catch {
+    if (seq !== hotRequestSeq) return
+    hotLoadFailed.value = true
+  } finally {
+    if (seq === hotRequestSeq) hotLoading.value = false
+  }
+}
+
+async function loadPriceDistribution(category = selectedPriceCategory.value) {
+  selectedPriceCategory.value = category
+  const seq = ++priceRequestSeq
+  priceLoading.value = true
+  priceLoadFailed.value = false
+  try {
+    const data = await getPriceDistribution(category)
+    if (seq !== priceRequestSeq) return
+    dashboard.value.priceDistribution = data
+  } catch {
+    if (seq !== priceRequestSeq) return
+    priceLoadFailed.value = true
+  } finally {
+    if (seq === priceRequestSeq) priceLoading.value = false
   }
 }
 
@@ -119,7 +264,62 @@ async function clearBusinessCache() {
   }
 }
 
-onMounted(loadDashboard)
+async function loadAiConfig() {
+  const seq = ++aiConfigSeq
+  aiConfigLoading.value = true
+  try {
+    const data = await getAdminAiConfig()
+    if (seq === aiConfigSeq) aiConfig.value = data
+  } catch {
+    if (seq === aiConfigSeq) aiConfig.value = null
+  } finally {
+    if (seq === aiConfigSeq) aiConfigLoading.value = false
+  }
+}
+
+async function handleSwitchAiProvider(provider) {
+  if (aiBusy.value || aiConfig.value?.activeProvider === provider) return
+  const seq = ++aiConfigSeq
+  aiSwitching.value = true
+  try {
+    const updated = await switchAdminAiProvider(provider)
+    if (seq === aiConfigSeq) {
+      aiConfig.value = updated
+      if (updated?.syncStatus === 'CONFLICT') {
+        ElMessage.warning('检测到并发引擎切换，已同步当前生效引擎')
+      } else if (updated?.syncStatus === 'PENDING_SYNC') {
+        ElMessage.warning('引擎已在当前节点生效，待同步至 Redis')
+      } else {
+        ElMessage.success(updated?.activeProvider === 'ollama' ? '已切换至本地 Ollama 引擎' : '已切换至在线 API 引擎')
+      }
+    }
+  } catch {
+  } finally {
+    aiSwitching.value = false
+  }
+}
+
+async function handleRebuildRag() {
+  if (aiBusy.value) return
+  aiRebuilding.value = true
+  try {
+    const result = await rebuildAdminAiKnowledge()
+    if (result?.published === false || result?.status === 'SUPERSEDED') {
+      ElMessage.warning('已有更新的知识库索引生效，本次旧构建结果已跳过')
+    } else {
+      ElMessage.success(`知识库已重建（${result?.documentCount || 0} 条片段）`)
+    }
+    await loadAiConfig()
+  } catch {
+  } finally {
+    aiRebuilding.value = false
+  }
+}
+
+onMounted(() => {
+  loadDashboard()
+  loadAiConfig()
+})
 </script>
 
 <template>
@@ -142,14 +342,163 @@ onMounted(loadDashboard)
       概览加载失败
       <button type="button" class="secondary-action" @click="loadDashboard">重新加载</button>
     </p>
-    <ul v-if="!loading && !loadFailed" class="stats-grid" aria-label="核心统计">
+    <ul v-if="!loading && !loadFailed" class="kpi-strip surface-panel" aria-label="核心统计">
       <li v-for="card in cards" :key="card.label">
-        <router-link :to="card.to" class="stat-card surface-panel">
+        <router-link :to="card.to" class="kpi-cell">
           <span>{{ card.label }}</span>
           <strong>{{ Number(card.value || 0).toLocaleString() }}</strong>
         </router-link>
       </li>
     </ul>
+
+    <div v-if="!loading && !loadFailed" class="analytics-grid">
+      <section
+        class="dashboard-panel surface-panel"
+        aria-labelledby="hot-ranking-title"
+        v-loading="hotLoading"
+      >
+        <div class="panel-heading">
+          <h2 id="hot-ranking-title">真实热门 Top 10</h2>
+          <div class="panel-controls">
+            <el-select
+              :model-value="selectedHotCategory"
+              size="small"
+              class="category-select"
+              aria-label="筛选热门榜品类"
+              @change="loadHotRanking"
+            >
+              <el-option
+                v-for="option in hotCategoryOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+            <button
+              type="button"
+              class="secondary-action compact-action"
+              :disabled="hotLoading"
+              @click="loadHotRanking()"
+            >刷新</button>
+          </div>
+        </div>
+
+        <p v-if="hotLoadFailed" class="panel-empty" role="alert">
+          热度榜加载失败
+          <button type="button" class="panel-retry" @click="loadHotRanking()">重试</button>
+        </p>
+        <p v-else-if="!hotRanking.available" class="panel-empty" role="status">
+          Redis 热度统计暂不可用
+        </p>
+        <ol v-else-if="hotItems.length" class="hot-list">
+          <li v-for="(item, index) in hotItems" :key="item.id" class="hot-item">
+            <span class="hot-rank" :class="{ 'is-top': index < 3 }">{{ index + 1 }}</span>
+            <div class="recent-thumb">
+              <img
+                v-if="item.image && !failedHotThumbs.has(item.id)"
+                class="product-stage-img"
+                :src="normalizeAssetUrl(item.image)"
+                :alt="item.name"
+                loading="lazy"
+                @error="onHotThumbError(item.id)"
+              >
+              <span v-else aria-hidden="true">无图</span>
+            </div>
+            <div class="hot-body">
+              <div class="hot-title-row">
+                <router-link :to="`/device/${item.slug}`" class="hot-name">{{ item.name }}</router-link>
+                <strong class="hot-score" :aria-label="`热度 ${Number(item.heatScore || 0)}`">{{ Number(item.heatScore || 0).toLocaleString() }}</strong>
+              </div>
+              <div class="hot-meta-row">
+                <span class="hot-meta">
+                  {{ item.brand || '未知品牌' }} · {{ CATEGORY_MAP[item.category] || item.category }} · {{ formatPrice(item.price, null) }}
+                </span>
+              </div>
+              <div class="bar-track" aria-hidden="true">
+                <span
+                  class="bar-fill"
+                  :style="{ width: `${Math.max(percentage(item.heatScore, maxHotScore), 4)}%` }"
+                ></span>
+              </div>
+            </div>
+          </li>
+        </ol>
+        <p v-else class="panel-empty" role="status">暂无真实热度记录</p>
+      </section>
+
+      <section
+        class="dashboard-panel surface-panel"
+        aria-labelledby="price-dist-title"
+        v-loading="priceLoading"
+      >
+        <div class="panel-heading">
+          <h2 id="price-dist-title">分类价格分布</h2>
+        </div>
+
+        <div class="category-tabs segmented-control" role="tablist" aria-label="价格分布品类切换">
+          <button
+            v-for="category in CATEGORY_LIST"
+            :key="category.value"
+            type="button"
+            role="tab"
+            class="segmented-btn"
+            :class="{ 'is-active': selectedPriceCategory === category.value }"
+            :aria-selected="selectedPriceCategory === category.value"
+            @click="loadPriceDistribution(category.value)"
+          >{{ category.label }}</button>
+        </div>
+
+        <p v-if="priceLoadFailed" class="panel-empty" role="alert">
+          价格分布加载失败
+          <button type="button" class="panel-retry" @click="loadPriceDistribution()">重试</button>
+        </p>
+        <template v-else>
+          <dl class="metric-strip is-three price-summary">
+            <div>
+              <dt>有效设备</dt>
+              <dd>{{ Number(priceDistribution.totalCount || 0).toLocaleString() }}</dd>
+            </div>
+            <div>
+              <dt>已有报价</dt>
+              <dd>{{ Number(priceDistribution.pricedCount || 0).toLocaleString() }}</dd>
+            </div>
+            <div>
+              <dt>暂无报价</dt>
+              <dd>{{ Number(priceDistribution.unpricedCount || 0).toLocaleString() }}</dd>
+            </div>
+          </dl>
+
+          <ul class="price-list" :aria-label="`${priceDistribution.categoryLabel || ''}价格区间分布`">
+            <li v-for="bucket in priceBuckets" :key="bucket.label">
+              <span class="price-label">{{ bucket.label }}</span>
+              <div class="bar-track" aria-hidden="true">
+                <span
+                  class="bar-fill"
+                  :style="{ width: bucket.count > 0 ? `${Math.max(percentage(bucket.count, maxPriceBucketCount), 2)}%` : '0%' }"
+                ></span>
+              </div>
+              <strong class="price-count">
+                {{ Number(bucket.count || 0).toLocaleString() }}
+                <span class="price-share">{{ shareText(bucket.count, priceDistribution.totalCount) }}</span>
+              </strong>
+            </li>
+            <li class="is-unpriced">
+              <span class="price-label">暂无报价</span>
+              <div class="bar-track" aria-hidden="true">
+                <span
+                  class="bar-fill is-muted"
+                  :style="{ width: priceDistribution.unpricedCount > 0 ? `${Math.max(percentage(priceDistribution.unpricedCount, maxPriceBucketCount), 2)}%` : '0%' }"
+                ></span>
+              </div>
+              <strong class="price-count">
+                {{ Number(priceDistribution.unpricedCount || 0).toLocaleString() }}
+                <span class="price-share">{{ shareText(priceDistribution.unpricedCount, priceDistribution.totalCount) }}</span>
+              </strong>
+            </li>
+          </ul>
+        </template>
+      </section>
+    </div>
 
     <section v-if="!loading && !loadFailed" class="dashboard-panel surface-panel" aria-labelledby="category-title">
       <h2 id="category-title">品类分布</h2>
@@ -233,6 +582,44 @@ onMounted(loadDashboard)
       </section>
     </div>
 
+    <section v-if="!loading && !loadFailed" class="dashboard-panel surface-panel" aria-labelledby="ai-engine-title" v-loading="aiConfigLoading">
+      <div class="panel-heading">
+        <h2 id="ai-engine-title">AI 助手引擎</h2>
+        <div class="cache-actions">
+          <router-link to="/admin/ai" class="panel-more-link">参数配置</router-link>
+          <div class="segmented-control" role="group" aria-label="切换 AI 模型引擎">
+            <button
+              type="button"
+              class="segmented-btn"
+              :class="{ 'is-active': aiConfig?.activeProvider === 'openai' }"
+              :disabled="aiBusy || !aiConfig"
+              @click="handleSwitchAiProvider('openai')"
+            >在线 API</button>
+            <button
+              type="button"
+              class="segmented-btn"
+              :class="{ 'is-active': aiConfig?.activeProvider === 'ollama' }"
+              :disabled="aiBusy || !aiConfig"
+              @click="handleSwitchAiProvider('ollama')"
+            >本地 Ollama</button>
+          </div>
+          <button
+            type="button"
+            class="secondary-action"
+            :disabled="aiBusy"
+            @click="handleRebuildRag"
+          >{{ aiRebuilding ? '重建中' : '重建知识库' }}</button>
+        </div>
+      </div>
+      <p v-if="!aiConfig" class="panel-empty" role="status">AI 引擎状态暂不可用</p>
+      <dl v-else class="metric-strip is-three panel-metrics">
+        <div v-for="item in aiMetrics" :key="item.label">
+          <dt>{{ item.label }}</dt>
+          <dd class="ai-metric-val">{{ item.value }}</dd>
+        </div>
+      </dl>
+    </section>
+
     <section v-if="!loading && !loadFailed" class="dashboard-panel surface-panel" aria-labelledby="cache-title">
       <div class="panel-heading">
         <h2 id="cache-title">Redis 缓存</h2>
@@ -247,7 +634,7 @@ onMounted(loadDashboard)
           </button>
           <button
             type="button"
-            class="secondary-action danger-button"
+            class="secondary-action is-danger-outline"
             :disabled="flushing || cacheLoading"
             @click="clearBusinessCache"
           >
@@ -255,8 +642,8 @@ onMounted(loadDashboard)
           </button>
         </div>
       </div>
-      <p v-if="!dashboard.cacheStats" role="status">Redis 缓存统计暂不可用</p>
-      <dl v-else class="cache-grid">
+      <p v-if="!dashboard.cacheStats" class="panel-empty" role="status">Redis 缓存统计暂不可用</p>
+      <dl v-else class="metric-strip is-five panel-metrics">
         <div v-for="item in cacheItems" :key="item.label">
           <dt>{{ item.label }}</dt>
           <dd>{{ Number(item.value || 0).toLocaleString() }}</dd>
@@ -269,7 +656,7 @@ onMounted(loadDashboard)
 <style scoped>
 .admin-page {
   display: grid;
-  gap: 1.25rem;
+  gap: 1rem;
   min-inline-size: 0;
 }
 
@@ -277,21 +664,23 @@ onMounted(loadDashboard)
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
 }
 
 .quick-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem;
+  gap: 0.375rem;
   text-decoration: none;
 }
 
 .quick-link:focus-visible,
-.stat-card:focus-visible,
+.kpi-cell:focus-visible,
 .panel-more-link:focus-visible,
-.recent-edit-link:focus-visible {
+.recent-edit-link:focus-visible,
+.hot-name:focus-visible,
+.panel-retry:focus-visible {
   outline: 2px solid var(--color-selection);
   outline-offset: 2px;
 }
@@ -301,52 +690,69 @@ onMounted(loadDashboard)
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
+}
+
+.panel-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.category-select {
+  inline-size: 7.5rem;
+}
+
+.compact-action {
+  min-block-size: 2rem;
+  padding: 0.25rem 0.7rem;
+  font-size: var(--text-xs);
 }
 
 .panel-more-link {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
   text-decoration: none;
   transition: color var(--dur-fast) ease;
 }
 
-.stats-grid {
+/* 四列核心统计收拢为一条细线分隔横带，取代 4 张大留白悬浮白卡，同时杜绝卡片悬停上浮。 */
+.kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
   list-style: none;
+  overflow: clip;
 }
 
-.stat-card {
+.kpi-strip li + li {
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.kpi-cell {
   display: grid;
-  gap: 0.625rem;
+  gap: 0.35rem;
   min-inline-size: 0;
-  padding: 1.25rem;
+  padding: 0.95rem 1.25rem;
   text-decoration: none;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
+  transition: background-color var(--dur-fast) ease;
 }
 
-.stat-card:active {
-  transform: scale(0.98);
+.kpi-cell span {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
 }
 
-.stat-card span {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-}
-
-.stat-card strong {
+.kpi-cell strong {
   overflow-wrap: break-word;
   color: var(--text-primary);
-  font-size: clamp(1.625rem, 1.4rem + 0.8vw, 2.125rem);
+  font-size: clamp(1.375rem, 1.25rem + 0.55vw, 1.75rem);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
+  transition: color var(--dur-fast) ease;
 }
 
 .dashboard-panel {
@@ -355,8 +761,246 @@ onMounted(loadDashboard)
 }
 
 .dashboard-panel h2 {
-  margin-block-end: 1.25rem;
+  margin-block-end: 1rem;
+  font-size: 1rem;
+  font-weight: 700;
   letter-spacing: 0;
+}
+
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.hot-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hot-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.hot-item:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.hot-rank {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.625rem;
+  block-size: 1.625rem;
+  border-radius: 50%;
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hot-rank.is-top {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-ink);
+}
+
+.hot-body {
+  display: grid;
+  gap: 0.3rem;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.hot-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.hot-name {
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hot-score {
+  flex: none;
+  color: var(--color-primary-ink);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.hot-meta-row {
+  min-inline-size: 0;
+}
+
+.hot-meta {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-track {
+  position: relative;
+  block-size: 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-surface-muted);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  transition: width 220ms var(--ease-out);
+}
+
+.bar-fill.is-muted {
+  background: var(--text-muted);
+  opacity: 0.55;
+}
+
+.category-tabs {
+  margin-block: 0.875rem 1rem;
+}
+
+/* 细线指标条替代卡片内嵌圆角灰块，消除卡片套卡片嵌套。 */
+.metric-strip {
+  display: grid;
+  margin: 0;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border-subtle);
+}
+
+.metric-strip.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.metric-strip.is-five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.metric-strip div {
+  min-inline-size: 0;
+  padding-inline: 0.875rem;
+}
+
+.metric-strip div:first-child {
+  padding-inline-start: 0;
+}
+
+.metric-strip div + div {
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.metric-strip dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.metric-strip dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: break-word;
+  color: var(--text-primary);
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-summary {
+  margin-block-end: 1rem;
+}
+
+.panel-metrics {
+  margin-block-start: 1rem;
+  border-block-end: 0;
+  padding-block-end: 0.125rem;
+}
+
+.price-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.price-list li {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(5rem, 1fr) 5.75rem;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.price-list li.is-unpriced {
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.price-label {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.price-count {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.375rem;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.price-share {
+  min-inline-size: 2.25rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  text-align: end;
+}
+
+.panel-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block: 1.25rem 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.panel-retry {
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-primary-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .category-list {
@@ -485,39 +1129,12 @@ onMounted(loadDashboard)
 .cache-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.625rem;
+  align-items: center;
+  gap: 0.5rem;
 }
 
-.danger-button {
-  border-color: var(--color-danger);
-  color: var(--color-primary-ink);
-}
-
-.cache-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 1.25rem 0 0;
-}
-
-.cache-grid div {
-  min-inline-size: 0;
-  padding: 1rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface-muted);
-}
-
-.cache-grid dt {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
-.cache-grid dd {
-  margin: 0.4rem 0 0;
-  overflow-wrap: break-word;
-  font-size: 1.25rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.ai-metric-val {
+  font-size: 0.95rem !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -529,56 +1146,85 @@ onMounted(loadDashboard)
     color: var(--text-primary);
   }
 
-  .stat-card:hover {
-    transform: translateY(-3px);
-    border-color: var(--color-primary);
-    box-shadow: var(--shadow-sm);
+  .kpi-cell:hover {
+    background: var(--bg-surface-muted);
   }
 
-  .panel-more-link:hover {
+  .kpi-cell:hover strong {
+    color: var(--color-primary-ink);
+  }
+
+  .panel-more-link:hover,
+  .hot-name:hover {
     color: var(--color-primary-ink);
   }
 
   .recent-edit-link:hover {
     background: var(--color-primary-soft);
-    color: var(--color-primary-hover);
-  }
-
-  .danger-button:hover:not(:disabled) {
-    border-color: var(--color-danger);
-    color: var(--color-primary-hover);
+    color: var(--color-primary-ink);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stat-card {
-    transition-property: border-color;
-  }
-
-  .stat-card:hover,
-  .stat-card:active {
-    transform: none;
+  .bar-fill {
+    transition: none;
   }
 }
 
 @media (max-width: 64rem) {
-  .stats-grid {
+  .kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .kpi-strip li:nth-child(3) {
+    border-inline-start: 0;
+  }
+
+  .kpi-strip li:nth-child(n + 3) {
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .analytics-grid,
   .recent-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .cache-grid {
+  .metric-strip.is-five {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 0.875rem;
+  }
+
+  .metric-strip.is-five div:nth-child(4) {
+    border-inline-start: 0;
+    padding-inline-start: 0;
   }
 }
 
 @media (max-width: 36rem) {
-  .stats-grid,
-  .cache-grid {
+  .kpi-strip {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kpi-strip li + li {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .metric-strip.is-five,
+  .metric-strip.is-three:not(.price-summary) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.75rem;
+  }
+
+  .metric-strip.is-five div,
+  .metric-strip.is-three:not(.price-summary) div {
+    padding-inline: 0;
+    border-inline-start: 0;
+  }
+
+  .price-list li {
+    grid-template-columns: 5.5rem minmax(4rem, 1fr) 4.75rem;
+    gap: 0.5rem;
   }
 
   .category-list li {

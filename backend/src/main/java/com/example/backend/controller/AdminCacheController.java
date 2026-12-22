@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/** 缓存统计包含热度榜，清理操作仅删除可从数据库重建的缓存，保留累计热度。 */
 @RestController
 @RequestMapping("/api/admin/cache")
 @PreAuthorize("hasRole('ADMIN')")

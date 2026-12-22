@@ -5,8 +5,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
-
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -14,7 +12,6 @@ import java.time.LocalDateTime;
 public class ArticleDetailVO extends ArticleBriefVO {
 
     private String content;
-    private LocalDateTime updatedAt;
     private DeviceBriefVO relatedDevice;
     private ArticleAdjacentVO prev;
     private ArticleAdjacentVO next;

@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -21,6 +22,7 @@ import java.nio.file.Paths;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +49,55 @@ class DeviceBrandCacheAndAdminIntegrationTest extends SessionIntegrationSupport 
     private JdbcTemplate jdbcTemplate;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    @Transactional
+    void uploadRollsBackBothFileAndRecord() throws Exception {
+        String token = loginAndGetToken("admin", "admin123");
+        MockMultipartFile file = new MockMultipartFile("file", "rollback.png", "image/png", new byte[]{1, 2});
+        MvcResult response = mockMvc.perform(multipart("/api/admin/files/upload").file(file)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andReturn();
+        long id = objectMapper.readTree(response.getResponse().getContentAsString()).path("data").path("fileId").asLong();
+        Path path = Path.of(jdbcTemplate.queryForObject("SELECT file_path FROM file_info WHERE id = ?", String.class, id));
+        try {
+            assertTrue(Files.exists(path));
+            // 服务已成功返回，外层事务仍可回滚；此时磁盘文件也应被撤销。
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+            assertFalse(Files.exists(path));
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM file_info WHERE id = ?", Integer.class, id));
+        } finally {
+            Files.deleteIfExists(path);
+        }
+    }
+
+    @Test
+    @Transactional
+    void invalidListingFiltersAreRejectedBeforeQuery() throws Exception {
+        String auth = "Bearer " + loginAndGetToken("admin", "admin123");
+        for (String path : new String[]{"/api/articles", "/api/admin/articles", "/api/admin/brands",
+                "/api/admin/users", "/api/user/favorites"}) {
+            for (String query : new String[]{"pageNum=0", "pageSize=101", "pageSize=abc"}) {
+                mockMvc.perform(get(path + "?" + query).header("Authorization", auth))
+                        .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+            }
+        }
+        for (String path : new String[]{"/api/admin/users?role=OTHER", "/api/admin/users?status=2",
+                "/api/articles?orderBy=id", "/api/articles?category=other",
+                "/api/admin/articles?category=other", "/api/admin/articles?status=-1"}) {
+            mockMvc.perform(get(path).header("Authorization", auth))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+        }
+        mockMvc.perform(get("/api/admin/brands").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.pageSize").value(100));
+        mockMvc.perform(get("/api/articles?orderBy=viewCount").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.pageSize").value(20));
+        mockMvc.perform(multipart("/api/admin/files/upload").header("Authorization", auth))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(get("/uploads/absent-" + System.nanoTime() + ".png"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value(404));
+    }
 
     @Test
     void categoryStatsBrandTreeParentChildFilteringAndOrderByGuard() throws Exception {

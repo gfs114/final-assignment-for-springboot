@@ -4,6 +4,7 @@ import com.example.backend.exception.BusinessException;
 import com.example.backend.exception.GlobalExceptionHandler;
 import com.example.backend.exception.ResourceNotFoundException;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +39,11 @@ class GlobalExceptionHandlerUnitTest {
 
     @RestController
     static class DummyController {
+
+        @GetMapping("/test/number")
+        int number(@RequestParam @Min(1) int value) {
+            return value;
+        }
 
         @PostMapping("/test/validate")
         String validate(@Valid @RequestBody DummyPayload payload) {
@@ -108,6 +115,16 @@ class GlobalExceptionHandlerUnitTest {
         mockMvc.perform(get("/test/boom"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value(500));
+    }
+
+    @Test
+    void invalidMethodParameterVerbAndContentTypeUseJsonErrors() throws Exception {
+        mockMvc.perform(get("/test/number?value=0"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(400));
+        mockMvc.perform(get("/test/validate"))
+                .andExpect(status().isMethodNotAllowed()).andExpect(jsonPath("$.code").value(405));
+        mockMvc.perform(post("/test/validate").contentType(MediaType.TEXT_PLAIN).content("invalid"))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value(415));
     }
 
     @Test

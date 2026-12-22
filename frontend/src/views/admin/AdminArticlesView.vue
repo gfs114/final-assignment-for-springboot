@@ -17,6 +17,8 @@ import BatchBar from '../../components/admin/BatchBar.vue'
 import ArticleContent from '../../components/article/ArticleContent.vue'
 import {
   ARTICLE_CATEGORY_MAP,
+  ARTICLE_STATUS_MAP,
+  DEVICE_KEYWORD_LIMIT,
   formatDateTime,
   normalizeAssetUrl,
   validateImageFile
@@ -125,12 +127,20 @@ function mergeDeviceOption(device) {
 
 async function searchDevices(keyword = '') {
   const seq = ++deviceSearchSeq
+  const term = keyword.trim()
+  if (term.length > DEVICE_KEYWORD_LIMIT) {
+    // 使上一次搜索失效，同时保留已关联设备的显示名称。
+    deviceSearching.value = false
+    deviceOptions.value = deviceOptions.value.filter(item => item.id === form.relatedDeviceId)
+    ElMessage.warning(`搜索关键词不能超过 ${DEVICE_KEYWORD_LIMIT} 个字符`)
+    return
+  }
   deviceSearching.value = true
   try {
     const data = await pageDevices({
       pageNum: 1,
       pageSize: 20,
-      keyword: keyword.trim() || undefined,
+      keyword: term || undefined,
       orderBy: 'released',
       isAsc: false
     })
@@ -460,80 +470,82 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="admin-page">
-    <div class="page-heading">
-      <button type="button" class="primary-action" @click="openCreate">新建文章</button>
-    </div>
+    <section class="workbench-sheet" aria-label="文章列表">
+      <form class="workbench-toolbar" @submit.prevent="search">
+        <div class="filter-field">
+          <label for="article-filter-status">状态</label>
+          <el-select
+            id="article-filter-status"
+            v-model="query.status"
+            :empty-values="[null, undefined]"
+            placeholder="全部状态"
+            @change="search"
+          >
+            <el-option value="" label="全部状态" />
+            <el-option :value="1" label="已发布" />
+            <el-option :value="2" label="待审核" />
+            <el-option :value="3" label="已退回" />
+            <el-option :value="0" label="草稿" />
+          </el-select>
+        </div>
+        <div class="filter-field">
+          <label for="article-filter-category">分类</label>
+          <el-select
+            id="article-filter-category"
+            v-model="query.category"
+            :empty-values="[null, undefined]"
+            placeholder="全部分类"
+            @change="search"
+          >
+            <el-option value="" label="全部分类" />
+            <el-option value="review" label="评测" />
+            <el-option value="news" label="资讯" />
+            <el-option value="guide" label="导购" />
+          </el-select>
+        </div>
+        <div class="filter-field keyword-field">
+          <label for="article-filter-keyword">关键词</label>
+          <el-input
+            id="article-filter-keyword"
+            v-model="query.keyword"
+            clearable
+            autocomplete="off"
+            placeholder="文章标题或摘要"
+            @clear="search"
+            @keydown.enter.prevent="search"
+          />
+        </div>
+        <div class="filter-actions workbench-toolbar-end">
+          <button type="submit" class="secondary-action">查询</button>
+          <button type="button" class="secondary-action" @click="resetFilters">重置</button>
+          <button type="button" class="primary-action" @click="openCreate">新建文章</button>
+        </div>
+      </form>
 
-    <form class="filters surface-panel" @submit.prevent="search">
-      <div class="filter-field">
-        <label for="article-filter-status">状态</label>
-        <el-select
-          id="article-filter-status"
-          v-model="query.status"
-          :empty-values="[null, undefined]"
-          placeholder="全部状态"
-          @change="search"
-        >
-          <el-option value="" label="全部状态" />
-          <el-option :value="1" label="已发布" />
-          <el-option :value="0" label="草稿" />
-        </el-select>
+      <div v-if="selectedRows.length" class="workbench-batch">
+        <BatchBar :count="selectedRows.length" :busy="batchBusy" @clear="clearSelection">
+          <button
+            type="button"
+            class="secondary-action"
+            :disabled="batchBusy"
+            @click="batchChangeStatus(1)"
+          >批量发布</button>
+          <button
+            type="button"
+            class="secondary-action"
+            :disabled="batchBusy"
+            @click="batchChangeStatus(0)"
+          >批量设为草稿</button>
+          <button
+            type="button"
+            class="secondary-action is-danger-outline"
+            :disabled="batchBusy"
+            @click="confirmBatchDelete"
+          >{{ batchBusy ? '处理中…' : '批量删除' }}</button>
+        </BatchBar>
       </div>
-      <div class="filter-field">
-        <label for="article-filter-category">分类</label>
-        <el-select
-          id="article-filter-category"
-          v-model="query.category"
-          :empty-values="[null, undefined]"
-          placeholder="全部分类"
-          @change="search"
-        >
-          <el-option value="" label="全部分类" />
-          <el-option value="review" label="评测" />
-          <el-option value="news" label="资讯" />
-          <el-option value="guide" label="导购" />
-        </el-select>
-      </div>
-      <div class="filter-field keyword-field">
-        <label for="article-filter-keyword">关键词</label>
-        <el-input
-          id="article-filter-keyword"
-          v-model="query.keyword"
-          clearable
-          autocomplete="off"
-          placeholder="文章标题或摘要"
-          @clear="search"
-          @keydown.enter.prevent="search"
-        />
-      </div>
-      <div class="filter-actions">
-        <button type="submit" class="primary-action">查询</button>
-        <button type="button" class="secondary-action" @click="resetFilters">重置</button>
-      </div>
-    </form>
 
-    <BatchBar :count="selectedRows.length" :busy="batchBusy" @clear="clearSelection">
-      <button
-        type="button"
-        class="secondary-action"
-        :disabled="batchBusy"
-        @click="batchChangeStatus(1)"
-      >批量发布</button>
-      <button
-        type="button"
-        class="secondary-action"
-        :disabled="batchBusy"
-        @click="batchChangeStatus(0)"
-      >批量设为草稿</button>
-      <button
-        type="button"
-        class="secondary-action batch-danger-btn"
-        :disabled="batchBusy"
-        @click="confirmBatchDelete"
-      >{{ batchBusy ? '处理中…' : '批量删除' }}</button>
-    </BatchBar>
-
-    <section class="table-panel surface-panel" aria-label="文章列表">
+      <div class="workbench-table-wrap">
       <el-table
         ref="tableRef"
         :data="records"
@@ -569,15 +581,23 @@ onBeforeUnmount(() => {
             {{ ARTICLE_CATEGORY_MAP[row.category] || row.category }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="105">
+        <el-table-column label="作者" min-width="135">
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" effect="plain">
-              {{ row.status === 1 ? '已发布' : '草稿' }}
+            <span>{{ row.authorNickname || `ID ${row.authorId}` }}</span>
+            <el-tag v-if="row.authorRole === 'REVIEWER'" size="small" effect="plain" style="margin-inline-start: 0.35rem">
+              认证测评人
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="关联设备" width="105">
-          <template #default="{ row }">{{ row.relatedDeviceId || '无' }}</template>
+        <el-table-column label="状态" width="105">
+          <template #default="{ row }">
+            <el-tag :type="ARTICLE_STATUS_MAP[row.status]?.tagType || 'info'" effect="plain">
+              {{ ARTICLE_STATUS_MAP[row.status]?.label || '草稿' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="关联设备" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.relatedDeviceName || row.relatedDeviceId || '无' }}</template>
         </el-table-column>
         <el-table-column prop="viewCount" label="浏览量" width="90" />
         <el-table-column label="创建时间" min-width="170">
@@ -616,7 +636,8 @@ onBeforeUnmount(() => {
           <span class="empty-text">暂无文章</span>
         </template>
       </el-table>
-      <div class="pagination-row">
+      </div>
+      <div class="workbench-footer">
         <el-pagination
           :current-page="query.pageNum"
           :page-size="query.pageSize"
@@ -819,8 +840,6 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
 }
 
-.page-heading,
-.filters,
 .filter-actions,
 .table-actions,
 .upload-row,
@@ -828,27 +847,24 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
 }
 
-.page-heading {
-  justify-content: flex-end;
-}
-
-.filters {
-  align-items: end;
-  padding: 1rem;
+.workbench-batch {
+  padding: 0.75rem 1.25rem;
+  border-block-end: 1px solid var(--border-subtle);
+  background: var(--bg-surface-muted);
 }
 
 .filter-field {
   display: grid;
-  flex: 0 1 10rem;
-  gap: 0.35rem;
-  min-inline-size: 8rem;
+  flex: 0 1 9.5rem;
+  gap: 0.3rem;
+  min-inline-size: 7.5rem;
 }
 
 .keyword-field {
-  flex: 1 1 18rem;
+  flex: 1 1 15rem;
 }
 
 .filter-field label,
@@ -860,13 +876,7 @@ onBeforeUnmount(() => {
 
 .filter-field :deep(.el-input__wrapper),
 .filter-field :deep(.el-select__wrapper) {
-  min-block-size: 2.375rem;
-}
-
-.table-panel {
-  min-inline-size: 0;
-  padding: 0.75rem;
-  overflow: clip;
+  min-block-size: 2.25rem;
 }
 
 .article-cover {
@@ -941,19 +951,11 @@ onBeforeUnmount(() => {
 }
 
 .danger-action {
-  color: var(--color-primary-ink);
+  color: var(--color-danger);
 }
 
 .empty-text {
   color: var(--text-muted);
-}
-
-.pagination-row {
-  display: flex;
-  justify-content: flex-end;
-  padding: 1rem 0.25rem 0.25rem;
-  overflow: auto;
-  scrollbar-gutter: stable;
 }
 
 .dialog-form,
@@ -1129,7 +1131,7 @@ onBeforeUnmount(() => {
   }
 
   .danger-action:hover:not(:disabled) {
-    color: var(--color-primary-hover);
+    color: var(--color-danger-hover);
   }
 
   .batch-danger-btn:hover:not(:disabled) {

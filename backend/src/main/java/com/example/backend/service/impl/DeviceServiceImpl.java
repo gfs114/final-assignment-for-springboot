@@ -122,6 +122,15 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
 
     @Override
     public PageVO<DeviceBriefVO> pageDevices(DevicePageQueryDTO query) {
+        return pageDevicesInternal(query, false);
+    }
+
+    @Override
+    public PageVO<DeviceBriefVO> searchDevicesForAi(DevicePageQueryDTO query) {
+        return pageDevicesInternal(query, true);
+    }
+
+    private PageVO<DeviceBriefVO> pageDevicesInternal(DevicePageQueryDTO query, boolean includeSpecs) {
         int safePage = query.getPageNum() != null ? Math.max(1, query.getPageNum()) : 1;
         int safeSize = query.getPageSize() != null ? Math.max(1, Math.min(100, query.getPageSize())) : 20;
         if (query.getCategory() != null && !query.getCategory().isBlank()) {
@@ -152,10 +161,19 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         }
         if (query.getKeyword() != null && !query.getKeyword().isBlank()) {
             String kw = query.getKeyword().trim();
-            wrapper.and(q -> q.like("name", kw)
-                    .or().like("brand", kw)
-                    .or().like("slug", kw)
-                    .or().like("summary", kw));
+            String compactKw = kw.replaceAll("[\\s\\u3000]+", "");
+            wrapper.and(q -> {
+                q.like("name", kw)
+                        .or().like("brand", kw)
+                        .or().like("slug", kw)
+                        .or().like("summary", kw);
+                if (includeSpecs) {
+                    q.or().apply("CAST(specs AS CHAR) LIKE CONCAT('%', {0}, '%')", kw);
+                    if (!compactKw.isEmpty()) {
+                        q.or().apply("REPLACE(REPLACE(name, ' ', ''), '　', '') LIKE CONCAT('%', {0}, '%')", compactKw);
+                    }
+                }
+            });
         }
         if (query.getYearFrom() != null) {
             wrapper.ge("released", query.getYearFrom() + "-01");
@@ -173,6 +191,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         boolean asc = Boolean.TRUE.equals(query.getIsAsc());
         String orderBy = query.getOrderBy() != null ? query.getOrderBy() : "released";
         switch (orderBy) {
+            // 先按是否缺价分组，让暂无报价的机型在升序和降序下都排在最后。
             case "priceValue" -> wrapper.orderBy(true, true, "price_value IS NULL")
                     .orderBy(true, asc, "price_value")
                     .orderByDesc("id");
@@ -188,6 +207,13 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
 
     @Override
     public List<DeviceBriefVO> getHotDevices(String category, int limit) {
+        return getHotDevicesWithSource(category, limit).stream()
+                .map(HotDeviceItem::device)
+                .toList();
+    }
+
+    @Override
+    public List<HotDeviceItem> getHotDevicesWithSource(String category, int limit) {
         if (limit < 1 || limit > 20) {
             throw new BusinessException(400, "热门设备数量 limit 需在 1 到 20 之间");
         }
@@ -196,28 +222,33 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             SlugValidator.validateCategory(normalizedCategory);
         }
         String hotKey = DEVICE_HOT_PREFIX + (normalizedCategory != null ? normalizedCategory : "all");
-        List<DeviceBriefVO> result = new ArrayList<>();
+        List<HotDeviceItem> result = new ArrayList<>();
         Set<Long> seenIds = new LinkedHashSet<>();
 
         try {
-            List<String> memberIds = redisUtils.zReverseRange(hotKey, 0, (long) limit * 2 - 1);
-            List<Long> parsedIds = new ArrayList<>();
-            for (String raw : memberIds) {
+            // 榜单可能残留已删除或已转到其他品类的设备，多取一批候选再按原排名筛选。
+            Map<String, Double> rawScores = redisUtils.zReverseRangeWithScores(hotKey, 0, (long) limit * 2 - 1);
+            Map<Long, Double> validScores = new LinkedHashMap<>();
+            for (Map.Entry<String, Double> entry : rawScores.entrySet()) {
+                Double score = entry.getValue();
+                if (score == null || score <= 0.0) {
+                    continue;
+                }
                 try {
-                    parsedIds.add(Long.parseLong(raw));
+                    validScores.put(Long.parseLong(entry.getKey()), score);
                 } catch (NumberFormatException ignored) {
                 }
             }
-            if (!parsedIds.isEmpty()) {
-                List<Device> devices = listByIds(parsedIds);
+            if (!validScores.isEmpty()) {
+                List<Device> devices = listByIds(validScores.keySet());
                 Map<Long, Device> map = new LinkedHashMap<>();
                 for (Device d : devices) {
                     map.put(d.getId(), d);
                 }
-                for (Long id : parsedIds) {
-                    Device d = map.get(id);
+                for (Map.Entry<Long, Double> entry : validScores.entrySet()) {
+                    Device d = map.get(entry.getKey());
                     if (d != null && (normalizedCategory == null || normalizedCategory.equals(d.getCategory()))) {
-                        result.add(toBriefVO(d));
+                        result.add(new HotDeviceItem(toBriefVO(d), Math.round(entry.getValue()), true));
                         seenIds.add(d.getId());
                         if (result.size() >= limit) {
                             break;
@@ -229,6 +260,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             log.warn("读取热门榜 ZSet 失败: {}", ex.getMessage());
         }
 
+        // 热度数据不足或 Redis 暂不可用时，按发布时间补齐，并排除已经上榜的设备。
         int remain = limit - result.size();
         if (remain > 0) {
             LambdaQueryWrapper<Device> fallback = new LambdaQueryWrapper<>();
@@ -241,10 +273,10 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             fallback.orderByDesc(Device::getReleased).orderByDesc(Device::getId);
             Page<Device> fallbackPage = page(new Page<>(1, remain), fallback);
             for (Device d : fallbackPage.getRecords()) {
-                result.add(toBriefVO(d));
+                result.add(new HotDeviceItem(toBriefVO(d), 0L, false));
             }
         }
-        attachFavoriteStatus(result);
+        attachFavoriteStatus(result.stream().map(HotDeviceItem::device).toList());
         return result;
     }
 
@@ -369,7 +401,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             replaceDeviceSkus(device.getId(), dto.getSkus());
         }
 
-        redisUtils.afterCommit(this::evictDeviceCaches);
+        evictDeviceCachesAfterCommit();
         return buildDetailVO(device);
     }
 
@@ -402,7 +434,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             replaceDeviceSkus(id, dto.getSkus());
         }
 
-        redisUtils.afterCommit(this::evictDeviceCaches);
+        evictDeviceCachesAfterCommit();
 
         Device refreshed = getById(id);
         return buildDetailVO(refreshed);
@@ -692,7 +724,6 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                     row.getLabel(),
                     row.getPrice(),
                     row.getPriceValue(),
-                    row.getZolId(),
                     row.getSortOrder()
             ));
         }
@@ -736,7 +767,6 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             entity.setLabel(label);
             entity.setPrice(priceText);
             entity.setPriceValue(pv);
-            entity.setZolId(item.getZolId());
             entity.setSortOrder(item.getSortOrder() != null ? item.getSortOrder() : order);
             prepared.add(entity);
             order++;
@@ -1037,6 +1067,11 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     /**
      * 设备增删改后清理所有已缓存的设备详情，确保其他详情页的同类推荐与关联芯片/整机同步刷新。
      */
+    @Override
+    public void evictDeviceCachesAfterCommit() {
+        redisUtils.afterCommit(this::evictDeviceCaches);
+    }
+
     private void evictDeviceCaches() {
         evictSummaryCaches();
         try {
@@ -1056,18 +1091,50 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         brandService.evictBrandCache();
     }
 
+    @Override
+    public void adjustHeatAfterCommit(Long deviceId, String category, double delta) {
+        if (deviceId == null || delta == 0.0) {
+            return;
+        }
+        redisUtils.afterCommit(() -> adjustHeat(deviceId, category, delta));
+    }
+
     private void recordHeat(Long deviceId, String category) {
-        if (deviceId == null) {
+        adjustHeat(deviceId, category, 1.0);
+    }
+
+    /** 更新全站与品类热度 ZSet；扣分时跳过缺失成员并在分值归零或为负时移除，防止历史收藏或缓存重建后出现负分。 */
+    private void adjustHeat(Long deviceId, String category, double delta) {
+        if (deviceId == null || delta == 0.0) {
             return;
         }
         try {
             String member = String.valueOf(deviceId);
-            redisUtils.zIncrBy(DEVICE_HOT_PREFIX + "all", member, 1.0);
+            applyHeatDelta(DEVICE_HOT_PREFIX + "all", member, delta);
             if (category != null && !category.isBlank()) {
-                redisUtils.zIncrBy(DEVICE_HOT_PREFIX + category, member, 1.0);
+                applyHeatDelta(DEVICE_HOT_PREFIX + category, member, delta);
             }
         } catch (Exception ex) {
             log.warn("更新热门榜 ZSet 失败: {}", ex.getMessage());
+        }
+    }
+
+    private void applyHeatDelta(String key, String member, double delta) {
+        if (delta > 0.0) {
+            redisUtils.zIncrBy(key, member, delta);
+            return;
+        }
+        Double currentScore = redisUtils.zScore(key, member);
+        if (currentScore == null) {
+            return;
+        }
+        if (currentScore + delta <= 0.0) {
+            redisUtils.zRemove(key, member);
+            return;
+        }
+        Double updatedScore = redisUtils.zIncrBy(key, member, delta);
+        if (updatedScore != null && updatedScore <= 0.0) {
+            redisUtils.zRemove(key, member);
         }
     }
 

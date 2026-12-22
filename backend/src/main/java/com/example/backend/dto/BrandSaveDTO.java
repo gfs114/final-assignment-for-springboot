@@ -25,7 +25,8 @@ public class BrandSaveDTO {
     @Max(value = 3, message = "品牌层级不能大于 3")
     private Integer level = 1;
 
-    @Size(max = 32, message = "关系类型长度不能超过 32")
+    @Pattern(regexp = "^(independent|subbrand|subsidiary|historical_subbrand|returned_subbrand)$",
+            message = "不支持的品牌关系类型")
     private String relationType = "independent";
 
     @Size(max = 255, message = "归属说明长度不能超过 255")

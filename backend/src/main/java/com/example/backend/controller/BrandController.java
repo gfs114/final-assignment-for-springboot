@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/** 按品类筛选品牌树时隐藏没有匹配设备的分支，省略品类时保留完整层级。 */
 @RestController
 @RequestMapping("/api/brands")
 @RequiredArgsConstructor

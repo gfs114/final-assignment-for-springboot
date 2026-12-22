@@ -92,18 +92,25 @@ function startCompare() {
   --bar-ink: light-dark(#181d26, #fafbff);
   position: fixed;
   inset-block-end: calc(1rem + env(safe-area-inset-bottom));
-  inset-inline-start: 50%;
+  inset-inline-start: calc((100% - var(--ai-sidebar-offset, 0px)) / 2);
   z-index: 90;
   isolation: isolate;
   display: flex;
   align-items: center;
   gap: 0.5rem;
   inline-size: max-content;
-  max-inline-size: min(100% - 2rem, 68rem);
+  max-inline-size: min(100% - var(--ai-sidebar-offset, 0px) - 2rem, 68rem);
   padding: 0.625rem;
   border-radius: 32px;
   box-sizing: border-box;
   color: var(--bar-ink);
+  transition:
+    inset-inline-start 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-inline-size 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:global(html.ai-sidebar-resizing) .compare-bar {
+  transition: none;
 }
 
 /* 仅设备列表横向滚动，右侧操作始终留在玻璃面板内。 */

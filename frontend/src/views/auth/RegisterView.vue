@@ -30,7 +30,7 @@ function validateNickname(rule, value, callback) {
 }
 
 function validateConfirm(rule, value, callback) {
-  if (!value) callback(new Error('请再次输入密码'))
+  if (!value?.trim()) callback(new Error('请再次输入密码'))
   else if (value !== form.password) callback(new Error('两次输入的密码不一致'))
   else callback()
 }
@@ -48,7 +48,7 @@ const rules = {
     { max: 128, message: '邮箱不能超过 128 个字符', trigger: 'blur' }
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' },
+    { required: true, whitespace: true, message: '请输入密码', trigger: 'blur' },
     { min: 6, max: 64, message: '密码长度需为 6 至 64 位', trigger: 'blur' }
   ],
   confirmPassword: [

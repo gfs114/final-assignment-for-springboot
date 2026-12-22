@@ -10,8 +10,10 @@ public interface AuthService {
 
     Map<String, Object> register(RegisterDTO dto);
 
+    /** 签发并登记会话，返回的有效期以毫秒为单位。 */
     LoginVO login(LoginDTO dto);
 
+    /** 仅查询未删除账号，结果不能作为注册时用户名可用的依据。 */
     boolean usernameExists(String username);
 
 }

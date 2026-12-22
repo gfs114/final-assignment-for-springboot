@@ -1,5 +1,9 @@
 server:
   port: 8080
+  servlet:
+    session:
+      # 本项目使用 JWT 无状态认证，关闭 DevTools 默认开启的会话持久化，避免依赖临时目录
+      persistent: false
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -9,7 +13,8 @@ spring:
   servlet:
     multipart:
       max-file-size: 10MB
-      max-request-size: 10MB
+      # 为 multipart 边界和表单字段预留空间，单文件仍限 10MB。
+      max-request-size: 11MB
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -22,9 +27,22 @@ spring:
           max-active: 8
           max-idle: 8
           min-idle: 0
+  ai:
+    # 双引擎（OpenAI 兼容在线 API + 本地 Ollama）由 AiConfig 显式装配，关闭单一默认模型自动配置冲突。
+    model:
+      chat: none
+      embedding: none
+      image: none
+      audio:
+        speech: none
+        transcription: none
+      moderation: none
+    chat:
+      client:
+        enabled: false
 mybatis-plus:
   configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
     map-underscore-to-camel-case: true
   global-config:
     db-config:
@@ -41,6 +59,21 @@ app:
   storage:
     images-path: ${STORAGE_IMAGES_PATH:storage/images}
     uploads-path: ${STORAGE_UPLOADS_PATH:storage/uploads}
+  ai:
+    default-provider: ${AI_DEFAULT_PROVIDER:openai}
+    rate-limit-per-minute: ${AI_RATE_LIMIT:20}
+    memory-max-messages: 12
+    memory-ttl-minutes: 120
+    vector-store-path: ${AI_VECTOR_STORE_PATH:storage/ai/vector-store.json}
+    openai:
+      base-url: ${AI_OPENAI_BASE_URL:https://api.deepseek.com}
+      api-key: ${AI_OPENAI_API_KEY:}
+      model: ${AI_OPENAI_MODEL:deepseek-chat}
+      embedding-model: ${AI_OPENAI_EMBEDDING_MODEL:}
+    ollama:
+      base-url: ${AI_OLLAMA_BASE_URL:http://localhost:11434}
+      model: ${AI_OLLAMA_MODEL:qwen2.5:7b}
+      embedding-model: ${AI_OLLAMA_EMBEDDING_MODEL:}
 logging:
   level:
-    com.example.backend: DEBUG
+    com.example.backend: INFO

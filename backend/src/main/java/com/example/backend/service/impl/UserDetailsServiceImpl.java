@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+/** 登录和令牌认证共用数据库中的角色与启用状态，管理员调整权限后，下次请求即可生效。 */
 @Service
 @RequiredArgsConstructor
 public class UserDetailsServiceImpl implements UserDetailsService {
@@ -25,6 +26,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         if (user == null) {
             throw new UsernameNotFoundException("用户不存在: " + username);
         }
+        // 缺少角色关联时只授予普通用户权限，账号状态为空时仍按禁用处理。
         List<String> roleCodes = userMapper.findRoleCodesByUserId(user.getId());
         List<SimpleGrantedAuthority> authorities = (roleCodes == null || roleCodes.isEmpty())
                 ? List.of(new SimpleGrantedAuthority("ROLE_USER"))

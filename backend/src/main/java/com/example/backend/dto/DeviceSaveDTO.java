@@ -2,6 +2,7 @@ package com.example.backend.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -36,13 +37,14 @@ public class DeviceSaveDTO {
     @Size(max = 160, message = "设备名称长度不能超过 160")
     private String name;
 
-    @Size(max = 16, message = "发布年月长度不能超过 16")
+    @Pattern(regexp = "^(?:[0-9]{4}-(?:0[1-9]|1[0-2]))?$", message = "发布年月格式应为 YYYY-MM")
     private String released;
 
     @Size(max = 64, message = "价格文案长度不能超过 64")
     private String price;
 
     @DecimalMin(value = "0", message = "价格数值不能小于 0")
+    @Digits(integer = 8, fraction = 2, message = "价格最多 8 位整数、2 位小数")
     private BigDecimal priceValue;
 
     @Size(max = 512, message = "简介长度不能超过 512")
@@ -56,7 +58,6 @@ public class DeviceSaveDTO {
     @Size(max = 32, message = "来源长度不能超过 32")
     private String source;
 
-    @Valid
-    private List<DeviceSkuSaveDTO> skus;
+    private List<@Valid DeviceSkuSaveDTO> skus;
 
 }

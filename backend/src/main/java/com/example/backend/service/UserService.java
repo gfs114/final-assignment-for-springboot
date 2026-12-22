@@ -15,8 +15,10 @@ public interface UserService extends IService<User> {
 
     UserProfileVO updateProfile(UpdateProfileDTO dto);
 
+    /** 只撤销指定会话，其他设备上的登录保持有效。 */
     void logout(String tokenId);
 
+    /** 密码修改成功后撤销该账号的全部会话，当前设备也需重新登录。 */
     void updatePassword(PasswordUpdateDTO dto);
 
     PageVO<UserProfileVO> pageAdminUsers(int pageNum, int pageSize, String keyword, String role, Integer status);

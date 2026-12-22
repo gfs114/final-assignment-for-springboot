@@ -24,7 +24,9 @@ const previewFailed = ref(false)
 const formRef = ref()
 const logoFileInput = ref()
 const records = ref([])
-const allBrands = ref([])
+const allBrands = ref(null)
+const loadingBrands = ref(false)
+const brandsByName = computed(() => new Map((allBrands.value || []).map(item => [item.name, item])))
 const total = ref(0)
 const narrow = ref(false)
 const narrowQuery = window.matchMedia('(max-width: 48rem)')
@@ -56,13 +58,37 @@ function validateName(rule, value, callback) {
   else callback()
 }
 
+// 从父品牌逐级向上找，改名时也要通过原记录 ID 识别自身和下属品牌。
+function validateParent(rule, value, callback) {
+  const parentName = value?.trim()
+  if (!parentName || !allBrands.value) return callback()
+  const name = form.name.trim()
+  const visited = new Set()
+  let current = parentName
+  while (current) {
+    const brand = brandsByName.value.get(current)
+    if (current === name || (editingId.value && brand?.id === editingId.value)) {
+      return callback(new Error(current === parentName ? '父品牌不能是品牌自身' : '父子品牌不能形成循环引用'))
+    }
+    if (!brand) return callback(new Error(current === parentName ? '指定的父品牌不存在' : '上级品牌不存在，请先检查品牌层级'))
+    if (visited.has(current)) return callback(new Error('上级品牌存在循环引用'))
+    visited.add(current)
+    current = brand.parentName
+  }
+  callback()
+}
+
 function validateLevel(rule, value, callback) {
+  // 父品牌尚未匹配时由父品牌字段提示，避免同时报层级错误。
+  if (value === '') return callback()
   const level = Number(value)
-  if (value === '' || !Number.isInteger(level) || level < 1 || level > 3) {
+  if (!Number.isInteger(level) || level < 1 || level > 3) {
     callback(new Error('品牌最多支持三级'))
-  } else if (editingId.value && allBrands.value.length) {
+  } else if (editingId.value && allBrands.value) {
+    // 移动品牌时整棵子树会一起移动，最深的后代也不能超过三级。
     const original = allBrands.value.find(item => item.id === editingId.value)
-    const children = allBrands.value.filter(item => item.parentName === original?.name)
+    if (!original) return callback(new Error('当前品牌不存在，请刷新列表'))
+    const children = allBrands.value.filter(item => item.parentName === original.name)
     const height = children.some(child => allBrands.value.some(item => item.parentName === child.name))
       ? 2 : children.length ? 1 : 0
     if (level + height > 3) callback(new Error('移动后下属品牌会超过三级'))
@@ -71,8 +97,10 @@ function validateLevel(rule, value, callback) {
 }
 
 function validateSortOrder(rule, value, callback) {
-  if (value === '' || Number.isInteger(Number(value))) callback()
-  else callback(new Error('排序必须为整数'))
+  const order = Number(value)
+  if (!Number.isInteger(order)) callback(new Error('排序必须为整数'))
+  else if (order < -2147483648 || order > 2147483647) callback(new Error('排序须在 -2147483648 至 2147483647 之间'))
+  else callback()
 }
 
 function validateWindow(rule, value, callback) {
@@ -91,7 +119,8 @@ const rules = {
     { max: 64, message: '品牌名称不能超过 64 个字符', trigger: 'blur' }
   ],
   parentName: [
-    { max: 64, message: '父品牌不能超过 64 个字符', trigger: 'blur' }
+    { max: 64, message: '父品牌不能超过 64 个字符', trigger: 'blur' },
+    { validator: validateParent, trigger: 'blur' }
   ],
   rootName: [
     { max: 64, message: '根品牌不能超过 64 个字符', trigger: 'blur' }
@@ -113,18 +142,15 @@ const rules = {
   ]
 }
 
-// 根品牌与层级由父品牌实时推导，与后端保存规则完全一致，避免手动输入后被静默覆盖
+// 父品牌可能在其他分页中，只有完整列表能确定根品牌和层级。
 const derivedHierarchy = computed(() => {
   const brandName = form.name.trim()
   const parentName = form.parentName.trim()
   if (!parentName) {
     return { rootName: brandName, level: 1 }
   }
-  const pool = allBrands.value.length ? allBrands.value : records.value
-  const parent = pool.find((item) => item.name === parentName)
-  if (!parent) {
-    return { rootName: parentName, level: 2 }
-  }
+  const parent = brandsByName.value.get(parentName)
+  if (!parent) return { rootName: '', level: '' }
   return {
     rootName: parent.rootName || parent.name || parentName,
     level: (Number(parent.level) || 1) + 1
@@ -202,6 +228,8 @@ let dialogSession = 0
 
 function resetForm() {
   dialogSession += 1
+  allBrands.value = null
+  loadingBrands.value = false
   editingId.value = null
   uploading.value = false
   previewFailed.value = false
@@ -210,9 +238,15 @@ function resetForm() {
 }
 
 async function ensureAllBrands() {
+  const session = dialogSession
+  loadingBrands.value = true
   try {
-    allBrands.value = await listAllBrands()
+    const brands = await listAllBrands()
+    if (session === dialogSession) allBrands.value = brands
   } catch {
+    // 请求失败由拦截器提示，保留草稿，点击保存时重试。
+  } finally {
+    if (session === dialogSession) loadingBrands.value = false
   }
 }
 
@@ -259,8 +293,10 @@ async function handleLogoUpload(event) {
 }
 
 async function saveBrand() {
-  if (saving.value || uploading.value) return
+  if (saving.value || uploading.value || loadingBrands.value) return
   const session = dialogSession
+  if (!allBrands.value) await ensureAllBrands()
+  if (session !== dialogSession || !allBrands.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid || session !== dialogSession) return
   const editing = Boolean(editingId.value)
@@ -333,30 +369,28 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="admin-page">
-    <div class="page-heading">
-      <button type="button" class="primary-action" @click="openCreate">新建品牌</button>
-    </div>
+    <section class="workbench-sheet" aria-label="品牌列表">
+      <form class="workbench-toolbar" @submit.prevent="search">
+        <div class="filter-field keyword-field">
+          <label for="brand-filter-keyword">关键词</label>
+          <el-input
+            id="brand-filter-keyword"
+            v-model="query.keyword"
+            clearable
+            autocomplete="off"
+            placeholder="品牌名称"
+            @clear="search"
+            @keydown.enter.prevent="search"
+          />
+        </div>
+        <div class="filter-actions workbench-toolbar-end">
+          <button type="submit" class="secondary-action">查询</button>
+          <button type="button" class="secondary-action" @click="resetFilters">重置</button>
+          <button type="button" class="primary-action" @click="openCreate">新建品牌</button>
+        </div>
+      </form>
 
-    <form class="filters surface-panel" @submit.prevent="search">
-      <div class="filter-field keyword-field">
-        <label for="brand-filter-keyword">关键词</label>
-        <el-input
-          id="brand-filter-keyword"
-          v-model="query.keyword"
-          clearable
-          autocomplete="off"
-          placeholder="品牌名称"
-          @clear="search"
-          @keydown.enter.prevent="search"
-        />
-      </div>
-      <div class="filter-actions">
-        <button type="submit" class="primary-action">查询</button>
-        <button type="button" class="secondary-action" @click="resetFilters">重置</button>
-      </div>
-    </form>
-
-    <section class="table-panel surface-panel" aria-label="品牌列表">
+      <div class="workbench-table-wrap">
       <el-table :data="records" v-loading="loading" row-key="id">
         <el-table-column label="Logo" width="90">
           <template #default="{ row }">
@@ -408,7 +442,8 @@ onBeforeUnmount(() => {
           <span class="empty-text">暂无品牌</span>
         </template>
       </el-table>
-      <div class="pagination-row">
+      </div>
+      <div class="workbench-footer">
         <el-pagination
           :current-page="query.pageNum"
           :page-size="query.pageSize"
@@ -555,7 +590,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="dialog-actions">
           <button type="button" class="secondary-action" @click="dialogVisible = false">取消</button>
-          <button type="submit" class="primary-action" :disabled="saving || uploading">
+          <button type="submit" class="primary-action" :disabled="saving || uploading || loadingBrands">
             {{ saving ? '保存中' : '保存' }}
           </button>
         </div>
@@ -571,8 +606,6 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
 }
 
-.page-heading,
-.filters,
 .filter-actions,
 .table-actions,
 .upload-row,
@@ -580,22 +613,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.625rem;
-}
-
-.page-heading {
-  justify-content: flex-end;
-}
-
-.filters {
-  align-items: end;
-  padding: 1rem;
+  gap: 0.5rem;
 }
 
 .filter-field {
   display: grid;
-  flex: 1 1 18rem;
-  gap: 0.35rem;
+  flex: 1 1 16rem;
+  max-inline-size: 24rem;
+  gap: 0.3rem;
 }
 
 .filter-field label,
@@ -606,13 +631,7 @@ onBeforeUnmount(() => {
 }
 
 .filter-field :deep(.el-input__wrapper) {
-  min-block-size: 2.375rem;
-}
-
-.table-panel {
-  min-inline-size: 0;
-  padding: 0.75rem;
-  overflow: clip;
+  min-block-size: 2.25rem;
 }
 
 .brand-logo {
@@ -662,20 +681,18 @@ onBeforeUnmount(() => {
   opacity: 0.5;
 }
 
+.text-action:focus-visible {
+  outline: 2px solid var(--color-selection);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
 .danger-action {
-  color: var(--color-primary-ink);
+  color: var(--color-danger);
 }
 
 .empty-text {
   color: var(--text-muted);
-}
-
-.pagination-row {
-  display: flex;
-  justify-content: flex-end;
-  padding: 1rem 0.25rem 0.25rem;
-  overflow: auto;
-  scrollbar-gutter: stable;
 }
 
 .dialog-form,
@@ -755,7 +772,7 @@ onBeforeUnmount(() => {
   }
 
   .danger-action:hover:not(:disabled) {
-    color: var(--color-primary-hover);
+    color: var(--color-danger-hover);
   }
 }
 

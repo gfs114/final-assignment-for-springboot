@@ -87,6 +87,7 @@ function startRun() {
   engine.startGame()
 }
 
+// 外部开始按钮也用于找回画布焦点，游戏进行中再次点击应保留本局进度。
 function start() {
   canvasRef.value?.focus({ preventScroll: true })
   if (snapshot.gameState === 'playing') return
@@ -166,6 +167,7 @@ function onCanvasTouchStart(event) {
   }
 }
 
+// 一次下滑只触发一次下蹲，避免连续触摸事件反复改变空中速度。
 function onCanvasTouchMove(event) {
   if (!engine || !event.touches.length || snapshot.gameState !== 'playing') return
   const deltaY = event.touches[0].clientY - touchStartY

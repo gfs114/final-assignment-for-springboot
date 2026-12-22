@@ -33,7 +33,8 @@ const entries = computed(() => Object.entries(props.specs || {}))
   inline-size: 100%;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: var(--text-sm);
+  font-size: clamp(0.9375rem, 1vw + 0.25rem, 1.0625rem);
+  line-height: 1.65;
   font-variant-numeric: tabular-nums;
 }
 
@@ -42,25 +43,26 @@ const entries = computed(() => Object.entries(props.specs || {}))
 }
 
 .specs-table tr:first-child {
-  border-block-start: 1px solid var(--border-subtle);
+  border-block-start: 1px solid var(--alg-hairline-strong);
+}
+
+.specs-table :is(th, td) {
+  padding-block: clamp(0.875rem, 1.6vw, 1.375rem);
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .specs-table th {
-  inline-size: clamp(6rem, 30%, 10rem);
-  padding: 0.625rem 0.75rem;
-  background: var(--bg-surface-muted);
+  inline-size: clamp(6.75rem, 28%, 17rem);
+  padding-inline-end: 1rem;
   color: var(--text-secondary);
   font-weight: 500;
   text-align: start;
-  vertical-align: top;
-  overflow-wrap: break-word;
 }
 
 .specs-table td {
-  padding: 0.625rem 0.75rem;
   color: var(--text-primary);
-  vertical-align: top;
-  overflow-wrap: break-word;
+  font-weight: 500;
   white-space: pre-line;
 }
 

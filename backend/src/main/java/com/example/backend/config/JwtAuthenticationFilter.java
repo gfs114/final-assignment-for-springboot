@@ -20,7 +20,7 @@ import java.io.IOException;
 
 /**
  * JWT 认证过滤器：从请求头提取 Bearer Token，校验签名与账号启用状态后写入 SecurityContext。
- * 校验失败时不直接中断过滤链，交由后续 Spring Security 鉴权拦截并统一返回 401。
+ * 令牌无效时继续过滤链，公开接口仍可匿名访问，受保护接口由 Spring Security 返回 401。
  */
 @Slf4j
 @Component
@@ -60,6 +60,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     && userTokenMapper.isActive(tokenId, username, System.currentTimeMillis())) {
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
                 if (userDetails.isEnabled() && username.equals(userDetails.getUsername())) {
+                    // 退出登录只撤销当前令牌，编号取自已验证的请求。
                     request.setAttribute("jwtTokenId", tokenId);
                     UsernamePasswordAuthenticationToken authToken =
                             new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());

@@ -10,11 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,10 +28,17 @@ class JwtUtilsAndCommonUnitTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
+    void invalidSigningKeyFailsAtStartup() {
+        assertThrows(IllegalArgumentException.class, () -> new JwtUtils(" ".repeat(32), 60000L, 120000L));
+        assertThrows(IllegalArgumentException.class, () -> new JwtUtils("a".repeat(31), 60000L, 120000L));
+    }
+
+    @Test
     void jwtGenerateValidateTamperAndExpire() {
-        JwtUtils jwtUtils = new JwtUtils();
-        ReflectionTestUtils.setField(jwtUtils, "secret", "UnitTestJwtSecretKeyWithEnoughLengthForHS256Signature2026!");
-        ReflectionTestUtils.setField(jwtUtils, "expiration", 60000L);
+        String key = UUID.randomUUID().toString();
+        JwtUtils jwtUtils = new JwtUtils(key, 60000L, 120000L);
+        assertEquals(60000L, jwtUtils.getExpirationMs(false));
+        assertEquals(120000L, jwtUtils.getExpirationMs(true));
 
         UserDetails admin = User.builder()
                 .username("admin")
@@ -53,9 +60,7 @@ class JwtUtilsAndCommonUnitTest {
                 .build();
         assertFalse(jwtUtils.validateToken(token, other));
 
-        JwtUtils expiredJwtUtils = new JwtUtils();
-        ReflectionTestUtils.setField(expiredJwtUtils, "secret", "UnitTestJwtSecretKeyWithEnoughLengthForHS256Signature2026!");
-        ReflectionTestUtils.setField(expiredJwtUtils, "expiration", -1000L);
+        JwtUtils expiredJwtUtils = new JwtUtils(key, -1000L, 120000L);
         String expiredToken = expiredJwtUtils.generateToken(admin);
         assertFalse(jwtUtils.validateToken(expiredToken, admin));
     }

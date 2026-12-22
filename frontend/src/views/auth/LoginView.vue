@@ -44,10 +44,11 @@ const rules = {
     }
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' }
+    { required: true, whitespace: true, message: '请输入密码', trigger: 'blur' }
   ]
 }
 
+// 更换已校验的账号时退回第一步，防止把上一账号的密码提交给新账号。
 watch(() => form.username, (value) => {
   if (usernameError.value) usernameError.value = ''
   if (step.value === 'password' && value !== checkedUsername.value) {
@@ -153,8 +154,9 @@ async function submitLogin() {
       rememberMe: remember.value
     })
     setAuth(loginVO, remember.value)
-    const redirect = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-      ? route.query.redirect
+    const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('/login')
+      ? rawRedirect
       : '/'
     await router.push(redirect)
   } catch (error) {
@@ -209,6 +211,7 @@ function checkCapsLock(event) {
 }
 
 onMounted(() => {
+  // 浏览器可能在挂载后才填入凭据，两个字段均已填好时直接展开密码步骤。
   autofillTimer = window.setTimeout(() => {
     if (step.value === 'username' && form.username.trim() && form.password) {
       checkedUsername.value = form.username

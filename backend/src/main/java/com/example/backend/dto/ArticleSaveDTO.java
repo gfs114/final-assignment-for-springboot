@@ -4,7 +4,9 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -36,8 +38,10 @@ public class ArticleSaveDTO {
         return content == null || content.getBytes(StandardCharsets.UTF_8).length <= 65535;
     }
 
+    @Positive(message = "关联设备 ID 必须为正整数")
     private Long relatedDeviceId;
 
+    @NotNull(message = "文章状态不能为空")
     @Min(value = 0, message = "文章状态仅允许 0 或 1")
     @Max(value = 1, message = "文章状态仅允许 0 或 1")
     private Integer status = 1;

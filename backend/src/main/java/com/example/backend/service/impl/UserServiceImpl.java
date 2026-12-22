@@ -67,6 +67,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     public UserProfileVO updateProfile(UpdateProfileDTO dto) {
         User current = getCurrentUser();
         String trimmedNickname = dto.getNickname().trim();
+        // 显式写入 NULL 才能清空邮箱，按实体更新时默认会跳过空字段。
         String normalizedEmail = (dto.getEmail() == null || dto.getEmail().isBlank())
                 ? null
                 : dto.getEmail().trim();
@@ -95,6 +96,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         User update = new User();
         update.setId(user.getId());
+        // 更新密码和撤销全部会话必须同时提交，防止改密后其他设备继续使用旧令牌。
         update.setPassword(passwordEncoder.encode(dto.getNewPassword()));
         updateById(update);
         userTokenMapper.revokeAll(user.getId());
@@ -121,22 +123,33 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             wrapper.eq(User::getStatus, status);
         }
         if (role != null && !role.isBlank()) {
-            // 与登录、资料页的角色判定一致：管理员优先，缺少角色记录时按普通用户显示。
+            // 与登录、资料页的角色判定一致：优先级 ADMIN > REVIEWER > USER，缺少角色记录按普通用户处理。
             String admins = "SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
                     + "WHERE r.role_code = 'ROLE_ADMIN'";
-            if ("ADMIN".equalsIgnoreCase(role.trim())) {
+            String reviewers = "SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                    + "WHERE r.role_code = 'ROLE_REVIEWER'";
+            String targetRole = role.trim().toUpperCase();
+            if ("ADMIN".equals(targetRole)) {
                 wrapper.inSql(User::getId, admins);
+            } else if ("REVIEWER".equals(targetRole)) {
+                wrapper.notInSql(User::getId, admins).inSql(User::getId, reviewers);
             } else {
-                wrapper.notInSql(User::getId, admins);
+                wrapper.notInSql(User::getId, admins).notInSql(User::getId, reviewers);
             }
         }
         wrapper.orderByDesc(User::getCreatedAt).orderByDesc(User::getId);
         Page<User> page = page(new Page<>(safePage, safeSize), wrapper);
-        // 当前页只查一次管理员集合，避免给每行单独查询角色。
+        // 当前页批量查询管理员与认证测评人集合，避免逐行回表查角色。
         List<Long> ids = page.getRecords().stream().map(User::getId).toList();
         Set<Long> admins = ids.isEmpty() ? Set.of() : new HashSet<>(baseMapper.findAdminIds(ids));
+        Set<Long> reviewers = ids.isEmpty() ? Set.of() : new HashSet<>(baseMapper.findUserIdsByRoleCode("ROLE_REVIEWER", ids));
         List<UserProfileVO> records = page.getRecords().stream()
-                .map(user -> toProfileVO(user, admins.contains(user.getId()) ? "ADMIN" : "USER")).toList();
+                .map(user -> {
+                    String resolved = admins.contains(user.getId())
+                            ? "ADMIN"
+                            : (reviewers.contains(user.getId()) ? "REVIEWER" : "USER");
+                    return toProfileVO(user, resolved);
+                }).toList();
         return PageVO.of(page, records);
     }
 
@@ -144,6 +157,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Transactional(rollbackFor = Exception.class)
     public void updateUserRole(Long id, String role) {
         User current = getCurrentUser();
+        // 禁止管理员自行降权，避免在当前会话中失去管理入口。
         if (current.getId().equals(id)) {
             throw new BusinessException(400, "不能修改当前登录管理员自身角色");
         }
@@ -151,12 +165,18 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (target == null) {
             throw new ResourceNotFoundException("用户", "id", id);
         }
-        String roleCode = "ADMIN".equalsIgnoreCase(role) ? "ROLE_ADMIN" : "ROLE_USER";
+        String normalizedRole = role == null ? "USER" : role.trim().toUpperCase();
+        String roleCode = switch (normalizedRole) {
+            case "ADMIN" -> "ROLE_ADMIN";
+            case "REVIEWER" -> "ROLE_REVIEWER";
+            default -> "ROLE_USER";
+        };
         SysRole sysRole = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
                 .eq(SysRole::getRoleCode, roleCode));
         if (sysRole == null) {
             throw new BusinessException(400, "目标角色不存在: " + roleCode);
         }
+        // 角色调整采用整体替换，新增关联失败时由事务恢复原角色。
         sysUserRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, id));
         SysUserRole mapping = new SysUserRole();
         mapping.setUserId(id);
@@ -179,6 +199,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         update.setId(id);
         update.setStatus(status);
         updateById(update);
+        // 禁用时同时撤销全部会话，避免重新启用后旧令牌恢复有效。
         if (status == 0) {
             userTokenMapper.revokeAll(id);
         }
@@ -186,7 +207,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     private UserProfileVO toProfileVO(User user) {
         List<String> roleCodes = baseMapper.findRoleCodesByUserId(user.getId());
-        String role = (roleCodes != null && roleCodes.contains("ROLE_ADMIN")) ? "ADMIN" : "USER";
+        String role = "USER";
+        if (roleCodes != null) {
+            if (roleCodes.contains("ROLE_ADMIN")) {
+                role = "ADMIN";
+            } else if (roleCodes.contains("ROLE_REVIEWER")) {
+                role = "REVIEWER";
+            }
+        }
         return toProfileVO(user, role);
     }
 

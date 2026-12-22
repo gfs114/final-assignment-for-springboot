@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Check, CircleCheck, Picture, Plus, Search } from '@element-plus/icons-vue'
+import { Check, CircleCheck, Close, Download, Link, Picture, Plus, Search } from '@element-plus/icons-vue'
+import { theme } from '../../utils/theme.js'
+import { downloadComparison } from '../../utils/comparisonImage.js'
 import GlassSurface from '../../components/layout/GlassSurface.vue'
 import { compareDevices, getDeviceById, pageDevices } from '../../api/device.js'
 import {
@@ -10,9 +12,11 @@ import {
   clearCompare,
   compareIds,
   compareList,
-  removeFromCompare
+  parseCompareIds,
+  removeFromCompare,
+  syncCompareUrl
 } from '../../utils/compare.js'
-import { formatPrice, formatSkuLabel, normalizeAssetUrl } from '../../utils/format.js'
+import { DEVICE_KEYWORD_LIMIT, formatPrice, formatSkuLabel, normalizeAssetUrl, normalizeDeviceKeyword } from '../../utils/format.js'
 
 const HIGHLIGHT_BEST_KEY = 'compareHighlightBest'
 const METRIC_KEYWORDS = {
@@ -95,6 +99,7 @@ const loadFailed = ref(false)
 const errorMessage = ref('')
 const onlyDiff = ref(false)
 const highlightBest = ref(readHighlightBest())
+const exporting = ref(false)
 const failedImages = ref(new Set())
 const dialogVisible = ref(false)
 const dialogKeyword = ref('')
@@ -104,7 +109,7 @@ const dialogLoading = ref(false)
 let requestSeq = 0
 let dialogSeq = 0
 
-const urlIds = computed(() => parseIds(route.query.ids))
+const urlIds = computed(() => parseCompareIds(route.query.ids))
 const canAdd = computed(() => {
   if (loading.value || urlIds.value.length >= 4) return false
   if (urlIds.value.length === 0) return true
@@ -158,8 +163,61 @@ const bestCellsMap = computed(() => {
   return map
 })
 
-function isBestCell(key, deviceId) {
-  return Boolean(bestCellsMap.value.get(key)?.has(deviceId))
+const emptyMessage = computed(() => (
+  onlyDiff.value && totalCompareRows.value ? '各设备参数完全一致' : '暂无规格数据'
+))
+
+// 表格与长图复用同一份已筛选数据，报价、差异行和并列最优项只判定一次。
+const comparisonRows = computed(() => {
+  const rows = visibleKeys.value.map((key) => ({
+    id: 'spec:' + key,
+    label: key,
+    diff: hasDiff(key),
+    cells: devices.value.map((item) => ({
+      id: item.id,
+      value: String(specValue(item, key)),
+      best: Boolean(bestCellsMap.value.get(key)?.has(item.id))
+    }))
+  }))
+  if (showSkuRow.value) {
+    rows.unshift({
+      id: 'sku',
+      label: '版本报价',
+      diff: hasSkuDiff.value,
+      cells: devices.value.map((item) => ({
+        id: item.id,
+        value: formatPrice(item.price, item.priceValue),
+        offers: item.skus?.map((sku) => ({
+          label: formatSkuLabel(sku),
+          price: formatPrice(sku.price, sku.priceValue)
+        }))
+      }))
+    })
+  }
+  return rows
+})
+
+async function exportImage() {
+  if (exporting.value || loading.value || devices.value.length < 2) return
+  exporting.value = true
+  try {
+    // 在图片异步加载前固定本次对比，防止切换机型后新旧列错位。
+    await downloadComparison({
+      products: devices.value.map((item) => ({
+        name: item.name,
+        price: formatPrice(item.price, item.priceValue),
+        released: item.released,
+        image: item.image ? normalizeAssetUrl(item.image) : ''
+      })),
+      rows: comparisonRows.value,
+      emptyMessage: emptyMessage.value,
+      dark: theme.value === 'dark'
+    })
+  } catch {
+    ElMessage.error('长图生成失败，请减少对比机型后重试')
+  } finally {
+    exporting.value = false
+  }
 }
 
 watch(highlightBest, (value) => {
@@ -173,17 +231,6 @@ function skuSignature(device) {
   const list = device.skus || []
   if (!list.length) return formatPrice(device.price, device.priceValue)
   return list.map((sku) => `${formatSkuLabel(sku)}:${formatPrice(sku.price, sku.priceValue)}`).join('|')
-}
-
-function parseIds(value) {
-  if (typeof value !== 'string' || !value) return []
-  return value
-    .split(',')
-    .map((item) => item.trim())
-    .filter((item) => /^\d+$/.test(item))
-    .map((item) => Number(item))
-    .filter((item, index, list) => list.indexOf(item) === index)
-    .slice(0, 4)
 }
 
 function specValue(device, key) {
@@ -223,11 +270,11 @@ async function load() {
     loading.value = false
     resetResult()
     if (compareIds.value.length) {
-      router.replace({ path: '/compare', query: { ids: compareIds.value.join(',') } })
+      syncCompareUrl(router)
     }
     return
   }
-  const ids = parseIds(raw)
+  const ids = urlIds.value
   if (!ids.length) {
     loadFailed.value = false
     loading.value = false
@@ -271,19 +318,14 @@ onBeforeUnmount(() => {
   dialogSeq += 1
 })
 
-function updateUrl(ids) {
-  const query = ids.length ? { ids: ids.join(',') } : {}
-  router.replace({ path: '/compare', query })
-}
-
 function removeDevice(id) {
   removeFromCompare(id)
-  updateUrl(urlIds.value.filter((item) => item !== id))
+  syncCompareUrl(router)
 }
 
 function clearAll() {
   clearCompare()
-  updateUrl([])
+  syncCompareUrl(router)
 }
 
 async function copyCompareLink() {
@@ -319,7 +361,7 @@ function addDevice(device) {
   }
   if (!addToCompare(device)) return
   dialogVisible.value = false
-  updateUrl([...urlIds.value, device.id])
+  syncCompareUrl(router)
 }
 
 function openDialog() {
@@ -329,6 +371,7 @@ function openDialog() {
   searchDialog()
 }
 
+// 连续搜索时仅允许最后一次请求更新列表和加载状态。
 async function searchDialog() {
   const seq = ++dialogSeq
   dialogLoading.value = true
@@ -339,7 +382,7 @@ async function searchDialog() {
     isAsc: false
   }
   if (category.value) query.category = category.value
-  const keyword = dialogKeyword.value.trim().slice(0, 50)
+  const keyword = normalizeDeviceKeyword(dialogKeyword.value)
   if (keyword) query.keyword = keyword
   try {
     const data = await pageDevices(query)
@@ -361,43 +404,47 @@ function onImageError(id) {
 </script>
 
 <template>
-  <div class="page-container compare-page">
-    <div class="section-header">
-      <h1>参数对比</h1>
-    </div>
-    <div class="compare-toolbar">
-      <div class="diff-switch">
-        <span class="switch-item">
-          <input id="only-diff" v-model="onlyDiff" type="checkbox">
-          <label for="only-diff">仅看不同</label>
-        </span>
-        <span class="switch-item">
-          <input id="highlight-best" v-model="highlightBest" type="checkbox">
-          <label for="highlight-best">标出最优项</label>
-        </span>
-        <span v-if="devices.length >= 2 && totalCompareRows" class="diff-summary">
-          共 {{ totalCompareRows }} 项参数，{{ diffCount }} 项存在差异
-        </span>
+  <div class="catalog-shell product-page" :class="{ 'is-dark': theme === 'dark' }">
+    <div class="page-container compare-page">
+      <div class="compare-heading">
+        <h1>参数对比</h1>
+        <button
+          v-if="devices.length >= 2"
+          type="button"
+          class="primary-action export-image"
+          :disabled="exporting || loading"
+          :aria-busy="exporting"
+          @click="exportImage"
+        >
+          <el-icon aria-hidden="true"><Download /></el-icon>
+          {{ exporting ? '生成中…' : '导出长图' }}
+        </button>
       </div>
-      <button
-        type="button"
-        class="secondary-action"
-        :disabled="devices.length < 2"
-        @click="copyCompareLink"
-      >复制对比链接</button>
-      <button
-        type="button"
-        class="secondary-action"
-        :disabled="!canAdd"
-        @click="openDialog"
-      >添加机型</button>
-      <button
-        type="button"
-        class="secondary-action"
-        :disabled="!urlIds.length"
-        @click="clearAll"
-      >清空对比</button>
-    </div>
+
+      <div class="compare-toolbar">
+        <GlassSurface wide :radius="26" />
+        <div v-if="devices.length >= 2" class="diff-switch">
+          <label class="switch-item">
+            <input id="only-diff" v-model="onlyDiff" type="checkbox">
+            仅看不同
+          </label>
+          <label class="switch-item">
+            <input id="highlight-best" v-model="highlightBest" type="checkbox">
+            标出最优项
+          </label>
+          <span v-if="totalCompareRows" class="diff-summary">{{ diffCount }} / {{ totalCompareRows }} 项不同</span>
+        </div>
+        <span v-else class="slot-count">已选 {{ devices.length }} / 4</span>
+        <div class="toolbar-actions">
+          <button v-if="devices.length >= 2" type="button" :disabled="loading" @click="copyCompareLink">
+            <el-icon aria-hidden="true"><Link /></el-icon>复制对比链接
+          </button>
+          <button v-if="urlIds.length" type="button" :disabled="loading" @click="clearAll">清空对比</button>
+          <button v-if="urlIds.length < 4" type="button" class="add-btn" :disabled="!canAdd" @click="openDialog">
+            <el-icon aria-hidden="true"><Plus /></el-icon>添加机型
+          </button>
+        </div>
+      </div>
 
     <div v-if="loading" class="compare-skeleton" aria-hidden="true"></div>
     <div v-else-if="loadFailed" class="load-error">
@@ -439,7 +486,7 @@ function onImageError(id) {
           :disabled="!canAdd"
           @click="openDialog"
         >
-          <span class="slot-plus" aria-hidden="true">+</span>
+          <el-icon class="slot-plus" aria-hidden="true"><Plus /></el-icon>
           <span>添加机型</span>
         </button>
       </div>
@@ -451,11 +498,11 @@ function onImageError(id) {
         role="region"
         aria-label="设备参数对比矩阵，可横向滚动"
       >
-        <table class="compare-table">
+        <table class="compare-table" :style="{ '--device-count': devices.length }">
           <caption class="visually-hidden">设备参数对比矩阵</caption>
           <thead>
             <tr>
-              <th scope="col" class="row-head head-corner">参数</th>
+              <th scope="col" class="row-head head-corner">机型</th>
               <th v-for="item in devices" :key="item.id" scope="col" class="device-head">
                 <div class="head-media">
                   <img
@@ -475,48 +522,37 @@ function onImageError(id) {
                   class="head-remove"
                   :aria-label="`移除 ${item.name}`"
                   @click="removeDevice(item.id)"
-                >移除</button>
+                ><el-icon aria-hidden="true"><Close /></el-icon></button>
               </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-if="showSkuRow" :class="{ diff: hasSkuDiff }">
-              <th scope="row" class="row-head">版本报价</th>
-              <td v-for="item in devices" :key="item.id">
-                <ul v-if="item.skus?.length" class="compare-sku-list">
-                  <li v-for="(sku, idx) in item.skus" :key="sku.id ?? idx">
-                    <span class="compare-sku-label">{{ formatSkuLabel(sku) }}</span>
-                    <span class="compare-sku-price">{{ formatPrice(sku.price, sku.priceValue) }}</span>
+            <tr v-for="row in comparisonRows" :key="row.id" :class="{ diff: row.diff }">
+              <th scope="row" class="row-head">{{ row.label }}</th>
+              <td v-for="cell in row.cells" :key="cell.id" :class="{ 'is-best': cell.best }">
+                <ul v-if="cell.offers?.length" class="compare-sku-list">
+                  <li v-for="(offer, idx) in cell.offers" :key="idx">
+                    <span class="compare-sku-label">{{ offer.label }}</span>
+                    <span class="compare-sku-price">{{ offer.price }}</span>
                   </li>
                 </ul>
-                <span v-else>{{ formatPrice(item.price, item.priceValue) }}</span>
-              </td>
-            </tr>
-            <tr v-for="key in visibleKeys" :key="key" :class="{ diff: hasDiff(key) }">
-              <th scope="row" class="row-head">{{ key }}</th>
-              <td
-                v-for="item in devices"
-                :key="item.id"
-                :class="{ 'is-best': isBestCell(key, item.id) }"
-              >
-                <span class="spec-cell-value">
-                  <span>{{ specValue(item, key) }}</span>
-                  <template v-if="isBestCell(key, item.id)">
+                <span v-else class="spec-cell-value">
+                  <span>{{ cell.value }}</span>
+                  <template v-if="cell.best">
                     <el-icon class="best-icon" aria-hidden="true"><CircleCheck /></el-icon>
                     <span class="visually-hidden">（最优）</span>
                   </template>
                 </span>
               </td>
             </tr>
-            <tr v-if="!showSkuRow && !visibleKeys.length">
-              <td :colspan="devices.length + 1" class="matrix-empty">
-                {{ onlyDiff && (specKeys.length || hasSkuComparison) ? '各设备参数完全一致' : '暂无规格数据' }}
-              </td>
+            <tr v-if="!comparisonRows.length">
+              <td :colspan="devices.length + 1" class="matrix-empty">{{ emptyMessage }}</td>
             </tr>
           </tbody>
         </table>
       </div>
     </template>
+    </div>
 
     <el-dialog
       v-model="dialogVisible"
@@ -537,7 +573,7 @@ function onImageError(id) {
           v-model="dialogKeyword"
           :prefix-icon="Search"
           clearable
-          maxlength="50"
+          :maxlength="DEVICE_KEYWORD_LIMIT"
           placeholder="搜索设备名称"
           @clear="searchDialog"
           @keydown.enter.prevent="searchDialog"
@@ -578,333 +614,417 @@ function onImageError(id) {
   </div>
 </template>
 
+<style scoped src="../../assets/catalog-theme.css"></style>
 <style scoped>
-.compare-toolbar {
+.compare-page {
+  width: var(--product-width);
+  padding-inline: var(--page-gutter);
+  padding-block: 2rem 6rem;
+}
+
+.compare-heading, .compare-toolbar, .diff-switch, .switch-item, .toolbar-actions,
+.toolbar-actions button, .load-error-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
-  margin-block-end: 1.5rem;
+}
+
+.compare-heading, .compare-toolbar {
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.compare-heading h1 {
+  font-size: clamp(2rem, 1.5rem + 1.4vw, 2.75rem);
+  letter-spacing: 0;
+}
+
+.compare-toolbar {
+  position: sticky;
+  top: calc(var(--header-height) + 0.375rem);
+  isolation: isolate;
+  z-index: 5;
+  margin-block: 1.625rem 1.25rem;
+  padding: 0.375rem 0.5rem 0.375rem 1.25rem;
+  color: var(--alg-text-body);
+  font-size: 0.875rem;
+  font-weight: 500;
+  --glass-tint: var(--alg-glass-sheet);
 }
 
 .diff-switch {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  margin-inline-end: auto;
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
+  gap: 0 1.5rem;
+}
+
+.diff-summary, .slot-count {
+  color: var(--alg-text-2);
+  font-size: 0.8125rem;
 }
 
 .switch-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
+  position: relative;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  cursor: pointer;
 }
 
-.diff-summary {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.diff-switch input {
-  inline-size: 1rem;
-  block-size: 1rem;
+.switch-item input {
   margin: 0;
+  appearance: none;
+  width: 2.25rem;
+  height: 1.375rem;
+  padding: 0.1875rem;
+  border-radius: 1rem;
+  background: var(--alg-control-border);
+  cursor: pointer;
+  transition: background-color 180ms;
 }
 
-.diff-switch input:focus-visible {
-  outline: 2px solid var(--color-selection);
-  outline-offset: 2px;
+.switch-item input::after {
+  content: '';
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+  transition: transform 200ms var(--alg-ease-out);
+}
+
+.switch-item input:checked { background: var(--alg-accent); }
+.switch-item input:checked::after { transform: translateX(0.875rem); }
+
+.toolbar-actions {
+  flex: none;
+  gap: 0.25rem;
+}
+
+.toolbar-actions button, .head-remove, .slot-empty {
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  color: inherit;
+  transition: transform 120ms var(--alg-ease-out), background-color 160ms, color 160ms;
+}
+
+.toolbar-actions button {
+  gap: 0.3rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  justify-content: center;
+}
+
+.toolbar-actions .el-icon { font-size: 1.0625rem; }
+.toolbar-actions .add-btn {
+  color: var(--alg-accent-ink);
+  background: var(--alg-accent-soft);
+  font-weight: 600;
+}
+
+.toolbar-actions button:active:not(:disabled), .head-remove:active, .slot-empty:active {
+  transform: scale(0.97);
 }
 
 .slot-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.75rem, 3vw, 2rem);
+  margin-block-start: 2.5rem;
 }
 
 .slot-card {
   display: grid;
-  gap: 0.625rem;
-  justify-items: start;
-  min-inline-size: 0;
-  padding: 1rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-}
-
-.slot-media {
-  position: relative;
-  display: block;
-  inline-size: 100%;
-  aspect-ratio: 4 / 3;
-  border-radius: var(--radius-md);
-  background: var(--bg-image-stage);
-  overflow: clip;
-}
-
-.slot-media img {
-  position: absolute;
-  inset: 0.5rem;
-  inline-size: calc(100% - 1rem);
-  block-size: calc(100% - 1rem);
-  border-radius: var(--radius-sm);
-  object-fit: contain;
+  align-content: start;
+  justify-items: center;
+  text-align: center;
+  gap: 0.75rem;
 }
 
 .slot-name {
-  min-inline-size: 0;
-  font-size: var(--text-base);
-}
-
-.slot-name a {
-  color: var(--text-primary);
-  text-decoration: none;
-  overflow-wrap: break-word;
-}
-
-.slot-price {
-  color: var(--color-primary-ink);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: break-word;
+  font-size: clamp(1rem, 2vw, 1.375rem);
+  overflow-wrap: anywhere;
 }
 
 .slot-empty {
-  place-content: center;
-  justify-items: center;
-  min-block-size: 14rem;
-  border-style: dashed;
-  color: var(--text-muted);
-  font-size: 0.9375rem;
-  transition:
-    transform var(--dur-press) var(--ease-out),
-    border-color var(--dur-fast) ease,
-    color var(--dur-fast) ease;
-}
-
-.slot-empty:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.slot-empty:active {
-  transform: scale(0.97);
+  align-content: center;
+  background: var(--alg-band-alt);
+  border-radius: 1.5rem;
+  min-height: clamp(14rem, 27vw, 21rem);
+  color: var(--alg-accent-ink);
+  font-weight: 600;
 }
 
 .slot-plus {
-  font-size: 2rem;
-  line-height: 1;
+  border-radius: 50%;
+  width: 3rem;
+  height: 3rem;
+  background: var(--alg-accent-soft);
+  font-size: 1.375rem;
 }
 
 .matrix-wrap {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
   overflow-x: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  scroll-padding-inline-start: var(--label-width);
+  --label-width: clamp(7rem, 13vw, 10rem);
+  --column-min: 13rem;
 }
 
 .compare-table {
-  inline-size: 100%;
-  min-inline-size: 36rem;
+  table-layout: fixed;
+  width: 100%;
+  min-width: calc(var(--label-width) + var(--column-min) * var(--device-count));
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
+  color: var(--alg-text-body);
+  font-size: 1rem;
+  line-height: 1.55;
 }
 
-.compare-table th,
-.compare-table td {
-  padding: 0.75rem;
-  border-block-end: 1px solid var(--border-subtle);
-  text-align: start;
+.compare-table th, .compare-table td {
+  padding: 1.375rem clamp(0.75rem, 1.5vw, 1.5rem);
+  border-bottom: 1px solid var(--alg-hairline);
+  text-align: left;
   vertical-align: top;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
-.row-head {
+/* 横向滚动时首列必须不透明，才能遮住后方移动的规格文本。 */
+.compare-table .row-head {
   position: sticky;
-  inset-inline-start: 0;
+  left: 0;
   z-index: 2;
-  inline-size: 10rem;
-  min-inline-size: 8rem;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  width: var(--label-width);
+  padding-inline: 0.625rem;
+  background: var(--alg-canvas);
   font-weight: 500;
+  color: var(--alg-text-2);
 }
 
-.head-corner {
-  z-index: 3;
-  vertical-align: bottom;
+.compare-table thead th {
+  vertical-align: top;
+  border-bottom: 2px solid var(--alg-text);
+  padding-block: 0.75rem 1.75rem;
 }
+
+.compare-table .head-corner { vertical-align: bottom; }
 
 .device-head {
-  min-inline-size: 11rem;
+  position: relative;
   font-weight: 400;
 }
 
-.head-media {
+.head-media, .slot-media {
+  isolation: isolate;
   position: relative;
-  display: block;
-  inline-size: 7rem;
-  max-inline-size: 100%;
-  aspect-ratio: 1 / 1;
-  margin-block-end: 0.625rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-image-stage);
-  overflow: clip;
+  background: var(--alg-stage);
+  border-radius: 1.25rem;
+  width: 100%;
+  height: clamp(10rem, 19vw, 15.5rem);
+  display: grid;
+  place-items: center;
 }
 
-.head-media img {
+.head-media img, .slot-media img {
   position: absolute;
-  inset: 0.375rem;
-  inline-size: calc(100% - 0.75rem);
-  block-size: calc(100% - 0.75rem);
-  border-radius: var(--radius-sm);
+  inset: 0;
+  box-sizing: border-box;
+  filter: none;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 1.25rem;
   object-fit: contain;
+  mix-blend-mode: multiply;
+}
+
+.head-name, .slot-name a {
+  color: var(--alg-text);
+  text-decoration: none;
+  font-weight: 600;
+  line-height: 1.3;
+  font-size: clamp(1.0625rem, 1.6vw, 1.375rem);
 }
 
 .head-name {
   display: block;
-  margin-block-end: 0.375rem;
-  color: var(--text-primary);
-  font-weight: 600;
-  text-decoration: none;
-  overflow-wrap: break-word;
-  transition: color var(--dur-fast) ease;
+  min-block-size: 2.6em;
+  margin-block: 1.125rem 0.5rem;
 }
 
-.head-price {
-  display: block;
-  color: var(--color-primary-ink);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.head-price, .slot-price {
+  font-weight: 600;
+  color: var(--alg-text);
 }
 
 .head-meta {
-  display: block;
-  margin-block-start: 0.25rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  margin-inline-start: 0.625rem;
+  color: var(--alg-text-2);
+  font-size: 0.8125rem;
 }
 
 .head-remove {
-  margin-block-start: 0.5rem;
-  min-inline-size: 3rem;
-  min-block-size: 1.75rem;
-  padding: 0.125rem 0.625rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 0.8125rem;
-  transition:
-    transform var(--dur-press) var(--ease-out),
-    border-color var(--dur-fast) ease,
-    color var(--dur-fast) ease;
+  position: absolute;
+  top: 1.25rem;
+  right: calc(clamp(0.75rem, 1.5vw, 1.5rem) + 0.5rem);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  color: #343438;
+  background: rgb(255 255 255 / 85%);
+  box-shadow: 0 1px 5px rgb(0 0 0 / 8%);
 }
 
-.head-remove:active {
-  transform: scale(0.97);
-}
-
-.compare-table tr.diff td,
 .compare-table tr.diff .row-head {
-  background: var(--color-diff-bg);
+  color: var(--alg-accent-ink);
+  font-weight: 600;
+  box-shadow: inset 3px 0 var(--alg-accent);
 }
 
-.compare-table td.is-best {
-  color: var(--color-success);
-  font-weight: 700;
+.compare-table tr.diff td {
+  background: color-mix(in srgb, var(--alg-accent-soft) 35%, transparent);
 }
 
 .spec-cell-value {
   display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.best-icon {
-  flex: none;
-  color: var(--color-success);
-  font-size: 0.95rem;
-}
-
-.compare-sku-list {
-  display: grid;
+  align-items: baseline;
   gap: 0.35rem;
-  list-style: none;
+  max-width: 100%;
+  white-space: pre-line;
 }
 
+.is-best .spec-cell-value {
+  color: var(--alg-accent-ink);
+  font-weight: 600;
+}
+
+.best-icon { flex: none; align-self: center; }
+.compare-sku-list { list-style: none; }
 .compare-sku-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.25rem 0.625rem;
-  padding-block-end: 0.25rem;
-  border-block-end: 1px dashed var(--border-subtle);
-  font-size: var(--text-xs);
+  gap: 0.125rem 0.625rem;
+  font-size: 0.9375rem;
 }
 
-.compare-sku-list li:last-child {
-  padding-block-end: 0;
-  border-block-end: 0;
-}
-
-.compare-sku-label {
-  color: var(--text-secondary);
-  overflow-wrap: break-word;
+.compare-sku-list li + li {
+  border-top: 1px solid var(--alg-hairline);
+  padding-block-start: 0.625rem;
+  margin-block-start: 0.625rem;
 }
 
 .compare-sku-price {
-  color: var(--color-primary-ink);
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--alg-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.matrix-empty {
-  padding: 2rem 1rem;
-  color: var(--text-muted);
+.compare-table .matrix-empty, .load-error {
+  padding: 3rem 1rem;
+  color: var(--alg-text-2);
   text-align: center;
 }
 
-.media-fallback {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 0.25rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
+.media-fallback { color: #535357; }
 .compare-skeleton {
-  aspect-ratio: 16 / 7;
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface-muted);
-}
-
-.load-error {
-  display: grid;
-  justify-items: center;
-  gap: 1rem;
-  padding: 4rem 1rem;
-  color: var(--text-muted);
+  min-height: 15rem;
+  background: var(--alg-band-alt);
 }
 
 .load-error-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
   gap: 0.75rem;
+  margin-top: 1rem;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 58rem) {
+  .compare-toolbar {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.5rem 0.75rem;
+  }
+  .diff-switch {
+    flex: 1 0 100%;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding-inline: 0.25rem;
+  }
+  .toolbar-actions {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .toolbar-actions button { padding-inline: 0.625rem; }
+  .compare-toolbar:has(.diff-switch) .toolbar-actions {
+    border-top: 1px solid var(--alg-hairline);
+    padding-block-start: 0.375rem;
+    justify-content: space-between;
+  }
+  .matrix-wrap {
+    --label-width: 6rem;
+    --column-min: 10.5rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .compare-page { padding-block-start: 1.25rem; }
+  .compare-toolbar {
+    margin-block: 1.125rem;
+    font-size: 0.8125rem;
+  }
+  .compare-heading { gap: 0.5rem; }
+  .compare-heading h1 { font-size: 1.75rem; }
+  .compare-heading .export-image { padding-inline: 0.875rem; }
+  .toolbar-actions { flex-wrap: wrap; }
+  .toolbar-actions button { padding-inline: 0.375rem; }
+  .diff-summary { font-size: 0.75rem; }
+  .matrix-wrap {
+    --label-width: 4.75rem;
+    --column-min: 8.125rem;
+  }
+  .compare-table { font-size: 0.875rem; }
+  .compare-table :is(td, th) { padding: 0.875rem 0.375rem; }
+  .compare-table .row-head {
+    padding-inline: 0.5rem 0.25rem;
+    font-size: 0.8125rem;
+  }
+  .head-media, .slot-media {
+    height: 8.5rem;
+    border-radius: 0.875rem;
+  }
+  .head-media img, .slot-media img { padding: 1rem 0.375rem; }
+  .head-name, .slot-name a { font-size: 0.9375rem; }
+  .head-meta { display: block; margin: 0.25rem 0 0; }
+  .head-remove { right: 0.5rem; top: 1rem; width: 1.875rem; height: 1.875rem; }
+  .head-remove::after { content: ''; position: absolute; inset: -0.4375rem; }
+  /* 窄屏列宽受限，统一纵向排布配置名与报价，避免同列内部分换行、部分同行。 */
+  .compare-sku-list li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (max-height: 36rem) {
+  .compare-toolbar { position: relative; top: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-item input::after { transition: none; }
+  .toolbar-actions button:active:not(:disabled) { transform: none; }
+}
+
+@media (forced-colors: active) {
+  .switch-item input { appearance: auto; }
+  .switch-item input::after { display: none; }
 }
 
 :deep(.compare-overlay) {
@@ -1002,8 +1122,8 @@ function onImageError(id) {
   flex: none;
   border: 0;
   border-radius: 2rem;
-  background: light-dark(#195e84, #a6dfff);
-  color: light-dark(#fff, #10273a);
+  background: var(--alg-accent);
+  color: var(--color-on-primary);
   box-shadow: inset 0 1px 2px rgb(255 255 255 / 32%);
 }
 
@@ -1119,9 +1239,9 @@ function onImageError(id) {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .slot-empty:hover:not(:disabled) {
-    border-color: var(--color-primary);
-    color: var(--color-primary-ink);
+  .toolbar-actions button:hover:not(:disabled), .slot-empty:hover:not(:disabled) {
+    background: var(--alg-accent-soft-hover);
+    color: var(--alg-accent-ink);
   }
 
   .head-name:hover {
@@ -1129,12 +1249,12 @@ function onImageError(id) {
   }
 
   .head-remove:hover {
-    border-color: var(--color-danger);
-    color: var(--color-primary-ink);
+    background: #fff;
+    color: var(--color-danger);
   }
 
   .dialog-search-btn:hover:not(:disabled) {
-    background: light-dark(#124e70, #c4ebff);
+    background: var(--alg-accent-hover);
   }
 
   .dialog-add:hover:not(:disabled),
@@ -1144,17 +1264,10 @@ function onImageError(id) {
 }
 
 @media (pointer: coarse) {
-  .compare-toolbar button,
-  .head-remove,
   .dialog-add {
     min-block-size: 2.75rem;
   }
 
-  .diff-switch label {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: 2.75rem;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

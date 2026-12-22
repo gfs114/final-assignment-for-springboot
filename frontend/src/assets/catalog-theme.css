@@ -1,0 +1,175 @@
+/* 列表、详情、对比共用，按页面作用域加载，避免影响管理后台。 */
+.catalog-shell {
+  --alg-canvas: #ffffff;
+  --alg-band-alt: #f5f5f7;
+  --alg-stage: #f5f5f7;
+  --alg-card-bg: #ffffff;
+  --alg-hover: #fbfbfd;
+  --alg-track: #e8e8ed;
+  --alg-text: #1d1d1f;
+  --alg-text-body: #424245;
+  --alg-text-2: #6e6e73;
+  --alg-text-3: #86868b;
+  --alg-hairline: rgb(0 0 0 / 8%);
+  --alg-hairline-strong: rgb(0 0 0 / 15%);
+  --alg-control-border: rgb(0 0 0 / 16%);
+  --alg-accent: #0071e3;
+  --alg-accent-hover: #0066cc;
+  --alg-accent-ink: #0066cc;
+  --alg-accent-soft: rgb(0 113 227 / 9%);
+  --alg-accent-soft-hover: rgb(0 113 227 / 15%);
+  --alg-accent-ring: rgb(0 113 227 / 18%);
+  --alg-glass-sheet: rgb(255 255 255 / 84%);
+  --alg-glass-btn: rgb(255 255 255 / 82%);
+  --alg-sh-glass-edge: inset 0 1px 0 rgb(255 255 255 / 72%);
+  --alg-sh-lift: 0 1px 2px rgb(0 0 0 / 4%), 0 12px 32px rgb(0 0 0 / 8%);
+  --alg-sh-overlay: 0 2px 8px rgb(0 0 0 / 10%), 0 30px 80px rgb(0 0 0 / 24%);
+  --alg-sh-seg: 0 1px 3px rgb(0 0 0 / 9%), 0 1px 1px rgb(0 0 0 / 4%);
+  --alg-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --alg-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* 将本页内部继承的语义变量与 Element Plus 主色收敛为纯中性灰 + Apple 蓝 */
+  --text-primary: var(--alg-text);
+  --text-secondary: var(--alg-text-2);
+  --text-muted: var(--alg-text-3);
+  --color-selection: var(--alg-accent);
+  --color-selection-strong: var(--alg-accent-ink);
+  --color-selection-soft: var(--alg-accent-soft);
+  --color-selection-ring: var(--alg-accent-ring);
+  --color-on-selection: #ffffff;
+  --el-color-primary: var(--alg-accent);
+  --el-color-primary-light-3: #3b95ef;
+  --el-color-primary-light-9: var(--alg-accent-soft);
+  --el-text-color-primary: var(--alg-text);
+  --el-text-color-regular: var(--alg-text-body);
+  --el-text-color-secondary: var(--alg-text-3);
+  --el-border-color: var(--alg-control-border);
+  --el-border-color-light: var(--alg-hairline);
+  --el-fill-color-blank: var(--alg-canvas);
+  --el-fill-color-light: var(--alg-band-alt);
+  --el-border-radius-base: 10px;
+
+  min-block-size: calc(100dvh - var(--header-height));
+  background: var(--alg-canvas);
+  color: var(--alg-text);
+  accent-color: var(--alg-accent);
+  font-optical-sizing: auto;
+}
+
+.catalog-shell.is-dark {
+  --alg-canvas: #000000;
+  --alg-band-alt: #161618;
+  --alg-stage: #e4e4e8;
+  --alg-card-bg: #141416;
+  --alg-hover: rgb(255 255 255 / 4%);
+  --alg-track: #2c2c2e;
+  --alg-text: #f5f5f7;
+  --alg-text-body: #d2d2d7;
+  --alg-text-2: #a1a1a6;
+  --alg-text-3: #86868b;
+  --alg-hairline: rgb(255 255 255 / 11%);
+  --alg-hairline-strong: rgb(255 255 255 / 20%);
+  --alg-control-border: rgb(255 255 255 / 20%);
+  --alg-accent: #2997ff;
+  --alg-accent-hover: #47a6ff;
+  --alg-accent-ink: #64b5ff;
+  --alg-accent-soft: rgb(41 151 255 / 16%);
+  --alg-accent-soft-hover: rgb(41 151 255 / 25%);
+  --alg-accent-ring: rgb(41 151 255 / 28%);
+  --alg-glass-sheet: rgb(28 28 30 / 84%);
+  --alg-glass-btn: rgb(28 28 30 / 72%);
+  --alg-sh-glass-edge: inset 0 1px 0 rgb(255 255 255 / 16%);
+  --alg-sh-lift: 0 2px 6px rgb(0 0 0 / 35%), 0 16px 36px rgb(0 0 0 / 55%);
+  --alg-sh-overlay: 0 4px 12px rgb(0 0 0 / 40%), 0 30px 80px rgb(0 0 0 / 72%);
+  --alg-sh-seg: 0 1px 3px rgb(0 0 0 / 45%);
+  --el-fill-color-blank: #161618;
+  --el-fill-color-light: #242426;
+}
+
+@media (prefers-contrast: more) {
+  .catalog-shell {
+    --alg-hairline: rgb(0 0 0 / 24%);
+    --alg-hairline-strong: rgb(0 0 0 / 48%);
+    --alg-control-border: rgb(0 0 0 / 48%);
+  }
+
+  .catalog-shell.is-dark {
+    --alg-hairline: rgb(255 255 255 / 28%);
+    --alg-hairline-strong: rgb(255 255 255 / 52%);
+    --alg-control-border: rgb(255 255 255 / 52%);
+  }
+}
+
+.product-page {
+  --bg-page: var(--alg-canvas);
+  --bg-surface: var(--alg-canvas);
+  --bg-surface-muted: var(--alg-band-alt);
+  --bg-elevated: var(--alg-card-bg);
+  --bg-image-stage: var(--alg-stage);
+  --border-color: var(--alg-control-border);
+  --border-subtle: var(--alg-hairline);
+  --color-primary: var(--alg-accent);
+  --color-primary-hover: var(--alg-accent-hover);
+  --color-primary-ink: var(--alg-accent-ink);
+  --color-on-primary: #fff;
+  --section-space: clamp(2.75rem, 5vw, 4.5rem);
+  --page-gutter: clamp(1rem, 3vw, 1.75rem);
+  --product-width: min(100%, 76rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.product-page.is-dark {
+  --color-on-primary: #06182b;
+}
+
+.product-page :is(.primary-action, .secondary-action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-block-size: 2.75rem;
+  padding-inline: 1.125rem;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 180ms ease, transform 120ms var(--alg-ease-out);
+}
+
+.product-page .secondary-action {
+  background: var(--alg-band-alt);
+  color: var(--alg-accent-ink);
+  border-color: transparent;
+}
+
+.product-page :is(.primary-action, .secondary-action) .el-icon {
+  font-size: 1.125rem;
+}
+
+.product-page :is(.primary-action, .secondary-action):disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.product-page :is(.primary-action, .secondary-action):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .product-page .secondary-action:hover:not(:disabled) {
+    background: var(--alg-accent-soft-hover);
+    border-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-page :is(.primary-action, .secondary-action):active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .product-page button {
+    outline: 1px solid ButtonText;
+  }
+}

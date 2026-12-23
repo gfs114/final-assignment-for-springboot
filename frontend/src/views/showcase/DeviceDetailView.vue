@@ -21,6 +21,7 @@ import {
 import ContentRail from '../../components/layout/ContentRail.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import SpecsTable from '../../components/device/SpecsTable.vue'
+import DetailSpecsPanel from '../../components/device/DetailSpecsPanel.vue'
 import CorrectionForm from '../../components/device/CorrectionForm.vue'
 
 const route = useRoute()
@@ -36,6 +37,7 @@ const favoriteBusy = ref(false)
 const failedChipImages = ref(new Set())
 const selectedSkuIndex = ref(0)
 const correctionFormRef = ref(null)
+const detailSpecsToolbarTarget = ref(null)
 
 let requestSeq = 0
 let favoriteSeq = 0
@@ -64,6 +66,7 @@ const relatedArticles = computed(() => device.value?.relatedArticles || [])
 const similarDevices = computed(() => device.value?.similarDevices || [])
 const visibleRecentViews = computed(() => recentViews.value.filter((item) => item.id !== device.value?.id))
 const imageUrl = computed(() => normalizeAssetUrl(device.value?.image))
+const hasDetailSpecs = computed(() => Boolean(device.value?.detailSpecs?.sections?.length))
 
 function brandLink(name) {
   const base = device.value?.category ? `/category/${encodeURIComponent(device.value.category)}` : '/devices'
@@ -326,12 +329,30 @@ function onChipImageError(id) {
       </section>
 
       <div class="page-container detail-body">
-        <section class="detail-section" aria-labelledby="detail-specs">
-          <div class="specs-heading">
+        <section
+          class="detail-section"
+          :class="{ 'specs-with-detail': hasDetailSpecs }"
+          aria-labelledby="detail-specs"
+        >
+          <div class="specs-heading" :class="{ 'has-detail-specs': hasDetailSpecs }">
             <h2 id="detail-specs">规格参数</h2>
+            <div v-if="hasDetailSpecs" ref="detailSpecsToolbarTarget" class="specs-heading-tools"></div>
             <CorrectionForm ref="correctionFormRef" :key="device.id" :device-id="device.id" @opened="onCorrectionOpened" />
           </div>
           <SpecsTable :specs="device.specs" :caption="`${device.name} 规格参数`" />
+        </section>
+
+        <section
+          v-if="hasDetailSpecs"
+          class="detail-section detail-full-specs"
+          aria-label="完整技术规格"
+        >
+          <DetailSpecsPanel
+            :key="device.id"
+            :detail-specs="device.detailSpecs"
+            :device-name="device.name"
+            :toolbar-target="detailSpecsToolbarTarget"
+          />
         </section>
 
         <section v-if="relatedChips.length" class="detail-section" aria-labelledby="detail-chips">
@@ -658,12 +679,23 @@ function onChipImageError(id) {
   margin-block: var(--section-space) 0;
 }
 
-.detail-section:first-child {
+.detail-section:first-child,
+.detail-section.detail-full-specs {
   background: var(--alg-band-alt);
   box-shadow: 0 0 0 100vmax var(--alg-band-alt);
   clip-path: inset(0 -100vmax);
   margin-block-start: 0;
   padding-block: clamp(2rem, 4.5vw, 3.75rem);
+}
+
+/* 完整技术规格与核心规格共用同一浅灰画布，仅保留上一区块的底部留白作为标题间距。 */
+.detail-section.detail-full-specs {
+  padding-block-start: 0;
+}
+
+/* 详细规格直接续接核心规格的参数行，去掉上一区块的底部留白。 */
+.detail-section.specs-with-detail {
+  padding-block-end: 0;
 }
 
 .detail-section h2, .detail-rail :deep(h2) {
@@ -677,14 +709,31 @@ function onChipImageError(id) {
 }
 
 .specs-heading {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'title correction';
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
 }
 
-.specs-heading h2 { margin: 0; }
+.specs-heading.has-detail-specs {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'title tools correction';
+}
+
+.specs-heading > h2 {
+  grid-area: title;
+  margin: 0;
+}
+
+.specs-heading-tools {
+  grid-area: tools;
+  min-inline-size: 0;
+}
+
 .specs-heading :deep(.correction-button) {
+  grid-area: correction;
+  justify-self: end;
   background: var(--alg-canvas);
   border-color: var(--alg-hairline);
   font-weight: 500;
@@ -844,6 +893,12 @@ function onChipImageError(id) {
   .hero-name { font-size: clamp(2rem, 6vw, 2.625rem); }
   .hero-actions .primary-action { max-width: none; }
   .hero-actions button { padding-inline: 0.875rem; }
+  .specs-heading.has-detail-specs {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title correction'
+      'tools tools';
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -1,6 +1,9 @@
 package com.example.backend;
 
 import com.example.backend.util.RedisUtils;
+import com.example.backend.vo.DeviceDetailSpecsVO;
+import com.example.backend.vo.DeviceDetailVO;
+import com.example.backend.vo.DeviceSpecSectionVO;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +22,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -381,6 +387,145 @@ class DeviceBrandCacheAndAdminIntegrationTest extends SessionIntegrationSupport 
                 .andReturn();
         return trackToken(objectMapper.readTree(res.getResponse().getContentAsString())
                 .path("data").path("token").asString());
+    }
+
+    @Test
+    void detailSpecsOfficialReferenceUnmatchedCompareAndCacheRoundTrip() throws Exception {
+        String officialSlug = "apple-iphone-16-pro";
+        String referenceSlug = "redmi-k80-pro";
+        String unmatchedSlug = "nothing-phone-3";
+        Long officialId = jdbcTemplate.queryForObject(
+                "SELECT id FROM devices WHERE slug = ? AND deleted = 0", Long.class, officialSlug);
+        Long referenceId = jdbcTemplate.queryForObject(
+                "SELECT id FROM devices WHERE slug = ? AND deleted = 0", Long.class, referenceSlug);
+        Long unmatchedId = jdbcTemplate.queryForObject(
+                "SELECT id FROM devices WHERE slug = ? AND deleted = 0", Long.class, unmatchedSlug);
+        for (String slug : new String[]{officialSlug, referenceSlug, unmatchedSlug}) {
+            redisUtils.delete("device:slug:" + slug);
+        }
+        for (Long id : new Long[]{officialId, referenceId, unmatchedId}) {
+            redisUtils.delete("device:id:" + id);
+        }
+
+        // 1. 官方规格机型：详情返回完整分组、官方来源与链接，核心摘要 specs 保持原样。
+        MvcResult officialRes = mockMvc.perform(get("/api/devices/" + officialSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.slug").value(officialSlug))
+                .andExpect(jsonPath("$.data.detailSpecs.sourceType").value("official"))
+                .andExpect(jsonPath("$.data.detailSpecs.sourceLabel").value("Apple 官方规格"))
+                .andExpect(jsonPath("$.data.detailSpecs.sourceUrl").isNotEmpty())
+                .andExpect(jsonPath("$.data.detailSpecs.sections").isArray())
+                .andReturn();
+        JsonNode officialData = objectMapper.readTree(officialRes.getResponse().getContentAsString()).path("data");
+        JsonNode officialDetailSpecs = officialData.path("detailSpecs");
+        assertTrue(officialDetailSpecs.path("sections").size() > 0);
+        assertTrue(officialDetailSpecs.path("sourceUrl").asString().startsWith("https://"));
+        assertFalse(officialDetailSpecs.toString().toLowerCase(Locale.ROOT).contains("zol"));
+        assertTrue(officialData.path("specs").size() >= 4 && officialData.path("specs").size() <= 5);
+
+        // 2. Redis 缓存写入后可直接还原带嵌套 detailSpecs 的 VO，第二次请求命中缓存仍完整。
+        Object cachedRaw = redisUtils.get("device:slug:" + officialSlug);
+        assertNotNull(cachedRaw);
+        assertTrue(cachedRaw instanceof DeviceDetailVO);
+        DeviceDetailVO cachedDetail = (DeviceDetailVO) cachedRaw;
+        DeviceDetailSpecsVO cachedSpecs = cachedDetail.getDetailSpecs();
+        assertNotNull(cachedSpecs);
+        assertEquals("official", cachedSpecs.getSourceType());
+        assertNotNull(cachedSpecs.getSections());
+        assertFalse(cachedSpecs.getSections().isEmpty());
+        DeviceSpecSectionVO firstCachedSection = cachedSpecs.getSections().get(0);
+        assertNotNull(firstCachedSection.getTitle());
+        assertNotNull(firstCachedSection.getItems());
+        assertFalse(firstCachedSection.getItems().isEmpty());
+        assertNotNull(firstCachedSection.getItems().get(0).getLabel());
+        assertNotNull(firstCachedSection.getItems().get(0).getValue());
+        mockMvc.perform(get("/api/devices/" + officialSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.detailSpecs.sourceLabel").value("Apple 官方规格"))
+                .andExpect(jsonPath("$.data.detailSpecs.sections[0].title").isNotEmpty());
+
+        // 3. 参数库参考机型：链接为空、来源统一，且营销尾巴与保修噪音已清除。
+        MvcResult referenceRes = mockMvc.perform(get("/api/devices/" + referenceSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.detailSpecs.sourceType").value("reference"))
+                .andExpect(jsonPath("$.data.detailSpecs.sourceLabel").value("参数库参考"))
+                .andExpect(jsonPath("$.data.detailSpecs.sourceUrl").value(""))
+                .andReturn();
+        JsonNode referenceData = objectMapper.readTree(referenceRes.getResponse().getContentAsString()).path("data");
+        JsonNode referenceDetailSpecs = referenceData.path("detailSpecs");
+        assertTrue(referenceDetailSpecs.path("sections").size() > 0);
+        String referenceJson = referenceDetailSpecs.toString();
+        String referenceLower = referenceJson.toLowerCase(Locale.ROOT);
+        assertFalse(referenceLower.contains("zol"));
+        assertFalse(referenceLower.contains("中关村在线"));
+        assertFalse(referenceJson.contains("游戏运行流畅"));
+        assertFalse(referenceJson.contains("日常使用流畅"));
+        assertFalse(referenceJson.contains("流畅运行"));
+        assertFalse(referenceJson.contains("万张照片"));
+        assertFalse(referenceJson.contains("万首歌曲"));
+        for (JsonNode section : referenceDetailSpecs.path("sections")) {
+            assertFalse(section.path("title").asString().contains("保修"));
+            for (JsonNode item : section.path("items")) {
+                String label = item.path("label").asString();
+                assertFalse(label.contains("保修") || label.contains("质保") || label.contains("客服电话"));
+                assertFalse(label.toLowerCase(Locale.ROOT).contains("warranty"));
+            }
+        }
+
+        // 4. 未匹配机型：主流程 200，detailSpecs 为 null，核心摘要保持可用。
+        MvcResult unmatchedRes = mockMvc.perform(get("/api/devices/" + unmatchedSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.slug").value(unmatchedSlug))
+                .andReturn();
+        JsonNode unmatchedData = objectMapper.readTree(unmatchedRes.getResponse().getContentAsString()).path("data");
+        assertTrue(unmatchedData.path("detailSpecs").isMissingNode() || unmatchedData.path("detailSpecs").isNull());
+        assertTrue(unmatchedData.path("specs").size() >= 4);
+
+        // 5. 对比接口不携带大体积 detailSpecs，specKeys 仍由核心摘要 specs 的并集生成，缓存对象不被原地修改。
+        Object cachedBeforeCompare = redisUtils.get("device:slug:" + officialSlug);
+        assertTrue(cachedBeforeCompare instanceof DeviceDetailVO);
+        assertNotNull(((DeviceDetailVO) cachedBeforeCompare).getDetailSpecs());
+        MvcResult compareRes = mockMvc.perform(get("/api/devices/compare")
+                        .param("ids", officialId + "," + referenceId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("phones"))
+                .andExpect(jsonPath("$.data.devices.length()").value(2))
+                .andExpect(jsonPath("$.data.specKeys").isArray())
+                .andReturn();
+        JsonNode compareData = objectMapper.readTree(compareRes.getResponse().getContentAsString()).path("data");
+        Set<String> expectedSpecKeys = new LinkedHashSet<>();
+        expectedSpecKeys.addAll(officialData.path("specs").propertyNames());
+        expectedSpecKeys.addAll(referenceData.path("specs").propertyNames());
+        Set<String> actualSpecKeys = new LinkedHashSet<>();
+        for (JsonNode key : compareData.path("specKeys")) {
+            actualSpecKeys.add(key.asString());
+        }
+        assertEquals(expectedSpecKeys, actualSpecKeys);
+        for (JsonNode comparedDevice : compareData.path("devices")) {
+            assertTrue(comparedDevice.path("detailSpecs").isMissingNode() || comparedDevice.path("detailSpecs").isNull());
+        }
+        Object cachedAfterCompare = redisUtils.get("device:slug:" + officialSlug);
+        assertTrue(cachedAfterCompare instanceof DeviceDetailVO);
+        assertNotNull(((DeviceDetailVO) cachedAfterCompare).getDetailSpecs());
+        mockMvc.perform(get("/api/devices/" + officialSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.detailSpecs.sections").isArray());
+
+        // 6. 列表接口仍只返回 4 条以内的核心摘要，不携带 detailSpecs，避免体积膨胀。
+        MvcResult pageRes = mockMvc.perform(post("/api/devices/page")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pageNum\":1,\"pageSize\":10}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode records = objectMapper.readTree(pageRes.getResponse().getContentAsString())
+                .path("data").path("records");
+        assertTrue(records.size() > 0);
+        for (JsonNode record : records) {
+            assertTrue(record.path("detailSpecs").isMissingNode());
+            assertTrue(record.path("specs").size() <= 4);
+        }
     }
 
 }

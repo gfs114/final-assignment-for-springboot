@@ -19,12 +19,16 @@ import com.example.backend.vo.AiPendingActionVO;
 import com.example.backend.vo.BrandTreeVO;
 import com.example.backend.vo.CorrectionVO;
 import com.example.backend.vo.DeviceBriefVO;
+import com.example.backend.vo.DeviceDetailSpecsVO;
 import com.example.backend.vo.DeviceDetailVO;
+import com.example.backend.vo.DeviceSpecItemVO;
+import com.example.backend.vo.DeviceSpecSectionVO;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -60,6 +64,22 @@ public class AiSiteTools {
     private final UserFavoriteMapper favoriteMapper;
     private final DeviceCorrectionMapper correctionMapper;
     private final BiFunction<String, Integer, List<AiKnowledgeService.KnowledgeHit>> knowledgeSearcher;
+
+    /** 单机详情摘要的硬上限，避免完整规格撑爆大模型上下文预算。 */
+    private static final int DETAIL_SPECS_DIGEST_MAX_CHARS = 1500;
+    private static final int DETAIL_SPECS_VALUE_MAX_CHARS = 72;
+
+    /** 按外形、屏幕、影像、核心硬件、电池、网络接口等主题排序，越靠前越优先保留。 */
+    private static final List<String> DETAIL_SPECS_TOPIC_KEYWORDS = List.of(
+            "尺寸", "重量", "外形", "外观", "机身", "材质", "配色", "颜色",
+            "屏幕", "显示", "分辨率", "刷新率", "亮度", "对比度",
+            "摄像", "影像", "相机", "光圈", "焦距", "镜头", "拍照", "视频拍摄", "视频录制",
+            "处理器", "芯片", "cpu", "gpu", "核心", "架构", "制程", "内存", "存储", "闪存", "硬盘", "容量",
+            "电池", "续航", "充电", "功耗", "tdp", "电源",
+            "防水", "防尘", "抗水", "防护", "网络", "接口", "端口", "usb", "wi-fi", "wlan", "蓝牙",
+            "sim", "定位", "通信", "无线", "nfc", "displayport", "hdmi",
+            "传感器", "音频", "扬声器", "麦克风", "散热"
+    );
 
     public AiSiteTools(
             AiToolContext context,
@@ -151,7 +171,7 @@ public class AiSiteTools {
         return rows;
     }
 
-    @Tool(description = "按 slug 或机型名称查询单台设备的完整规格、多版本 SKU 报价、简介及关联芯片/搭载机型；若名称存在歧义会返回候选清单供用户确认。")
+    @Tool(description = "按 slug 或机型名称查询单台设备的完整规格、多版本 SKU 报价、简介及关联芯片/搭载机型；包含影像、尺寸重量、防水、接口、续航充电等完整技术规格摘要；若名称存在歧义会返回候选清单供用户确认。")
     public Map<String, Object> getDeviceDetail(
             @ToolParam(description = "设备的 slug 或准确机型名称") String slugOrName) {
         ResolveResult resolved = resolveDevice(slugOrName);
@@ -183,6 +203,16 @@ public class AiSiteTools {
         result.put("summary", detail.getSummary());
         result.put("specs", detail.getSpecs());
         result.put("skus", detail.getSkus());
+        DeviceDetailSpecsVO detailSpecs = detail.getDetailSpecs();
+        if (detailSpecs != null && detailSpecs.getSections() != null && !detailSpecs.getSections().isEmpty()) {
+            String digest = buildDetailSpecsDigest(detailSpecs);
+            if (!digest.isEmpty()) {
+                result.put("detailSpecsDigest", digest);
+                String sourceLabel = detailSpecs.getSourceLabel();
+                result.put("detailSpecsSource", sourceLabel != null && !sourceLabel.isBlank()
+                        ? sourceLabel : detailSpecs.getSourceType());
+            }
+        }
         if (detail.getRelatedChips() != null && !detail.getRelatedChips().isEmpty()) {
             result.put("relatedChips", detail.getRelatedChips().stream().map(this::toRelatedSummary).toList());
         }
@@ -190,6 +220,86 @@ public class AiSiteTools {
             result.put("relatedDevices", detail.getRelatedDevices().stream().map(this::toRelatedSummary).toList());
         }
         return result;
+    }
+
+    /**
+     * 将分组详细规格压缩为受控长度的大模型摘要：按外形、屏幕、影像、核心硬件、电池、网络接口的优先级
+     * 选取条目，单条数值截断，总长度不超过 {@link #DETAIL_SPECS_DIGEST_MAX_CHARS} 字符。
+     */
+    private String buildDetailSpecsDigest(DeviceDetailSpecsVO detailSpecs) {
+        record SpecEntry(int priority, int order, String sectionTitle, String label, String value) {
+        }
+        List<SpecEntry> entries = new ArrayList<>();
+        int order = 0;
+        for (DeviceSpecSectionVO section : detailSpecs.getSections()) {
+            if (section == null || section.getTitle() == null || section.getTitle().isBlank()
+                    || section.getItems() == null) {
+                continue;
+            }
+            String sectionTitle = section.getTitle().trim();
+            for (DeviceSpecItemVO item : section.getItems()) {
+                if (item == null || item.getLabel() == null || item.getLabel().isBlank()
+                        || item.getValue() == null || item.getValue().isBlank()) {
+                    continue;
+                }
+                String label = item.getLabel().trim();
+                entries.add(new SpecEntry(detailSpecsTopicPriority(sectionTitle + " " + label), order++,
+                        sectionTitle, label, item.getValue().trim()));
+            }
+        }
+        if (entries.isEmpty()) {
+            return "";
+        }
+        entries.sort(Comparator.comparingInt(SpecEntry::priority).thenComparingInt(SpecEntry::order));
+        StringBuilder digest = new StringBuilder();
+        for (SpecEntry entry : entries) {
+            String value = truncateDetailSpecValue(entry.value(), DETAIL_SPECS_VALUE_MAX_CHARS);
+            String line = "【" + entry.sectionTitle() + "】" + entry.label() + "：" + value;
+            int remaining = DETAIL_SPECS_DIGEST_MAX_CHARS - digest.length() - (digest.length() > 0 ? 1 : 0);
+            if (remaining <= 0) {
+                break;
+            }
+            if (line.length() > remaining) {
+                // 当前条目放不下时保留可读前缀并收尾，确保总长度不突破硬上限。
+                if (remaining >= 16) {
+                    if (digest.length() > 0) {
+                        digest.append('\n');
+                    }
+                    digest.append(prefixWithoutSplittingSurrogate(line, remaining - 1)).append('…');
+                }
+                break;
+            }
+            if (digest.length() > 0) {
+                digest.append('\n');
+            }
+            digest.append(line);
+        }
+        return digest.toString();
+    }
+
+    private int detailSpecsTopicPriority(String text) {
+        String normalized = text.toLowerCase(Locale.ROOT);
+        for (int i = 0; i < DETAIL_SPECS_TOPIC_KEYWORDS.size(); i++) {
+            if (normalized.contains(DETAIL_SPECS_TOPIC_KEYWORDS.get(i))) {
+                return i;
+            }
+        }
+        return DETAIL_SPECS_TOPIC_KEYWORDS.size();
+    }
+
+    private String truncateDetailSpecValue(String value, int maxChars) {
+        if (value.length() <= maxChars) {
+            return value;
+        }
+        return prefixWithoutSplittingSurrogate(value, maxChars - 1) + "…";
+    }
+
+    private String prefixWithoutSplittingSurrogate(String text, int maxChars) {
+        int end = Math.min(maxChars, text.length());
+        if (end > 0 && end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(0, end);
     }
 
     @Tool(description = "查询全站或指定品类的热门机型（可空 category 表示全站）。结果明确区分真实热度排行（source=real_heat）与热度不足时的最新机型补齐（source=recent_release_fallback），回复时须如实区分。")

@@ -565,6 +565,22 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
         assertEquals("Apple iPhone 16 Pro", tools.getDeviceDetail("iPhone16Pro").get("name"));
         assertEquals("Apple iPhone 16 Pro", tools.getDeviceDetail("iPhone 16Pro").get("name"));
 
+        // 单机详情附加受控长度的扩展规格摘要与来源，未匹配外部规格的机型不附加该字段。
+        Map<String, Object> proDetail = tools.getDeviceDetail("iPhone 16 Pro");
+        assertEquals("Apple iPhone 16 Pro", proDetail.get("name"));
+        Object digestValue = proDetail.get("detailSpecsDigest");
+        assertInstanceOf(String.class, digestValue);
+        String detailSpecsDigest = (String) digestValue;
+        assertFalse(detailSpecsDigest.isBlank());
+        assertTrue(detailSpecsDigest.length() <= 1500, "单机详情摘要长度应受控");
+        assertTrue(detailSpecsDigest.contains("尺寸") || detailSpecsDigest.contains("重量"));
+        assertTrue(detailSpecsDigest.contains("电池") || detailSpecsDigest.contains("充电"));
+        assertEquals("Apple 官方规格", proDetail.get("detailSpecsSource"));
+        Map<String, Object> unmatchedDetail = tools.getDeviceDetail("nothing-phone-3");
+        assertEquals("Nothing Phone (3)", unmatchedDetail.get("name"));
+        assertFalse(unmatchedDetail.containsKey("detailSpecsDigest"));
+        assertFalse(unmatchedDetail.containsKey("detailSpecsSource"));
+
         // AI 设备列表搜索同样支持省略空格关键词（iPhone16 / iPhone16Pro / iPhone 16Pro）
         assertTrue(tools.searchDevices("phones", null, "iPhone16", null, null, "released", 6)
                 .stream().anyMatch(r -> "Apple iPhone 16".equals(r.get("name"))));

@@ -918,7 +918,7 @@ onBeforeUnmount(() => {
 
 .studio-banner.is-info {
   background: var(--st-accent-soft);
-  color: var(--st-accent);
+  color: var(--text-primary);
 }
 
 .studio-error {
@@ -1008,8 +1008,8 @@ onBeforeUnmount(() => {
 }
 
 .md-btn:hover:not(:disabled) {
-  border-color: var(--st-accent);
-  color: var(--st-accent);
+  border-color: var(--text-primary);
+  color: var(--text-primary);
 }
 
 .content-textarea :deep(.el-textarea__inner) {
@@ -1051,7 +1051,7 @@ onBeforeUnmount(() => {
 }
 
 .paper-cat {
-  color: var(--st-accent);
+  color: var(--text-primary);
   font-weight: 700;
 }
 
@@ -1059,7 +1059,7 @@ onBeforeUnmount(() => {
   padding: 0.15rem 0.55rem;
   border-radius: 5px;
   background: var(--st-accent-soft);
-  color: var(--st-accent);
+  color: var(--text-primary);
   font-weight: 600;
 }
 

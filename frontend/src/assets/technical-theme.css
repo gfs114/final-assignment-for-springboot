@@ -1,0 +1,115 @@
+/* 技术风页面共享的颜色与控件令牌，具体布局仍由各页面 scoped 样式负责。 */
+.technical-page {
+  --tech-page: #ffffff;
+  --tech-surface: #ffffff;
+  --tech-tile: #f4f4f4;
+  --tech-tile-strong: #ededed;
+  --tech-rule: #d8d9d9;
+  --tech-rule-strong: #b9b9b9;
+  --tech-ink: #040404;
+  --tech-ink-2: #595a5a;
+  --tech-ink-3: #6f7070;
+  --tech-red: #c8102e;
+  --tech-danger: #c8102e;
+  --tech-ok: #16794a;
+  --tech-warn: #a15c07;
+  --tech-font-cn: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --tech-font-mono: "Geist Mono", "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+  --auth-ink: var(--tech-ink);
+  --auth-dot-off: var(--tech-rule);
+  --el-color-primary: var(--tech-ink);
+  --el-color-white: var(--tech-page);
+  --el-bg-color: var(--tech-surface);
+  --el-bg-color-overlay: var(--tech-surface);
+  --el-bg-color-light: var(--tech-tile);
+  --el-fill-color-blank: var(--tech-surface);
+  --el-fill-color-light: var(--tech-tile);
+  --el-text-color-primary: var(--tech-ink);
+  --el-text-color-regular: var(--tech-ink);
+  --el-text-color-secondary: var(--tech-ink-2);
+  --el-text-color-placeholder: var(--tech-ink-3);
+  --el-border-color: var(--tech-rule);
+  --el-border-color-light: var(--tech-rule);
+  --el-border-color-lighter: var(--tech-rule);
+  --el-border-color-extra-light: var(--tech-rule);
+  --el-disabled-text-color: var(--tech-ink-3);
+  --el-disabled-bg-color: var(--tech-tile);
+  --el-disabled-border-color: var(--tech-rule);
+  --el-mask-color: rgb(0 0 0 / 32%);
+  background: var(--tech-page);
+  color: var(--tech-ink);
+  font-family: var(--tech-font-cn);
+  font-weight: 400;
+  color-scheme: light;
+}
+
+.technical-page.is-dark {
+  --tech-page: #000000;
+  --tech-surface: #181818;
+  --tech-tile: #232323;
+  --tech-tile-strong: #2c2c2c;
+  --tech-rule: #2c2c2c;
+  --tech-rule-strong: #4a4a4a;
+  --tech-ink: #ffffff;
+  --tech-ink-2: #c2c2c2;
+  --tech-ink-3: #8f8f8f;
+  --tech-red: #e5162f;
+  --tech-danger: #ff5b66;
+  --tech-ok: #3dd68c;
+  --tech-warn: #f5b942;
+  --el-mask-color: rgb(0 0 0 / 64%);
+  color-scheme: dark;
+}
+
+.tech-select-popper.el-popper {
+  --el-bg-color: #ffffff;
+  --el-border-color: #d8d9d9;
+  --el-text-color-primary: #040404;
+  --el-text-color-regular: #040404;
+  --el-text-color-secondary: #595a5a;
+  border: 1px solid #d8d9d9;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  color: #040404;
+}
+
+[data-theme="dark"] .tech-select-popper.el-popper {
+  --el-bg-color: #181818;
+  --el-border-color: #2c2c2c;
+  --el-text-color-primary: #ffffff;
+  --el-text-color-regular: #ffffff;
+  --el-text-color-secondary: #c2c2c2;
+  border-color: #2c2c2c;
+  background: #181818;
+  color: #ffffff;
+}
+
+.tech-select-popper .el-select-dropdown__item {
+  color: #595a5a;
+  font-size: 0.8125rem;
+}
+
+[data-theme="dark"] .tech-select-popper .el-select-dropdown__item {
+  color: #c2c2c2;
+}
+
+.tech-select-popper .el-select-dropdown__item.is-hovering {
+  background: #f4f4f4;
+  color: #040404;
+}
+
+[data-theme="dark"] .tech-select-popper .el-select-dropdown__item.is-hovering {
+  background: #232323;
+  color: #ffffff;
+}
+
+.tech-select-popper .el-select-dropdown__item.is-selected {
+  background: #ededed;
+  color: #040404;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .tech-select-popper .el-select-dropdown__item.is-selected {
+  background: #2c2c2c;
+  color: #ffffff;
+}

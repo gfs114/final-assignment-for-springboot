@@ -7,10 +7,13 @@ import { getProfile, updatePassword, updateProfile } from '../../api/auth.js'
 import { pageFavorites, removeFavorite } from '../../api/favorite.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import CorrectionList from '../../components/device/CorrectionList.vue'
+import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import { clearAuth, formatRoleLabel, getToken, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
 import { favoriteMutationSeq, setCachedFavorite } from '../../utils/favorite.js'
 import { clearRecentViews, recentViews } from '../../utils/recentViews.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
+import { theme } from '../../utils/theme.js'
+import '../../assets/technical-theme.css'
 
 const TAB_ORDER = ['favorites', 'corrections', 'password', 'recent']
 
@@ -208,6 +211,7 @@ async function loadFavorites() {
       pageNum: query.pageNum,
       pageSize: query.pageSize
     })
+    // 连续翻页或取消收藏时，旧请求不能覆盖当前收藏列表。
     if (request !== favoritesRequest) return
     favorites.value = data?.records || []
     for (const item of favorites.value) {
@@ -302,382 +306,452 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page-container mine-page">
-    <header class="page-heading">
-      <h1>我的</h1>
-    </header>
+  <div class="technical-page mine-page page-enter" :class="{ 'is-dark': theme === 'dark' }">
+    <div class="mine-container">
+      <header class="mine-head" data-enter>
+        <div>
+          <p class="tech-kicker">PROFILE / 02</p>
+          <h1>我的</h1>
+        </div>
+        <div class="tech-dot-tile" aria-hidden="true">
+          <DotMatrixNumber :dot-size="3" :gap="2" />
+          <span>5 × 7</span>
+        </div>
+      </header>
 
-    <section class="account-panel surface-panel" aria-labelledby="account-title" v-loading="profileLoading">
-      <div class="account-panel-head">
-        <h2 id="account-title" class="visually-hidden">账号信息</h2>
-        <button
-          v-if="!editingProfile && profile"
-          type="button"
-          class="edit-profile-btn"
-          @click="startEditProfile"
-        >
-          <el-icon aria-hidden="true"><Edit /></el-icon>
-          <span>编辑资料</span>
-        </button>
-      </div>
-      <div class="account-layout">
-        <div class="account-fields">
-          <el-form
-            v-if="editingProfile"
-            ref="profileFormRef"
-            class="profile-edit-form"
-            :model="profileForm"
-            :rules="profileRules"
-            @submit.prevent="saveProfile"
+      <section class="account-panel" aria-labelledby="account-title" data-enter v-loading="profileLoading">
+        <div class="account-panel-head">
+          <h2 id="account-title" class="visually-hidden">账号信息</h2>
+          <button
+            v-if="!editingProfile && profile"
+            type="button"
+            class="edit-profile-btn"
+            @click="startEditProfile"
           >
-            <dl class="account-grid">
+            <el-icon aria-hidden="true"><Edit /></el-icon>
+            <span>编辑资料</span>
+          </button>
+        </div>
+        <div class="account-layout">
+          <div class="account-fields">
+            <el-form
+              v-if="editingProfile"
+              ref="profileFormRef"
+              class="profile-edit-form"
+              :model="profileForm"
+              :rules="profileRules"
+              @submit.prevent="saveProfile"
+            >
+              <dl class="account-grid">
+                <div>
+                  <dt>用户名</dt>
+                  <dd>{{ profile?.username || '暂无' }}</dd>
+                </div>
+                <div>
+                  <dt><label for="mine-edit-nickname" class="edit-field-label">昵称</label></dt>
+                  <dd>
+                    <el-form-item prop="nickname" class="inline-form-item">
+                      <el-input
+                        id="mine-edit-nickname"
+                        ref="nicknameInputRef"
+                        v-model="profileForm.nickname"
+                        maxlength="50"
+                        placeholder="请输入昵称"
+                      />
+                    </el-form-item>
+                  </dd>
+                </div>
+                <div>
+                  <dt><label for="mine-edit-email" class="edit-field-label">邮箱</label></dt>
+                  <dd>
+                    <el-form-item prop="email" class="inline-form-item">
+                      <el-input
+                        id="mine-edit-email"
+                        v-model="profileForm.email"
+                        type="email"
+                        maxlength="128"
+                        placeholder="留空表示清空邮箱"
+                      />
+                    </el-form-item>
+                  </dd>
+                </div>
+                <div>
+                  <dt>角色</dt>
+                  <dd>{{ profile ? (profile.role === 'ADMIN' ? '管理员' : '用户') : '暂无' }}</dd>
+                </div>
+                <div>
+                  <dt>注册时间</dt>
+                  <dd>{{ formatDate(profile?.createdAt) }}</dd>
+                </div>
+              </dl>
+              <div class="profile-edit-actions">
+                <button
+                  type="submit"
+                  class="tech-primary profile-save-btn"
+                  :disabled="profileSaving"
+                  :aria-busy="profileSaving ? 'true' : undefined"
+                >
+                  <el-icon v-if="profileSaving" class="is-loading" aria-hidden="true"><Loading /></el-icon>
+                  <span>{{ profileSaving ? '保存中…' : '保存' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="tech-secondary"
+                  :disabled="profileSaving"
+                  @click="cancelEditProfile"
+                >取消</button>
+              </div>
+            </el-form>
+            <dl v-else class="account-grid">
               <div>
                 <dt>用户名</dt>
                 <dd>{{ profile?.username || '暂无' }}</dd>
               </div>
               <div>
-                <dt><label for="mine-edit-nickname" class="edit-field-label">昵称</label></dt>
-                <dd>
-                  <el-form-item prop="nickname" class="inline-form-item">
-                    <el-input
-                      id="mine-edit-nickname"
-                      ref="nicknameInputRef"
-                      v-model="profileForm.nickname"
-                      maxlength="50"
-                      placeholder="请输入昵称"
-                    />
-                  </el-form-item>
-                </dd>
+                <dt>昵称</dt>
+                <dd>{{ profile?.nickname || '暂无' }}</dd>
               </div>
               <div>
-                <dt><label for="mine-edit-email" class="edit-field-label">邮箱</label></dt>
-                <dd>
-                  <el-form-item prop="email" class="inline-form-item">
-                    <el-input
-                      id="mine-edit-email"
-                      v-model="profileForm.email"
-                      type="email"
-                      maxlength="128"
-                      placeholder="留空表示清空邮箱"
-                    />
-                  </el-form-item>
-                </dd>
+                <dt>邮箱</dt>
+                <dd>{{ profile?.email || '未填写' }}</dd>
               </div>
               <div>
                 <dt>角色</dt>
-                <dd>{{ profile ? (profile.role === 'ADMIN' ? '管理员' : '用户') : '暂无' }}</dd>
+                <dd>{{ profile ? formatRoleLabel(profile.role) : '暂无' }}</dd>
               </div>
               <div>
                 <dt>注册时间</dt>
                 <dd>{{ formatDate(profile?.createdAt) }}</dd>
               </div>
             </dl>
-            <div class="profile-edit-actions">
-              <button
-                type="submit"
-                class="primary-action profile-save-btn"
-                :disabled="profileSaving"
-                :aria-busy="profileSaving ? 'true' : undefined"
-              >
-                <el-icon v-if="profileSaving" class="is-loading" aria-hidden="true"><Loading /></el-icon>
-                <span>{{ profileSaving ? '保存中…' : '保存' }}</span>
-              </button>
+          </div>
+        </div>
+      </section>
+
+      <nav class="quick-links" aria-label="快捷入口" data-enter>
+        <router-link to="/creator" class="quick-link">
+          <span class="quick-link-code">CREATOR / 01</span>
+          <el-icon aria-hidden="true"><EditPen /></el-icon>
+          <strong>创作中心</strong>
+          <el-icon class="quick-link-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+        </router-link>
+        <router-link v-if="isAdmin" to="/admin" class="quick-link">
+          <span class="quick-link-code">ADMIN / 02</span>
+          <el-icon aria-hidden="true"><Setting /></el-icon>
+          <strong>后台管理</strong>
+          <el-icon class="quick-link-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+        </router-link>
+      </nav>
+
+      <div
+        class="mine-tabs"
+        role="tablist"
+        aria-label="我的功能"
+        data-enter
+        @keydown="handleTabKeydown"
+      >
+        <button
+          id="favorites-tab"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'favorites'"
+          :tabindex="activeTab === 'favorites' ? 0 : -1"
+          aria-controls="favorites-panel"
+          :class="{ active: activeTab === 'favorites' }"
+          @click="activeTab = 'favorites'"
+        >
+          我的收藏
+        </button>
+        <button
+          id="corrections-tab"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'corrections'"
+          :tabindex="activeTab === 'corrections' ? 0 : -1"
+          aria-controls="corrections-panel"
+          :class="{ active: activeTab === 'corrections' }"
+          @click="activeTab = 'corrections'"
+        >
+          我的纠错
+        </button>
+        <button
+          id="password-tab"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'password'"
+          :tabindex="activeTab === 'password' ? 0 : -1"
+          aria-controls="password-panel"
+          :class="{ active: activeTab === 'password' }"
+          @click="activeTab = 'password'"
+        >
+          修改密码
+        </button>
+        <button
+          id="recent-tab"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'recent'"
+          :tabindex="activeTab === 'recent' ? 0 : -1"
+          aria-controls="recent-panel"
+          :class="{ active: activeTab === 'recent' }"
+          @click="activeTab = 'recent'"
+        >
+          最近浏览
+        </button>
+      </div>
+
+      <section
+        id="favorites-panel"
+        role="tabpanel"
+        aria-labelledby="favorites-tab"
+        data-enter
+        v-show="activeTab === 'favorites'"
+      >
+        <div class="section-heading">
+          <h2>我的收藏</h2>
+          <span v-if="!favoritesFailed">TOTAL {{ String(total).padStart(2, '0') }}</span>
+        </div>
+        <div v-loading="favoritesLoading" class="favorites-content">
+          <div v-if="favoritesFailed" class="empty-state" role="status">
+            <p>收藏加载失败，请检查网络后重试</p>
+            <button type="button" class="tech-secondary" @click="loadFavorites">重新加载收藏</button>
+          </div>
+          <ul v-else-if="favorites.length" class="favorite-grid">
+            <li v-for="device in favorites" :key="device.id" class="favorite-card">
+              <router-link :to="`/device/${encodeURIComponent(device.slug)}`" class="favorite-link">
+                <div class="favorite-image">
+                  <img
+                    v-if="device.image"
+                    class="product-stage-img"
+                    :src="normalizeAssetUrl(device.image)"
+                    :alt="`${device.name} 产品图`"
+                    loading="lazy"
+                    @error="device.image = ''"
+                  >
+                  <span v-else aria-hidden="true">{{ device.brand }}</span>
+                </div>
+                <div class="favorite-info">
+                  <div class="device-meta">
+                    <span>{{ device.brand }}</span>
+                    <span>{{ device.released || '发布日期待定' }}</span>
+                  </div>
+                  <h3>{{ device.name }}</h3>
+                  <strong>{{ formatPrice(device.price, device.priceValue) }}</strong>
+                </div>
+              </router-link>
               <button
                 type="button"
-                class="secondary-action"
-                :disabled="profileSaving"
-                @click="cancelEditProfile"
-              >取消</button>
-            </div>
-          </el-form>
-          <dl v-else class="account-grid">
-            <div>
-              <dt>用户名</dt>
-              <dd>{{ profile?.username || '暂无' }}</dd>
-            </div>
-            <div>
-              <dt>昵称</dt>
-              <dd>{{ profile?.nickname || '暂无' }}</dd>
-            </div>
-            <div>
-              <dt>邮箱</dt>
-              <dd>{{ profile?.email || '未填写' }}</dd>
-            </div>
-            <div>
-              <dt>角色</dt>
-              <dd>{{ profile ? formatRoleLabel(profile.role) : '暂无' }}</dd>
-            </div>
-            <div>
-              <dt>注册时间</dt>
-              <dd>{{ formatDate(profile?.createdAt) }}</dd>
-            </div>
-          </dl>
+                class="tech-secondary remove-button"
+                :disabled="removingId !== null"
+                @click="cancelFavorite(device)"
+              >
+                {{ removingId === device.id ? '取消中' : '取消收藏' }}
+              </button>
+            </li>
+          </ul>
+          <div v-else-if="!favoritesLoading" class="empty-state empty-guide">
+            <el-icon class="empty-guide-icon" aria-hidden="true"><Star /></el-icon>
+            <h3 class="empty-guide-title">还没有收藏的机型</h3>
+            <router-link to="/devices" class="tech-primary empty-guide-link">去逛逛</router-link>
+          </div>
         </div>
-      </div>
-    </section>
-
-    <router-link to="/creator" class="admin-entry surface-panel">
-      <span class="admin-entry-icon" aria-hidden="true">
-        <el-icon><EditPen /></el-icon>
-      </span>
-      <strong class="admin-entry-title">创作中心</strong>
-      <el-icon class="admin-entry-arrow" aria-hidden="true"><ArrowRight /></el-icon>
-    </router-link>
-
-    <router-link v-if="isAdmin" to="/admin" class="admin-entry surface-panel">
-      <span class="admin-entry-icon" aria-hidden="true">
-        <el-icon><Setting /></el-icon>
-      </span>
-      <strong class="admin-entry-title">后台管理</strong>
-      <el-icon class="admin-entry-arrow" aria-hidden="true"><ArrowRight /></el-icon>
-    </router-link>
-
-    <div
-      class="mine-tabs"
-      role="tablist"
-      aria-label="我的功能"
-      @keydown="handleTabKeydown"
-    >
-      <button
-        id="favorites-tab"
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === 'favorites'"
-        :tabindex="activeTab === 'favorites' ? 0 : -1"
-        aria-controls="favorites-panel"
-        :class="{ active: activeTab === 'favorites' }"
-        @click="activeTab = 'favorites'"
-      >
-        我的收藏
-      </button>
-      <button
-        id="corrections-tab"
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === 'corrections'"
-        :tabindex="activeTab === 'corrections' ? 0 : -1"
-        aria-controls="corrections-panel"
-        :class="{ active: activeTab === 'corrections' }"
-        @click="activeTab = 'corrections'"
-      >
-        我的纠错
-      </button>
-      <button
-        id="password-tab"
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === 'password'"
-        :tabindex="activeTab === 'password' ? 0 : -1"
-        aria-controls="password-panel"
-        :class="{ active: activeTab === 'password' }"
-        @click="activeTab = 'password'"
-      >
-        修改密码
-      </button>
-      <button
-        id="recent-tab"
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === 'recent'"
-        :tabindex="activeTab === 'recent' ? 0 : -1"
-        aria-controls="recent-panel"
-        :class="{ active: activeTab === 'recent' }"
-        @click="activeTab = 'recent'"
-      >
-        最近浏览
-      </button>
-    </div>
-
-    <section
-      id="favorites-panel"
-      role="tabpanel"
-      aria-labelledby="favorites-tab"
-      v-show="activeTab === 'favorites'"
-    >
-      <div class="section-heading">
-        <h2>我的收藏</h2>
-        <span v-if="!favoritesFailed">{{ total }} 台设备</span>
-      </div>
-      <div v-loading="favoritesLoading" class="favorites-content">
-        <div v-if="favoritesFailed" class="empty-state surface-panel" role="status">
-          <p>收藏加载失败，请检查网络后重试</p>
-          <button type="button" class="secondary-action" @click="loadFavorites">重新加载收藏</button>
+        <div v-if="!favoritesFailed && total > 0" class="pagination-row">
+          <el-pagination
+            :current-page="query.pageNum"
+            :page-size="query.pageSize"
+            :total="total"
+            :page-sizes="[12, 24, 48]"
+            :pager-count="5"
+            :layout="narrow ? 'prev, pager, next' : 'total, sizes, prev, pager, next'"
+            @current-change="changePage"
+            @size-change="changePageSize"
+          />
         </div>
-        <ul v-else-if="favorites.length" class="favorite-grid">
-          <li v-for="device in favorites" :key="device.id" class="favorite-card surface-panel">
-            <router-link :to="`/device/${encodeURIComponent(device.slug)}`" class="favorite-link">
-              <div class="favorite-image">
-                <img
-                  v-if="device.image"
-                  class="product-stage-img"
-                  :src="normalizeAssetUrl(device.image)"
-                  :alt="`${device.name} 产品图`"
-                  loading="lazy"
-                  @error="device.image = ''"
-                >
-                <span v-else aria-hidden="true">{{ device.brand }}</span>
-              </div>
-              <div class="favorite-info">
-                <div class="device-meta">
-                  <span>{{ device.brand }}</span>
-                  <span>{{ device.released || '发布日期待定' }}</span>
-                </div>
-                <h3>{{ device.name }}</h3>
-                <strong>{{ formatPrice(device.price, device.priceValue) }}</strong>
-              </div>
-            </router-link>
-            <button
-              type="button"
-              class="secondary-action remove-button"
-              :disabled="removingId !== null"
-              @click="cancelFavorite(device)"
-            >
-              {{ removingId === device.id ? '取消中' : '取消收藏' }}
-            </button>
-          </li>
-        </ul>
-        <div v-else-if="!favoritesLoading" class="empty-state empty-guide surface-panel">
-          <el-icon class="empty-guide-icon" aria-hidden="true"><Star /></el-icon>
-          <h3 class="empty-guide-title">还没有收藏的机型</h3>
-          <router-link to="/devices" class="primary-action empty-guide-link">去逛逛</router-link>
-        </div>
-      </div>
-      <div v-if="!favoritesFailed && total > 0" class="pagination-row">
-        <el-pagination
-          :current-page="query.pageNum"
-          :page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[12, 24, 48]"
-          :pager-count="5"
-          :layout="narrow ? 'prev, pager, next' : 'total, sizes, prev, pager, next'"
-          @current-change="changePage"
-          @size-change="changePageSize"
-        />
-      </div>
-    </section>
+      </section>
 
-    <section
-      id="corrections-panel"
-      role="tabpanel"
-      aria-labelledby="corrections-tab"
-      v-show="activeTab === 'corrections'"
-    >
-      <CorrectionList v-if="activeTab === 'corrections'" />
-    </section>
-
-    <section
-      id="password-panel"
-      role="tabpanel"
-      aria-labelledby="password-tab"
-      v-show="activeTab === 'password'"
-      class="password-section surface-panel"
-    >
-      <h2>修改密码</h2>
-      <el-form
-        ref="passwordFormRef"
-        :model="passwordForm"
-        :rules="passwordRules"
-        autocomplete="on"
-        @submit.prevent="submitPassword"
+      <section
+        id="corrections-panel"
+        role="tabpanel"
+        aria-labelledby="corrections-tab"
+        data-enter
+        v-show="activeTab === 'corrections'"
       >
-        <el-form-item prop="oldPassword">
-          <label for="mine-old-password">当前密码</label>
-          <el-input
-            id="mine-old-password"
-            v-model="passwordForm.oldPassword"
-            type="password"
-            autocomplete="current-password"
-            placeholder="请输入当前密码"
-            show-password
-          />
-        </el-form-item>
-        <el-form-item prop="newPassword">
-          <label for="mine-new-password">新密码</label>
-          <el-input
-            id="mine-new-password"
-            v-model="passwordForm.newPassword"
-            type="password"
-            autocomplete="new-password"
-            placeholder="请输入 6 至 64 位新密码"
-            maxlength="64"
-            show-password
-          />
-        </el-form-item>
-        <el-form-item prop="confirmPassword">
-          <label for="mine-confirm-password">确认新密码</label>
-          <el-input
-            id="mine-confirm-password"
-            v-model="passwordForm.confirmPassword"
-            type="password"
-            autocomplete="new-password"
-            placeholder="请再次输入新密码"
-            maxlength="64"
-            show-password
-          />
-        </el-form-item>
-        <button
-          type="submit"
-          class="primary-action password-submit"
-          :disabled="passwordSaving"
-          :aria-busy="passwordSaving ? 'true' : undefined"
+        <CorrectionList v-if="activeTab === 'corrections'" />
+      </section>
+
+      <section
+        id="password-panel"
+        role="tabpanel"
+        aria-labelledby="password-tab"
+        data-enter
+        v-show="activeTab === 'password'"
+        class="password-section"
+      >
+        <h2>修改密码</h2>
+        <el-form
+          ref="passwordFormRef"
+          :model="passwordForm"
+          :rules="passwordRules"
+          autocomplete="on"
+          @submit.prevent="submitPassword"
         >
-          <el-icon v-if="passwordSaving" class="is-loading" aria-hidden="true"><Loading /></el-icon>
-          <span>{{ passwordSaving ? '提交中…' : '确认修改' }}</span>
-        </button>
-      </el-form>
-    </section>
+          <el-form-item prop="oldPassword">
+            <label for="mine-old-password">当前密码</label>
+            <el-input
+              id="mine-old-password"
+              v-model="passwordForm.oldPassword"
+              type="password"
+              autocomplete="current-password"
+              placeholder="请输入当前密码"
+              show-password
+            />
+          </el-form-item>
+          <el-form-item prop="newPassword">
+            <label for="mine-new-password">新密码</label>
+            <el-input
+              id="mine-new-password"
+              v-model="passwordForm.newPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="请输入 6 至 64 位新密码"
+              maxlength="64"
+              show-password
+            />
+          </el-form-item>
+          <el-form-item prop="confirmPassword">
+            <label for="mine-confirm-password">确认新密码</label>
+            <el-input
+              id="mine-confirm-password"
+              v-model="passwordForm.confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="请再次输入新密码"
+              maxlength="64"
+              show-password
+            />
+          </el-form-item>
+          <button
+            type="submit"
+            class="tech-primary password-submit"
+            :disabled="passwordSaving"
+            :aria-busy="passwordSaving ? 'true' : undefined"
+          >
+            <el-icon v-if="passwordSaving" class="is-loading" aria-hidden="true"><Loading /></el-icon>
+            <span>{{ passwordSaving ? '提交中…' : '确认修改' }}</span>
+          </button>
+        </el-form>
+      </section>
 
-    <section
-      id="recent-panel"
-      role="tabpanel"
-      aria-labelledby="recent-tab"
-      v-show="activeTab === 'recent'"
-    >
-      <div class="section-heading">
-        <h2>最近浏览</h2>
-        <button
-          v-if="recentViews.length"
-          type="button"
-          class="clear-recent-btn"
-          @click="clearRecentViews"
-        >清空</button>
-      </div>
-      <ul v-if="recentViews.length" class="recent-grid">
-        <DeviceCard v-for="device in recentViews" :key="device.id" :device="device" />
-      </ul>
-      <div v-else class="empty-state empty-guide surface-panel">
-        <p class="empty-guide-desc">最近没有浏览记录</p>
-        <router-link to="/devices" class="primary-action empty-guide-link">去逛逛</router-link>
-      </div>
-    </section>
+      <section
+        id="recent-panel"
+        role="tabpanel"
+        aria-labelledby="recent-tab"
+        data-enter
+        v-show="activeTab === 'recent'"
+      >
+        <div class="section-heading">
+          <h2>最近浏览</h2>
+          <button
+            v-if="recentViews.length"
+            type="button"
+            class="clear-recent-btn"
+            @click="clearRecentViews"
+          >清空</button>
+        </div>
+        <ul v-if="recentViews.length" class="recent-grid">
+          <DeviceCard v-for="device in recentViews" :key="device.id" :device="device" variant="technical" />
+        </ul>
+        <div v-else class="empty-state empty-guide">
+          <p class="empty-guide-desc">最近没有浏览记录</p>
+          <router-link to="/devices" class="tech-primary empty-guide-link">去逛逛</router-link>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .mine-page {
-  display: grid;
-  gap: 1.5rem;
+  min-block-size: calc(100dvh - var(--header-height));
+  padding: 1.75rem clamp(1rem, 3vw, 2rem) 4rem;
 }
 
-.page-heading,
-.section-heading {
+.mine-container {
+  inline-size: min(100%, 76rem);
+  margin-inline: auto;
+}
+
+.mine-head,
+.account-panel-head,
+.section-heading,
+.profile-edit-actions,
+.quick-link,
+.mine-tabs,
+.device-meta {
   display: flex;
   align-items: center;
+}
+
+.mine-head,
+.section-heading,
+.account-panel-head {
   justify-content: space-between;
   gap: 1rem;
 }
 
-.account-panel {
+.mine-head {
+  flex-wrap: wrap;
+}
+
+.tech-kicker {
+  margin: 0 0 0.5rem;
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.mine-head h1 {
+  margin: 0;
+  color: var(--tech-ink);
+  font-size: clamp(1.875rem, 3vw, 2.5rem);
+  font-weight: 300;
+  letter-spacing: 0;
+  line-height: 1.15;
+}
+
+.tech-dot-tile {
   display: grid;
-  gap: 0.75rem;
+  place-items: center;
+  gap: 0.375rem;
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  padding: 0.625rem;
+  border-radius: 1.125rem;
+  background: var(--tech-tile);
+}
+
+.tech-dot-tile > span {
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.account-panel {
+  margin-block-start: 1.5rem;
   padding: 1.25rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
+  background: var(--tech-surface);
 }
 
 .account-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-block-size: 0;
+  min-block-size: 2.5rem;
+  margin-block-end: 0.75rem;
 }
 
 .edit-profile-btn,
@@ -685,36 +759,36 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-block-size: 2.25rem;
   padding: 0.25rem 0.5rem;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
   background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
+  color: var(--tech-ink-2);
+  font-size: 0.8125rem;
   cursor: pointer;
-  transition: color var(--dur-fast) ease;
+  transition: color 160ms ease, background-color 160ms ease;
 }
 
 .edit-profile-btn:focus-visible,
 .clear-recent-btn:focus-visible,
 .mine-tabs button:focus-visible,
+.quick-link:focus-visible,
+.favorite-link:focus-visible,
+.tech-primary:focus-visible,
+.tech-secondary:focus-visible,
 .empty-guide-link:focus-visible {
-  outline: 2px solid var(--color-selection);
+  outline: 2px solid var(--tech-ink);
   outline-offset: 2px;
 }
 
-.account-layout {
-  display: flex;
-  align-items: flex-start;
-  gap: 1.25rem;
+.account-layout,
+.account-fields {
   min-inline-size: 0;
 }
 
 .account-fields {
   flex: 1;
-  min-inline-size: 0;
 }
 
 .profile-edit-form {
@@ -722,27 +796,13 @@ onBeforeUnmount(() => {
   gap: 1rem;
 }
 
-.edit-field-label {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
-.inline-form-item :deep(.el-input__wrapper) {
-  min-block-size: 2.125rem;
-}
-
-.profile-edit-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.625rem;
-}
-
-.profile-save-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
+.edit-field-label,
+.account-grid dt,
+.password-section label {
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.625rem;
+  font-weight: 400;
 }
 
 .account-grid {
@@ -756,99 +816,167 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
 }
 
-.account-grid dt {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
 .account-grid dd {
-  margin: 0.35rem 0 0;
-  overflow-wrap: break-word;
-  color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  margin: 0.4rem 0 0;
+  color: var(--tech-ink);
+  font-size: 0.875rem;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.admin-entry {
-  display: flex;
+.inline-form-item :deep(.el-input__wrapper),
+.password-section :deep(.el-input__wrapper) {
+  min-block-size: 2.5rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 0.625rem;
+  background: var(--tech-tile);
+  box-shadow: none;
+}
+
+.inline-form-item :deep(.el-input__wrapper.is-focus),
+.password-section :deep(.el-input__wrapper.is-focus) {
+  border-color: var(--tech-ink);
+  box-shadow: 0 0 0 1px var(--tech-ink);
+}
+
+.inline-form-item :deep(.el-input__inner),
+.password-section :deep(.el-input__inner) {
+  color: var(--tech-ink);
+  font-size: 0.8125rem;
+}
+
+.inline-form-item :deep(.el-input__inner::placeholder),
+.password-section :deep(.el-input__inner::placeholder) {
+  color: var(--tech-ink-3);
+}
+
+.profile-edit-actions {
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.tech-primary,
+.tech-secondary {
+  display: inline-flex;
   align-items: center;
-  gap: 1rem;
-  min-inline-size: 0;
-  padding: 1.25rem;
-  color: inherit;
+  justify-content: center;
+  gap: 0.4rem;
+  min-block-size: 2.5rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  line-height: 1;
   text-decoration: none;
-  transition:
-    border-color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease,
-    transform var(--dur-fast) var(--ease-out);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 140ms var(--ease-out);
 }
 
-.admin-entry:focus-visible {
-  outline: 2px solid var(--color-selection);
-  outline-offset: 3px;
+.tech-primary {
+  border: 1px solid var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
-.admin-entry:active {
+.tech-secondary {
+  border: 1px solid var(--tech-rule);
+  background: var(--tech-surface);
+  color: var(--tech-ink);
+}
+
+.tech-primary:hover:not(:disabled),
+.tech-secondary:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.tech-primary:active:not(:disabled),
+.tech-secondary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.tech-primary:disabled,
+.tech-secondary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.quick-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.75rem;
+  margin-block: 1rem 1.5rem;
+}
+
+.quick-link {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
+  background: var(--tech-surface);
+  color: var(--tech-ink);
+  text-decoration: none;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 140ms var(--ease-out);
+}
+
+.quick-link-code {
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.quick-link strong {
+  min-inline-size: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.quick-link-arrow {
+  color: var(--tech-ink-3);
+  transition: transform 160ms var(--ease-out), color 160ms ease;
+}
+
+.quick-link:active {
   transform: scale(0.99);
 }
 
-.admin-entry-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-ink);
-  font-size: 1.125rem;
-}
-
-.admin-entry-title {
-  flex: 1;
-  min-inline-size: 0;
-  color: var(--text-primary);
-  font-size: var(--text-base);
-  font-weight: 700;
-  letter-spacing: 0;
-  line-height: 1.3;
-}
-
-.admin-entry-arrow {
-  flex: none;
-  color: var(--text-muted);
-  font-size: 1rem;
-  transition:
-    color var(--dur-fast) ease,
-    transform var(--dur-fast) var(--ease-out);
-}
-
 .mine-tabs {
-  display: flex;
-  overflow-x: auto;
-  white-space: nowrap;
   gap: 0.375rem;
-  border-block-end: 1px solid var(--border-color);
+  padding: 0.375rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 999px;
+  background: var(--tech-surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mine-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .mine-tabs button {
+  flex: 1 0 auto;
   min-block-size: 2.5rem;
-  padding: 0.5rem clamp(0.375rem, 1.6vw, 1rem);
-  border: 0;
-  border-block-end: 2px solid transparent;
+  padding: 0 0.875rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
-  color: var(--text-secondary);
-  font-weight: 600;
-  transition:
-    color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease,
-    transform var(--dur-press) var(--ease-out);
+  color: var(--tech-ink-2);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 140ms var(--ease-out);
 }
 
 .mine-tabs button.active {
-  border-block-end-color: var(--color-selection);
-  color: var(--color-selection-strong);
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .mine-tabs button:active {
@@ -856,23 +984,40 @@ onBeforeUnmount(() => {
 }
 
 .section-heading {
-  margin-block-end: 1rem;
+  margin-block: 1.5rem 1rem;
+  padding-block-end: 0.625rem;
+  border-block-end: 1px solid var(--tech-ink);
+}
+
+.section-heading h2,
+.password-section h2 {
+  margin: 0;
+  color: var(--tech-ink);
+  font-size: 1.125rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.3;
 }
 
 .section-heading span {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.5625rem;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
 }
 
 .favorites-content {
   min-block-size: 8rem;
 }
 
-.favorite-grid {
+.favorite-grid,
+.recent-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
   gap: 1rem;
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
@@ -880,12 +1025,15 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   min-inline-size: 0;
-  overflow: clip;
+  overflow: hidden;
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
+  background: var(--tech-surface);
+  transition: border-color 180ms ease, transform 180ms var(--ease-out);
 }
 
 .favorite-card:focus-within {
-  border-color: var(--color-selection);
-  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  border-color: var(--tech-ink-3);
 }
 
 .favorite-link {
@@ -897,7 +1045,6 @@ onBeforeUnmount(() => {
 }
 
 .favorite-link:focus-visible {
-  outline: 2px solid var(--color-selection);
   outline-offset: -3px;
 }
 
@@ -906,18 +1053,19 @@ onBeforeUnmount(() => {
   display: block;
   inline-size: 100%;
   aspect-ratio: 4 / 3;
-  background: var(--bg-image-stage);
-  color: var(--text-muted);
-  font-weight: 700;
+  border-block-end: 1px solid var(--tech-rule);
+  background: var(--tech-tile);
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.625rem;
   overflow: clip;
 }
 
 .favorite-image img {
   position: absolute;
-  inset: 0.75rem;
-  inline-size: calc(100% - 1.5rem);
-  block-size: calc(100% - 1.5rem);
-  border-radius: var(--radius-sm);
+  inset: 1rem;
+  inline-size: calc(100% - 2rem);
+  block-size: calc(100% - 2rem);
   object-fit: contain;
 }
 
@@ -937,12 +1085,12 @@ onBeforeUnmount(() => {
 }
 
 .device-meta {
-  display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.5rem;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.5625rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -952,12 +1100,18 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  overflow-wrap: break-word;
+  margin: 0;
+  color: var(--tech-ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .favorite-info strong {
-  color: var(--color-primary-ink);
-  font-size: var(--text-base);
+  color: var(--tech-ink);
+  font-size: 1rem;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -966,49 +1120,39 @@ onBeforeUnmount(() => {
 }
 
 .empty-state {
-  padding: 3rem 1rem;
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.empty-guide {
   display: grid;
   justify-items: center;
   gap: 0.75rem;
+  padding: 3rem 1rem;
+  border: 1px dashed var(--tech-rule-strong);
+  border-radius: 1.125rem;
+  color: var(--tech-ink-2);
+  text-align: center;
 }
 
 .empty-guide-icon {
-  color: var(--text-muted);
-  font-size: 2.25rem;
+  color: var(--tech-ink-3);
+  font-size: 2rem;
+}
+
+.empty-guide-title,
+.empty-guide-desc {
+  margin: 0;
 }
 
 .empty-guide-title {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--text-base);
-  font-weight: 700;
-  letter-spacing: 0;
+  color: var(--tech-ink);
+  font-size: 1rem;
+  font-weight: 400;
 }
 
 .empty-guide-desc {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+  color: var(--tech-ink-2);
+  font-size: 0.8125rem;
 }
 
 .empty-guide-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   margin-block-start: 0.25rem;
-  text-decoration: none;
-}
-
-.recent-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  gap: 1rem;
-  list-style: none;
 }
 
 .pagination-row {
@@ -1018,19 +1162,33 @@ onBeforeUnmount(() => {
   padding-block: 0.25rem;
   overflow: auto;
   scrollbar-gutter: stable;
+  --el-pagination-bg-color: var(--tech-surface);
+  --el-pagination-text-color: var(--tech-ink-2);
+  --el-pagination-button-color: var(--tech-ink-2);
+  --el-pagination-hover-color: var(--tech-ink);
+  --el-pagination-active-color: var(--tech-page);
+  --el-pagination-active-bg-color: var(--tech-ink);
+  --el-pagination-border-color: var(--tech-rule);
 }
 
-:deep(.el-pagination button) {
-  transition: transform var(--dur-press) var(--ease-out);
+.pagination-row :deep(.el-pager li),
+.pagination-row :deep(.btn-prev),
+.pagination-row :deep(.btn-next) {
+  border-radius: 999px;
 }
 
-:deep(.el-pagination button):active {
-  transform: scale(0.97);
+.pagination-row :deep(.el-pager li.is-active) {
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .password-section {
-  inline-size: min(100%, 30rem);
-  padding: 1.5rem;
+  inline-size: min(100%, 32rem);
+  margin-block-start: 1.5rem;
+  padding: 1.25rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
+  background: var(--tech-surface);
 }
 
 .password-section h2 {
@@ -1054,49 +1212,35 @@ onBeforeUnmount(() => {
 :deep(.el-form-item__error) {
   position: static;
   padding-block-start: 0.125rem;
+  color: var(--tech-danger);
   line-height: 1.4;
 }
 
-label {
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
 .password-submit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
+  justify-self: start;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .admin-entry:hover {
-    border-color: var(--color-primary);
-    background: var(--bg-surface-muted);
+  .quick-link:hover {
+    border-color: var(--tech-ink-3);
+    background: var(--tech-tile);
   }
 
-  .admin-entry:hover .admin-entry-title,
-  .admin-entry:hover .admin-entry-arrow {
-    color: var(--color-primary-ink);
-  }
-
-  .admin-entry:hover .admin-entry-arrow {
-    transform: translateX(0.2rem);
+  .quick-link:hover .quick-link-arrow {
+    color: var(--tech-ink);
+    transform: translateX(2px);
   }
 
   .edit-profile-btn:hover,
   .clear-recent-btn:hover,
-  .mine-tabs button:hover {
-    color: var(--color-primary-ink);
+  .mine-tabs button:hover:not(.active) {
+    background: var(--tech-tile);
+    color: var(--tech-ink);
   }
 
-  .empty-guide-link:hover {
-    color: var(--color-on-primary);
-  }
-
-  .favorite-link:hover h3 {
-    color: var(--color-primary-ink);
+  .favorite-card:hover {
+    border-color: var(--tech-ink-3);
+    transform: translateY(-2px);
   }
 }
 
@@ -1106,34 +1250,87 @@ label {
   }
 }
 
-@media (max-width: 36rem) {
-  .account-layout {
-    flex-direction: column;
+@media (max-width: 40rem) {
+  .mine-page {
+    padding: 1.25rem 0.75rem 2.5rem;
+  }
+
+  .tech-dot-tile {
+    inline-size: 4rem;
+    block-size: 4rem;
+  }
+
+  .account-panel {
+    padding: 1rem;
   }
 
   .account-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .account-grid > div:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .account-grid dd {
+    font-size: 0.8125rem;
+  }
+
+  .quick-links,
   .favorite-grid,
   .recent-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .mine-tabs button {
+    padding-inline: 0.75rem;
+  }
+
+  .favorite-image img {
+    inset: 0.75rem;
+    inline-size: calc(100% - 1.5rem);
+    block-size: calc(100% - 1.5rem);
+  }
+}
+
+@media (pointer: coarse) {
+  .tech-primary,
+  .tech-secondary,
+  .mine-tabs button,
+  .edit-profile-btn,
+  .clear-recent-btn {
+    min-block-size: 2.75rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-entry,
-  .admin-entry-arrow,
+  .quick-link,
+  .quick-link-arrow,
   .mine-tabs button,
-  :deep(.el-pagination button) {
-    transition-property: opacity, color, background-color, border-color;
+  .favorite-card,
+  .tech-primary,
+  .tech-secondary {
+    transition-property: color, background-color, border-color;
   }
 
-  .admin-entry:active,
-  .admin-entry:hover .admin-entry-arrow,
+  .quick-link:active,
+  .quick-link:hover .quick-link-arrow,
   .mine-tabs button:active,
-  :deep(.el-pagination button):active {
+  .favorite-card:hover,
+  .tech-primary:active,
+  .tech-secondary:active {
     transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .account-panel,
+  .quick-link,
+  .mine-tabs,
+  .favorite-card,
+  .empty-state,
+  .password-section {
+    border-color: ButtonText;
   }
 }
 </style>

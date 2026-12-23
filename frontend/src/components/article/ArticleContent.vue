@@ -47,7 +47,7 @@ function onImageError(index) {
 <style scoped>
 .article-content {
   max-inline-size: 65ch;
-  color: var(--text-primary);
+  color: var(--tech-ink, var(--text-primary));
   font-size: 1rem;
   line-height: 1.85;
   text-wrap: pretty;
@@ -55,9 +55,9 @@ function onImageError(index) {
 
 .content-heading {
   margin-block: 2rem 0.75rem;
-  color: var(--text-primary);
+  color: var(--tech-ink, var(--text-primary));
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0;
   line-height: 1.35;
   overflow-wrap: break-word;
@@ -88,14 +88,18 @@ function onImageError(index) {
   overflow-wrap: break-word;
 }
 
+.content-list li::marker {
+  color: var(--tech-ink-2, var(--text-secondary));
+}
+
 .content-quote {
   margin-inline: 0;
   margin-block: 0 1em;
   padding: 0.75rem 1rem;
-  border-inline-start: 3px solid var(--color-primary);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--bg-surface-muted);
-  color: var(--text-secondary);
+  border-inline-start: 3px solid var(--tech-ink, var(--color-primary));
+  border-radius: 0 0.625rem 0.625rem 0;
+  background: var(--tech-tile, var(--bg-surface-muted));
+  color: var(--tech-ink-2, var(--text-secondary));
   line-height: 1.85;
   overflow-wrap: break-word;
 }
@@ -111,12 +115,14 @@ function onImageError(index) {
   display: block;
   max-inline-size: 100%;
   block-size: auto;
-  border-radius: var(--radius-md);
+  border: 1px solid var(--tech-rule, var(--border-subtle));
+  border-radius: 0.75rem;
 }
 
 .content-caption {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  color: var(--tech-ink-3, var(--text-muted));
+  font-family: var(--tech-font-mono, inherit);
+  font-size: 0.625rem;
   line-height: 1.5;
   overflow-wrap: break-word;
 }

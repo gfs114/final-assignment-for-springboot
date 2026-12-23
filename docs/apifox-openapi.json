@@ -5145,6 +5145,75 @@
             "items": {
               "$ref": "#/components/schemas/DeviceBriefVO"
             }
+          },
+          "detailSpecs": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceDetailSpecsVO"
+              }
+            ],
+            "nullable": true,
+            "description": "分组完整技术规格（未收录外部详细参数的机型为 null）"
+          }
+        }
+      },
+      "DeviceDetailSpecsVO": {
+        "type": "object",
+        "description": "设备分组完整技术规格（未收录外部详细参数的机型为 null）",
+        "properties": {
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "official",
+              "reference"
+            ],
+            "description": "来源类型：official（厂商官方）/ reference（参数库参考）"
+          },
+          "sourceLabel": {
+            "type": "string",
+            "description": "展示用来源标签，例如 Apple 官方规格、参数库参考"
+          },
+          "sourceUrl": {
+            "type": "string",
+            "description": "厂商官方规格页链接；非官方来源为空字符串"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceSpecSectionVO"
+            },
+            "description": "按主题分组的详细规格"
+          }
+        }
+      },
+      "DeviceSpecSectionVO": {
+        "type": "object",
+        "description": "详细规格分组",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "分组标题"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceSpecItemVO"
+            },
+            "description": "分组内的参数项"
+          }
+        }
+      },
+      "DeviceSpecItemVO": {
+        "type": "object",
+        "description": "单条详细规格参数项",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "参数名称"
+          },
+          "value": {
+            "type": "string",
+            "description": "参数值"
           }
         }
       },

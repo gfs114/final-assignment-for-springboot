@@ -14,6 +14,7 @@ import com.example.backend.dto.DeviceSkuSaveDTO;
 import com.example.backend.entity.Article;
 import com.example.backend.entity.Brand;
 import com.example.backend.entity.Device;
+import com.example.backend.entity.DeviceDetailSpecs;
 import com.example.backend.entity.DeviceSku;
 import com.example.backend.entity.User;
 import com.example.backend.entity.UserFavorite;
@@ -22,6 +23,7 @@ import com.example.backend.exception.ResourceNotFoundException;
 import com.example.backend.mapper.ArticleMapper;
 import com.example.backend.mapper.BrandMapper;
 import com.example.backend.mapper.DeviceMapper;
+import com.example.backend.mapper.DeviceDetailSpecsMapper;
 import com.example.backend.mapper.DeviceSkuMapper;
 import com.example.backend.mapper.UserFavoriteMapper;
 import com.example.backend.mapper.UserMapper;
@@ -32,14 +34,19 @@ import com.example.backend.vo.ArticleBriefVO;
 import com.example.backend.vo.CategoryStatVO;
 import com.example.backend.vo.CompareVO;
 import com.example.backend.vo.DeviceBriefVO;
+import com.example.backend.vo.DeviceDetailSpecsVO;
 import com.example.backend.vo.DeviceDetailVO;
+import com.example.backend.vo.DeviceSpecSectionVO;
 import com.example.backend.vo.DeviceSkuVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -79,6 +86,8 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     private final UserMapper userMapper;
     private final BrandService brandService;
     private final RedisUtils redisUtils;
+    private final DeviceDetailSpecsMapper deviceDetailSpecsMapper;
+    private final ObjectMapper objectMapper;
 
     @Override
     @SuppressWarnings("unchecked")
@@ -366,12 +375,20 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             if (detail.getSpecs() != null) {
                 specKeys.addAll(detail.getSpecs().keySet());
             }
-            devices.add(detail);
+            // 对比页只需要核心摘要，使用浅拷贝剔除扩展规格，绝不修改缓存中的共享详情对象。
+            devices.add(copyWithoutDetailSpecs(detail));
         }
         for (DeviceDetailVO detail : devices) {
             recordHeat(detail.getId(), detail.getCategory());
         }
         return new CompareVO(category, devices, new ArrayList<>(specKeys));
+    }
+
+    private DeviceDetailVO copyWithoutDetailSpecs(DeviceDetailVO source) {
+        DeviceDetailVO copy = new DeviceDetailVO();
+        BeanUtils.copyProperties(source, copy);
+        copy.setDetailSpecs(null);
+        return copy;
     }
 
     /**
@@ -694,6 +711,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         vo.setSummary(device.getSummary());
         vo.setImage(StorageUrlNormalizer.normalize(device.getImage()));
         vo.setSpecs(device.getSpecs() != null ? new LinkedHashMap<>(device.getSpecs()) : new LinkedHashMap<>());
+        vo.setDetailSpecs(findDeviceDetailSpecs(device.getId()));
         vo.setSkus(findDeviceSkus(device.getId()));
         vo.setSource(device.getSource());
         vo.setCreatedAt(device.getCreatedAt());
@@ -704,6 +722,38 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         vo.setRelatedArticles(findRelatedArticles(device.getId()));
         vo.setSimilarDevices(findSimilarDevices(device));
         return vo;
+    }
+
+    /**
+     * 按设备主键加载分组完整规格并解析为强类型 VO；未收录或 JSON 异常时安全降级为 null，
+     * 保证扩展数据故障不影响核心设备详情展示。
+     */
+    private DeviceDetailSpecsVO findDeviceDetailSpecs(Long deviceId) {
+        if (deviceId == null) {
+            return null;
+        }
+        DeviceDetailSpecs row;
+        try {
+            row = deviceDetailSpecsMapper.selectById(deviceId);
+        } catch (Exception ex) {
+            log.warn("查询设备详细规格失败 deviceId={}: {}", deviceId, ex.getMessage());
+            return null;
+        }
+        if (row == null || row.getSections() == null || row.getSections().isBlank()) {
+            return null;
+        }
+        try {
+            List<DeviceSpecSectionVO> sections = objectMapper.readValue(
+                    row.getSections(), new TypeReference<List<DeviceSpecSectionVO>>() {
+                    });
+            if (sections == null || sections.isEmpty()) {
+                return null;
+            }
+            return new DeviceDetailSpecsVO(row.getSourceType(), row.getSourceLabel(), row.getSourceUrl(), sections);
+        } catch (Exception ex) {
+            log.warn("解析设备详细规格失败 deviceId={}: {}", deviceId, ex.getMessage());
+            return null;
+        }
     }
 
     private List<DeviceSkuVO> findDeviceSkus(Long deviceId) {

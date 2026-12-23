@@ -18,6 +18,8 @@ import java.util.Map;
 public class DeviceDetailVO extends DeviceBriefVO {
 
     private Map<String, String> specs = new LinkedHashMap<>();
+    /** 分组完整技术规格（未收录外部详细参数的机型为 null）。 */
+    private DeviceDetailSpecsVO detailSpecs;
     private List<DeviceSkuVO> skus = new ArrayList<>();
     private String source;
     private LocalDateTime createdAt;

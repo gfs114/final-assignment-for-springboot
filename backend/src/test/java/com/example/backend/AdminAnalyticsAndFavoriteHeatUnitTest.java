@@ -7,6 +7,7 @@ import com.example.backend.exception.BusinessException;
 import com.example.backend.mapper.ArticleMapper;
 import com.example.backend.mapper.BrandMapper;
 import com.example.backend.mapper.DeviceMapper;
+import com.example.backend.mapper.DeviceDetailSpecsMapper;
 import com.example.backend.mapper.DeviceSkuMapper;
 import com.example.backend.mapper.UserFavoriteMapper;
 import com.example.backend.mapper.UserMapper;
@@ -28,6 +29,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -54,6 +56,7 @@ class AdminAnalyticsAndFavoriteHeatUnitTest {
     @Mock private BrandMapper brandMapper;
     @Mock private ArticleMapper articleMapper;
     @Mock private DeviceSkuMapper deviceSkuMapper;
+    @Mock private DeviceDetailSpecsMapper deviceDetailSpecsMapper;
     @Mock private UserMapper userMapper;
 
     private AdminDashboardServiceImpl dashboardService;
@@ -66,7 +69,8 @@ class AdminAnalyticsAndFavoriteHeatUnitTest {
                 deviceService, deviceMapper, brandService, userService, articleService, redisUtils
         );
         realDeviceService = new DeviceServiceImpl(
-                brandMapper, articleMapper, deviceSkuMapper, userFavoriteMapper, userMapper, brandService, redisUtils
+                brandMapper, articleMapper, deviceSkuMapper, userFavoriteMapper, userMapper, brandService, redisUtils,
+                deviceDetailSpecsMapper, new ObjectMapper()
         );
         favoriteService = new FavoriteServiceImpl(userService, deviceMapper, deviceService);
         ReflectionTestUtils.setField(favoriteService, "baseMapper", userFavoriteMapper);

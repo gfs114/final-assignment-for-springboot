@@ -8,7 +8,6 @@ import { pageDevices } from '../../api/device.js'
 import { getBrandTree } from '../../api/brand.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import BrandFilterPanel from '../../components/device/BrandFilterPanel.vue'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import { CATEGORY_LIST, CATEGORY_MAP, normalizeDeviceKeyword } from '../../utils/format.js'
 import { theme } from '../../utils/theme.js'
 import '../../assets/technical-theme.css'
@@ -98,7 +97,6 @@ const activeChips = computed(() => {
 })
 const devices = ref([])
 const total = ref(0)
-const displayTotal = ref(0)
 const loading = ref(true)
 const loadFailed = ref(false)
 const drawerOpen = ref(false)
@@ -123,13 +121,10 @@ const categoryIndicator = reactive({
 
 let requestSeq = 0
 let brandTreeCategory = null
-let totalInitialized = false
 let flipTween = null
-let countTween = null
 let railResizeObserver = null
 let themeRaf1 = 0
 let themeRaf2 = 0
-const countProxy = { value: 0 }
 const narrowQuery = window.matchMedia('(max-width: 60rem)')
 const compactQuery = window.matchMedia('(max-width: 40rem)')
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -218,33 +213,6 @@ function syncCategoryIndicator(animate = false) {
     })
   }
 }
-
-// 筛选导致设备总数变化时平滑滚动数字读数；首次首屏落定与减少动效模式下直接显示终值。
-watch(total, (next) => {
-  const target = Number.isFinite(Number(next)) ? Number(next) : 0
-  if (countTween) {
-    countTween.kill()
-    countTween = null
-  }
-  if (!totalInitialized || reducedMotionQuery.matches) {
-    countProxy.value = target
-    displayTotal.value = target
-    if (!loading.value || target > 0) totalInitialized = true
-    return
-  }
-  countTween = gsap.to(countProxy, {
-    value: target,
-    duration: 0.3,
-    ease: 'power2.out',
-    onUpdate: () => {
-      displayTotal.value = Math.round(countProxy.value)
-    },
-    onComplete: () => {
-      displayTotal.value = target
-      countTween = null
-    }
-  })
-})
 
 watch(() => filters.category, () => {
   nextTick(() => syncCategoryIndicator(true))
@@ -551,8 +519,6 @@ onBeforeUnmount(() => {
   railResizeObserver = null
   flipTween?.kill()
   flipTween = null
-  countTween?.kill()
-  countTween = null
   if (themeRaf1) window.cancelAnimationFrame(themeRaf1)
   if (themeRaf2) window.cancelAnimationFrame(themeRaf2)
 })
@@ -563,19 +529,7 @@ onBeforeUnmount(() => {
     <header class="catalog-hero" data-enter>
       <div class="catalog-hero-inner">
         <div class="catalog-title-row">
-          <div>
-            <p class="tech-kicker">DEVICE INDEX / 01</p>
-            <h1 class="catalog-heading">{{ currentTitle }}</h1>
-          </div>
-          <div class="catalog-head-meta">
-            <p class="catalog-count" aria-live="polite" :aria-label="`共 ${total.toLocaleString()} 款设备`">
-              <span class="count-num" aria-hidden="true">{{ displayTotal.toLocaleString() }}</span><span aria-hidden="true"> 款设备</span>
-            </p>
-            <div class="tech-dot-tile" aria-hidden="true">
-              <DotMatrixNumber :dot-size="3" :gap="2" />
-              <span>5 × 7</span>
-            </div>
-          </div>
+          <h1 class="catalog-heading">{{ currentTitle }}</h1>
         </div>
         <nav
           ref="categoryRailRef"
@@ -905,7 +859,6 @@ onBeforeUnmount(() => {
 }
 
 .catalog-title-row,
-.catalog-head-meta,
 .toolbar,
 .toolbar-controls,
 .filter-drawer-head {
@@ -919,16 +872,6 @@ onBeforeUnmount(() => {
   gap: 1rem;
 }
 
-.tech-kicker {
-  margin: 0 0 0.5rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
 .catalog-heading {
   margin: 0;
   color: var(--tech-ink);
@@ -936,43 +879,6 @@ onBeforeUnmount(() => {
   font-weight: 300;
   letter-spacing: 0;
   line-height: 1.15;
-}
-
-.catalog-head-meta {
-  gap: 0.875rem;
-}
-
-.catalog-count {
-  margin: 0;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.6875rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.count-num {
-  color: var(--tech-ink);
-  font-weight: 500;
-}
-
-.tech-dot-tile {
-  display: grid;
-  place-items: center;
-  gap: 0.375rem;
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
-  padding: 0.625rem;
-  border-radius: 1.125rem;
-  background: var(--tech-tile);
-}
-
-.tech-dot-tile > span {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.08em;
-  line-height: 1;
 }
 
 .category-rail {
@@ -1653,16 +1559,6 @@ onBeforeUnmount(() => {
 @media (max-width: 40rem) {
   .catalog-hero-inner {
     padding: 1.25rem 0.75rem 1rem;
-  }
-
-  .catalog-head-meta {
-    inline-size: 100%;
-    justify-content: space-between;
-  }
-
-  .tech-dot-tile {
-    inline-size: 4rem;
-    block-size: 4rem;
   }
 
   .list-page {

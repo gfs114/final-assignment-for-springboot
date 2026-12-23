@@ -11,9 +11,7 @@ import {
   Headset,
   Iphone,
   Monitor,
-  Platform,
-  VideoPause,
-  VideoPlay
+  Platform
 } from '@element-plus/icons-vue'
 import { getCategoryStats, getHotDevices, pageDevices } from '../../api/device.js'
 import { getBrandTree } from '../../api/brand.js'
@@ -66,11 +64,10 @@ const failedLogos = ref(new Set())
 const failedCovers = ref(new Set())
 const failedRankImages = ref(new Set())
 
-const isHovered = ref(false)
-const isFocused = ref(false)
+const isCopyHovered = ref(false)
+const isStageHovered = ref(false)
 const isDocHidden = ref(typeof document !== 'undefined' && document.visibilityState === 'hidden')
 const reducedMotion = ref(false)
-const userPaused = ref(false)
 const cycleKey = ref(0)
 
 // 热门榜单按品类筛选状态与前端缓存（复用后端 /api/devices/hot?category=...）
@@ -117,10 +114,10 @@ const heroSlides = computed(() => {
   return list.slice(0, 4)
 })
 
+// 鼠标悬停在左侧标题/参数区或右侧产品展示卡时暂停，移开后继续；标签页隐藏或系统要求减少动效时也不轮播。
 const autoPaused = computed(() => (
-  userPaused.value
-  || isHovered.value
-  || isFocused.value
+  isCopyHovered.value
+  || isStageHovered.value
   || isDocHidden.value
   || reducedMotion.value
 ))
@@ -256,21 +253,6 @@ function selectHero(index, announce = true) {
     remainingMs = HERO_INTERVAL_MS
     cycleKey.value += 1
     scheduleHeroTimer(HERO_INTERVAL_MS)
-  }
-}
-
-function toggleHeroPause() {
-  userPaused.value = !userPaused.value
-}
-
-function onBillboardFocusIn() {
-  isFocused.value = true
-}
-
-function onBillboardFocusOut(event) {
-  const nextTarget = event.relatedTarget
-  if (!nextTarget || !event.currentTarget.contains(nextTarget)) {
-    isFocused.value = false
   }
 }
 
@@ -533,10 +515,6 @@ onBeforeUnmount(() => {
       class="billboard"
       aria-roledescription="carousel"
       aria-label="主推旗舰机型"
-      @mouseenter="isHovered = true"
-      @mouseleave="isHovered = false"
-      @focusin="onBillboardFocusIn"
-      @focusout="onBillboardFocusOut"
     >
       <HeroLabCanvas :active-index="heroIndex" />
       <div class="billboard-grain" aria-hidden="true"></div>
@@ -547,9 +525,13 @@ onBeforeUnmount(() => {
 
         <template v-else-if="activeHero">
           <div class="billboard-grid">
-            <div ref="heroCopyRef" class="billboard-copy">
+            <div
+              ref="heroCopyRef"
+              class="billboard-copy"
+              @mouseenter="isCopyHovered = true"
+              @mouseleave="isCopyHovered = false"
+            >
               <div class="hero-kicker" data-hero-stagger>
-                <span class="hero-seq">{{ padTwo(heroIndex + 1) }} / {{ padTwo(heroSlides.length) }}</span>
                 <span v-if="heroCategoryLabel" class="hero-cat-pill">{{ heroCategoryLabel }}</span>
                 <span class="hero-brand-name">{{ activeHero.brand }}</span>
                 <span v-if="activeHero.released" class="hero-released">{{ activeHero.released }}</span>
@@ -596,6 +578,8 @@ onBeforeUnmount(() => {
               data-hero-stagger
               @pointermove="onStagePointerMove"
               @pointerleave="onStagePointerLeave"
+              @mouseenter="isStageHovered = true"
+              @mouseleave="isStageHovered = false"
             >
               <div ref="heroStageFrameRef" class="billboard-stage-frame">
                 <router-link
@@ -611,7 +595,6 @@ onBeforeUnmount(() => {
 
                   <div class="stage-header-meta">
                     <span>{{ activeHero.brand }}</span>
-                    <span>{{ padTwo(heroIndex + 1) }}</span>
                   </div>
 
                   <div class="stage-well">
@@ -646,7 +629,6 @@ onBeforeUnmount(() => {
                 :aria-current="index === heroIndex ? 'true' : undefined"
                 @click="selectHero(index)"
               >
-                <span class="dock-tab-index">{{ padTwo(index + 1) }}</span>
                 <span class="dock-tab-name">{{ slide.name }}</span>
                 <span class="dock-bar" aria-hidden="true">
                   <span
@@ -676,18 +658,6 @@ onBeforeUnmount(() => {
               >
                 <el-icon aria-hidden="true"><ArrowRight /></el-icon>
               </button>
-              <button
-                type="button"
-                class="hero-arrow"
-                :aria-label="userPaused ? '继续自动轮播' : '暂停自动轮播'"
-                :aria-pressed="userPaused"
-                @click="toggleHeroPause"
-              >
-                <el-icon aria-hidden="true">
-                  <VideoPlay v-if="userPaused" />
-                  <VideoPause v-else />
-                </el-icon>
-              </button>
             </div>
           </div>
           <p class="visually-hidden" role="status" aria-live="polite">{{ heroStatus }}</p>
@@ -706,7 +676,6 @@ onBeforeUnmount(() => {
       <section class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
         <div class="section-header">
           <div class="section-heading-group">
-            <span class="section-index" aria-hidden="true">01</span>
             <h2 id="home-categories">按品类探索</h2>
             <span v-if="totalDeviceCount > 0" class="section-stat-chip">已收录 {{ totalDeviceCount }} 款</span>
           </div>
@@ -735,7 +704,6 @@ onBeforeUnmount(() => {
       <section class="home-section hot-board-section" aria-labelledby="home-hot" data-lab-reveal>
         <div class="section-header hot-board-header">
           <div class="section-heading-group">
-            <span class="section-index" aria-hidden="true">02</span>
             <h2 id="home-hot">热门榜单</h2>
           </div>
 
@@ -902,7 +870,6 @@ onBeforeUnmount(() => {
       <section class="home-section brand-wall-section" aria-labelledby="home-brands" data-lab-reveal>
         <div class="section-header">
           <div class="section-heading-group">
-            <span class="section-index" aria-hidden="true">05</span>
             <h2 id="home-brands">品牌矩阵</h2>
             <span v-if="logoBrands.length" class="section-stat-chip">{{ logoBrands.length }} 个品牌</span>
           </div>
@@ -1042,7 +1009,6 @@ onBeforeUnmount(() => {
       >
         <div class="section-header">
           <div class="section-heading-group">
-            <span class="section-index" aria-hidden="true">06</span>
             <h2 id="home-articles">精选评测</h2>
           </div>
           <router-link to="/articles">查看全部</router-link>
@@ -1064,7 +1030,6 @@ onBeforeUnmount(() => {
               tabindex="-1"
               aria-hidden="true"
             >
-              <span class="cover-issue-tag">专题 01</span>
               <img
                 class="lab-specimen-img"
                 :src="normalizeAssetUrl(leadArticle.coverImage)"
@@ -1094,7 +1059,7 @@ onBeforeUnmount(() => {
           </article>
 
           <ul v-if="sideArticles.length" class="editorial-side-list">
-            <li v-for="(article, idx) in sideArticles" :key="article.id">
+            <li v-for="article in sideArticles" :key="article.id">
               <article class="editorial-side-card">
                 <router-link
                   v-if="article.coverImage && !failedCovers.has(article.id)"
@@ -1114,7 +1079,6 @@ onBeforeUnmount(() => {
 
                 <div class="editorial-side-body">
                   <p class="article-meta">
-                    <span class="article-seq">{{ padTwo(idx + 2) }}</span>
                     <span class="article-category">
                       {{ ARTICLE_CATEGORY_MAP[article.category] || article.category }}
                     </span>
@@ -1259,14 +1223,6 @@ onBeforeUnmount(() => {
   gap: 0.625rem 0.875rem;
   font-size: var(--text-xs);
   color: var(--text-secondary);
-}
-
-.hero-seq {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
 }
 
 .hero-cat-pill {
@@ -1553,18 +1509,6 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
-.dock-tab-index {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.dock-tab[aria-current="true"] .dock-tab-index {
-  color: var(--color-selection-strong);
-}
-
 .dock-tab-name {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -1653,15 +1597,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.625rem;
-}
-
-.section-index {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
 }
 
 .section-stat-chip {
@@ -2100,22 +2035,6 @@ onBeforeUnmount(() => {
   margin-block-end: 3rem;
 }
 
-.latest-rail-wrap :deep(#home-latest) {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.625rem;
-}
-
-.latest-rail-wrap :deep(#home-latest)::before {
-  content: "04";
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-}
-
 .rail-list {
   display: flex;
   align-items: stretch;
@@ -2271,20 +2190,6 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 
-.cover-issue-tag {
-  position: absolute;
-  inset-block-start: 0.85rem;
-  inset-inline-start: 0.85rem;
-  padding: 0.2rem 0.55rem;
-  border: 1px solid color-mix(in srgb, #0f1115 16%, transparent);
-  border-radius: var(--radius-sm);
-  background: rgb(255 255 255 / 86%);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
 .editorial-lead-cover img {
   max-inline-size: 78%;
   max-block-size: 13rem;
@@ -2386,11 +2291,6 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-}
-
-.article-seq {
-  color: var(--text-muted);
-  font-weight: 700;
 }
 
 .article-category {

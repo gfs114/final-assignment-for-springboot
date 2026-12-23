@@ -69,10 +69,6 @@ function onImageError(id) {
   next.add(id)
   failedImages.value = next
 }
-
-function padIndex(index) {
-  return String(index + 1).padStart(2, '0')
-}
 </script>
 
 <template>
@@ -83,7 +79,6 @@ function padIndex(index) {
   >
     <div class="section-header">
       <div class="section-heading-group">
-        <span class="section-index" aria-hidden="true">03</span>
         <h2 id="home-quick-compare">同品类旗舰快比</h2>
       </div>
       <router-link to="/compare">自由对比</router-link>
@@ -94,11 +89,10 @@ function padIndex(index) {
     </div>
 
     <ul v-else class="compare-grid">
-      <li v-for="(pair, index) in comparePairs" :key="pair.id">
+      <li v-for="pair in comparePairs" :key="pair.id">
         <article class="compare-pair-card">
           <header class="pair-head">
             <span class="pair-category">{{ pair.categoryLabel }}</span>
-            <span class="pair-seq" aria-hidden="true">{{ padIndex(index) }}</span>
           </header>
 
           <div class="pair-duel">
@@ -169,15 +163,6 @@ function padIndex(index) {
   gap: 0.625rem;
 }
 
-.section-index {
-  color: var(--color-primary-ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-}
-
 .compare-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -223,14 +208,6 @@ function padIndex(index) {
   color: var(--text-secondary);
   font-size: var(--text-xs);
   font-weight: 600;
-}
-
-.pair-seq {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
 }
 
 .pair-duel {

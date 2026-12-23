@@ -9,11 +9,9 @@ const props = defineProps({
 })
 
 const coverFailed = ref(false)
-const articleCode = ref('')
 
 function refreshCard() {
   coverFailed.value = false
-  articleCode.value = String(props.article?.id || '').padStart(2, '0')
 }
 
 function formatDate(value) {
@@ -45,13 +43,12 @@ watch(() => props.article?.id, refreshCard, { immediate: true })
       >
     </router-link>
     <div v-else class="card-cover is-empty" aria-hidden="true">
-      <span>ARTICLE / {{ articleCode || '00' }}</span>
+      <span>暂无封面</span>
     </div>
 
     <div class="card-body">
       <div class="card-topline">
         <span class="card-category">{{ ARTICLE_CATEGORY_MAP[article.category] || article.category }}</span>
-        <span class="card-code">#{{ articleCode || '00' }}</span>
       </div>
       <component :is="headingTag" class="card-title">
         <router-link :to="`/article/${article.id}`">{{ article.title }}</router-link>
@@ -112,9 +109,7 @@ watch(() => props.article?.id, refreshCard, { immediate: true })
 
 .card-cover.is-empty span {
   color: var(--tech-ink-3, var(--text-muted));
-  font-family: var(--tech-font-mono, monospace);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
+  font-size: 0.75rem;
 }
 
 .card-body {
@@ -139,7 +134,6 @@ watch(() => props.article?.id, refreshCard, { immediate: true })
 }
 
 .card-category,
-.card-code,
 .card-meta,
 .reviewer-pill {
   font-family: var(--tech-font-mono, monospace);
@@ -151,12 +145,6 @@ watch(() => props.article?.id, refreshCard, { immediate: true })
   font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.04em;
-}
-
-.card-code {
-  color: var(--tech-ink-3, var(--text-muted));
-  font-size: 0.5625rem;
-  letter-spacing: 0.08em;
 }
 
 .card-title {

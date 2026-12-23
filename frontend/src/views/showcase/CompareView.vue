@@ -5,7 +5,6 @@ import { ElMessage } from 'element-plus'
 import { Check, CircleCheck, Close, Download, Link, Picture, Plus, Search } from '@element-plus/icons-vue'
 import { theme } from '../../utils/theme.js'
 import { downloadComparison } from '../../utils/comparisonImage.js'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import '../../assets/technical-theme.css'
 import { compareDevices, getDeviceById, pageDevices } from '../../api/device.js'
 import {
@@ -410,17 +409,9 @@ function onImageError(id) {
   <div class="technical-page compare-shell page-enter" :class="{ 'is-dark': theme === 'dark' }">
     <div class="compare-container">
       <header class="compare-head" data-enter>
-        <div>
-          <p class="tech-kicker">COMPARE / 02</p>
-          <h1>参数对比</h1>
-        </div>
-        <div class="compare-head-actions">
-          <div class="tech-dot-tile" aria-hidden="true">
-            <DotMatrixNumber :dot-size="3" :gap="2" />
-            <span>5 × 7</span>
-          </div>
+        <h1>参数对比</h1>
+        <div v-if="devices.length >= 2" class="compare-head-actions">
           <button
-            v-if="devices.length >= 2"
             type="button"
             class="tech-primary export-image"
             :disabled="exporting || loading"
@@ -473,9 +464,8 @@ function onImageError(id) {
 
       <template v-else>
         <div v-if="devices.length < 2" class="slot-grid" data-enter>
-          <article v-for="(item, index) in devices" :key="item.id" class="slot-card">
+          <article v-for="item in devices" :key="item.id" class="slot-card">
             <div class="slot-card-head">
-              <span>SLOT {{ String(index + 1).padStart(2, '0') }}</span>
               <button
                 type="button"
                 class="slot-remove"
@@ -509,7 +499,6 @@ function onImageError(id) {
             :disabled="!canAdd"
             @click="openDialog"
           >
-            <span class="slot-empty-code">SLOT {{ String(devices.length + n).padStart(2, '0') }}</span>
             <el-icon class="slot-plus" aria-hidden="true"><Plus /></el-icon>
             <span>添加机型</span>
           </button>
@@ -528,8 +517,7 @@ function onImageError(id) {
             <thead>
               <tr>
                 <th scope="col" class="row-head head-corner">机型</th>
-                <th v-for="(item, index) in devices" :key="item.id" scope="col" class="device-head">
-                  <span class="head-code">{{ String(index + 1).padStart(2, '0') }}</span>
+                <th v-for="item in devices" :key="item.id" scope="col" class="device-head">
                   <div class="head-media">
                     <img
                       v-if="item.image && !failedImages.has(item.id)"
@@ -590,7 +578,6 @@ function onImageError(id) {
     >
       <template #header="{ titleId }">
         <div class="dialog-heading">
-          <p class="dialog-kicker">ADD DEVICE / 03</p>
           <h2 :id="titleId" class="dialog-title">添加对比机型</h2>
         </div>
       </template>
@@ -610,8 +597,7 @@ function onImageError(id) {
       </form>
       <p v-if="dialogLoading" class="dialog-tip" role="status">正在加载</p>
       <ul v-else-if="dialogList.length" class="dialog-list" aria-label="可选机型">
-        <li v-for="(item, index) in dialogList" :key="item.id">
-          <span class="dialog-index">{{ String(index + 1).padStart(2, '0') }}</span>
+        <li v-for="item in dialogList" :key="item.id">
           <span class="dialog-thumb" aria-hidden="true">
             <img
               v-if="item.image && !failedImages.has(item.id)"
@@ -676,16 +662,6 @@ function onImageError(id) {
   flex-wrap: wrap;
 }
 
-.tech-kicker {
-  margin: 0 0 0.5rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
 .compare-head h1 {
   margin: 0;
   color: var(--tech-ink);
@@ -697,25 +673,6 @@ function onImageError(id) {
 
 .compare-head-actions {
   gap: 0.75rem;
-}
-
-.tech-dot-tile {
-  display: grid;
-  place-items: center;
-  gap: 0.375rem;
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
-  padding: 0.625rem;
-  border-radius: 1.125rem;
-  background: var(--tech-tile);
-}
-
-.tech-dot-tile > span {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.08em;
-  line-height: 1;
 }
 
 .tech-primary,
@@ -945,12 +902,7 @@ function onImageError(id) {
 }
 
 .slot-card-head {
-  justify-content: space-between;
-  gap: 0.75rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.1em;
+  justify-content: flex-end;
 }
 
 .slot-remove,
@@ -1056,13 +1008,6 @@ function onImageError(id) {
   opacity: 0.55;
 }
 
-.slot-empty-code {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.1em;
-}
-
 .slot-plus {
   inline-size: 3rem;
   block-size: 3rem;
@@ -1130,15 +1075,6 @@ function onImageError(id) {
 .device-head {
   position: relative;
   font-weight: 400;
-}
-
-.head-code {
-  display: block;
-  margin-block-end: 0.5rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.1em;
 }
 
 .head-name {
@@ -1277,15 +1213,6 @@ function onImageError(id) {
   min-inline-size: 0;
 }
 
-.dialog-kicker {
-  margin: 0 0 0.375rem;
-  color: var(--picker-muted);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-}
-
 .dialog-title {
   margin: 0;
   color: var(--picker-ink);
@@ -1399,14 +1326,6 @@ function onImageError(id) {
 
 .dialog-list li + li {
   border-block-start: 1px solid var(--picker-line);
-}
-
-.dialog-index {
-  inline-size: 1.25rem;
-  flex: none;
-  color: var(--picker-muted);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
 }
 
 .dialog-thumb {
@@ -1526,12 +1445,7 @@ function onImageError(id) {
 
   .compare-head-actions {
     inline-size: 100%;
-    justify-content: space-between;
-  }
-
-  .tech-dot-tile {
-    inline-size: 4rem;
-    block-size: 4rem;
+    justify-content: flex-start;
   }
 
   .compare-toolbar {

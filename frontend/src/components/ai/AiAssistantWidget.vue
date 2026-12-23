@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Close, Delete } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
@@ -22,8 +22,19 @@ const SIDEBAR_DEFAULT_WIDTH = 400
 const SIDEBAR_DOCK_BREAKPOINT = 1024
 const FAB_MARGIN_PX = 12
 const FAB_DRAG_THRESHOLD_PX = 5
+const FAB_FALLBACK_SIZE_PX = 44
 const APP_BASE = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '')
 const INTERNAL_ROUTE_RE = /^\/(device|devices|article|articles|compare|category|mine|login|register)(\/|$|\?|#)/
+
+// 用布局视口（不含滚动条）计算悬浮元素的可移动范围，缩放或窗口尺寸变化后仍能重新夹紧。
+function readViewportMetrics() {
+  if (typeof window === 'undefined') return { width: 1440, height: 900 }
+  const root = document.documentElement
+  return {
+    width: Math.max(1, root.clientWidth || window.innerWidth || 1),
+    height: Math.max(1, root.clientHeight || window.innerHeight || 1)
+  }
+}
 
 // 禁用原始 HTML 解析防止 XSS，同时为站内链接补全部署子路径、为外链添加安全属性。
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -54,11 +65,14 @@ const senderRef = ref(null)
 const listRef = ref(null)
 const fabRef = ref(null)
 const dragging = ref(false)
-const customPos = ref(null)
+const fabPosRatio = ref(null)
 const resizingSidebar = ref(false)
 const headerBrandHovered = ref(false)
 const isCompactViewport = ref(typeof window !== 'undefined' ? window.innerWidth < SIDEBAR_DOCK_BREAKPOINT : false)
 const sidebarWidth = ref(SIDEBAR_DEFAULT_WIDTH)
+const viewport = reactive(readViewportMetrics())
+const effectiveSidebarWidth = computed(() => clampSidebarWidth(sidebarWidth.value))
+const customPos = computed(() => (fabPosRatio.value ? positionFromRatio(fabPosRatio.value) : null))
 const hasCompareBar = computed(() => compareList.value.length > 0 && route.path !== '/compare')
 
 let activeRequest = null
@@ -69,9 +83,7 @@ let resizeSession = null
 let lastDragEndAt = 0
 
 function clampSidebarWidth(width) {
-  const viewportCap = typeof window !== 'undefined'
-    ? Math.max(SIDEBAR_MIN_WIDTH, Math.floor(window.innerWidth * 0.48))
-    : SIDEBAR_MAX_WIDTH
+  const viewportCap = Math.max(SIDEBAR_MIN_WIDTH, Math.floor(viewport.width * 0.48))
   const upper = Math.min(SIDEBAR_MAX_WIDTH, viewportCap)
   return Math.round(Math.min(upper, Math.max(SIDEBAR_MIN_WIDTH, width)))
 }
@@ -80,11 +92,12 @@ function loadSavedSidebarWidth() {
   try {
     const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY))
     if (Number.isFinite(raw) && raw >= SIDEBAR_MIN_WIDTH) {
-      return clampSidebarWidth(raw)
+      // 只保存用户期望的宽度；视口临时变窄时由 effectiveSidebarWidth 计算可用值，放大后可恢复。
+      return Math.min(SIDEBAR_MAX_WIDTH, Math.round(raw))
     }
   } catch {
   }
-  return clampSidebarWidth(SIDEBAR_DEFAULT_WIDTH)
+  return SIDEBAR_DEFAULT_WIDTH
 }
 
 function persistSidebarWidth(width) {
@@ -97,12 +110,12 @@ function persistSidebarWidth(width) {
 // 桌面端停靠为非遮罩侧边栏并同步主内容右内边距；窄屏下自动回退为滑出浮层，不挤压正文。
 function syncSidebarLayoutOffset() {
   if (typeof document === 'undefined') return
-  const offset = drawerOpen.value && !isCompactViewport.value ? `${sidebarWidth.value}px` : '0px'
+  const offset = drawerOpen.value && !isCompactViewport.value ? `${effectiveSidebarWidth.value}px` : '0px'
   document.documentElement.style.setProperty('--ai-sidebar-offset', offset)
 }
 
 const sidebarStyle = computed(() => (
-  isCompactViewport.value ? undefined : { inlineSize: `${sidebarWidth.value}px` }
+  isCompactViewport.value ? undefined : { inlineSize: `${effectiveSidebarWidth.value}px` }
 ))
 
 function cleanupResizeListeners() {
@@ -119,7 +132,8 @@ function handleResizePointerDown(event) {
   resizeSession = {
     pointerId: event.pointerId,
     startX: event.clientX,
-    startWidth: sidebarWidth.value
+    startWidth: effectiveSidebarWidth.value,
+    moved: false
   }
   resizingSidebar.value = true
   document.documentElement.classList.add('ai-sidebar-resizing')
@@ -135,15 +149,19 @@ function handleResizePointerDown(event) {
 function handleResizePointerMove(event) {
   if (!resizeSession || event.pointerId !== resizeSession.pointerId) return
   const delta = resizeSession.startX - event.clientX
-  sidebarWidth.value = clampSidebarWidth(resizeSession.startWidth + delta)
+  const nextWidth = clampSidebarWidth(resizeSession.startWidth + delta)
+  if (nextWidth === effectiveSidebarWidth.value) return
+  sidebarWidth.value = nextWidth
+  resizeSession.moved = true
 }
 
 function handleResizePointerEnd(event) {
   if (!resizeSession || event.pointerId !== resizeSession.pointerId) return
+  const moved = resizeSession.moved
   cleanupResizeListeners()
   resizeSession = null
   resizingSidebar.value = false
-  persistSidebarWidth(sidebarWidth.value)
+  if (moved) persistSidebarWidth(sidebarWidth.value)
 }
 
 function handleSidebarNavigate() {
@@ -161,13 +179,41 @@ function handleBrandPointerLeave() {
   headerBrandHovered.value = false
 }
 
-function clampFabPosition(x, y) {
-  const size = fabRef.value?.offsetWidth || 44
-  const maxX = Math.max(FAB_MARGIN_PX, window.innerWidth - size - FAB_MARGIN_PX)
-  const maxY = Math.max(FAB_MARGIN_PX, window.innerHeight - size - FAB_MARGIN_PX)
+function getFabTravel() {
+  const size = fabRef.value?.offsetWidth || FAB_FALLBACK_SIZE_PX
   return {
-    x: Math.round(Math.min(maxX, Math.max(FAB_MARGIN_PX, x))),
-    y: Math.round(Math.min(maxY, Math.max(FAB_MARGIN_PX, y)))
+    x: Math.max(0, viewport.width - size - FAB_MARGIN_PX * 2),
+    y: Math.max(0, viewport.height - size - FAB_MARGIN_PX * 2)
+  }
+}
+
+function clampFabPosition(x, y) {
+  const travel = getFabTravel()
+  const offsetX = Number.isFinite(x) ? x - FAB_MARGIN_PX : 0
+  const offsetY = Number.isFinite(y) ? y - FAB_MARGIN_PX : 0
+  return {
+    x: Math.round(FAB_MARGIN_PX + Math.min(travel.x, Math.max(0, offsetX))),
+    y: Math.round(FAB_MARGIN_PX + Math.min(travel.y, Math.max(0, offsetY)))
+  }
+}
+
+// 把自定义位置保存为可移动范围的比例；浏览器缩放或窗口尺寸改变时由比例重新算出位置，
+// 避免临时夹紧后的像素值覆盖用户原本停靠的位置，导致放大再缩小时助手球偏移。
+function ratioFromFabPosition(pos) {
+  const travel = getFabTravel()
+  return {
+    xRatio: travel.x > 0 ? Math.min(1, Math.max(0, (pos.x - FAB_MARGIN_PX) / travel.x)) : 0,
+    yRatio: travel.y > 0 ? Math.min(1, Math.max(0, (pos.y - FAB_MARGIN_PX) / travel.y)) : 0
+  }
+}
+
+function positionFromRatio(ratio) {
+  const travel = getFabTravel()
+  const xRatio = Math.min(1, Math.max(0, ratio?.xRatio || 0))
+  const yRatio = Math.min(1, Math.max(0, ratio?.yRatio || 0))
+  return {
+    x: Math.round(FAB_MARGIN_PX + travel.x * xRatio),
+    y: Math.round(FAB_MARGIN_PX + travel.y * yRatio)
   }
 }
 
@@ -176,9 +222,13 @@ function loadSavedFabPosition() {
     const raw = window.localStorage.getItem(FAB_POS_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
+    if (Number.isFinite(parsed?.xRatio) && Number.isFinite(parsed?.yRatio)) {
+      return { xRatio: parsed.xRatio, yRatio: parsed.yRatio }
+    }
     if (typeof parsed?.x !== 'number' || typeof parsed?.y !== 'number') return null
     if (!Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) return null
-    return clampFabPosition(parsed.x, parsed.y)
+    // 兼容旧版直接保存像素坐标的数据，首次读取后按当前视口换算为比例并写回。
+    return ratioFromFabPosition(clampFabPosition(parsed.x, parsed.y))
   } catch {
     return null
   }
@@ -187,7 +237,7 @@ function loadSavedFabPosition() {
 function persistFabPosition(pos) {
   if (!pos) return
   try {
-    window.localStorage.setItem(FAB_POS_STORAGE_KEY, JSON.stringify(pos))
+    window.localStorage.setItem(FAB_POS_STORAGE_KEY, JSON.stringify({ xRatio: pos.xRatio, yRatio: pos.yRatio }))
   } catch {
   }
 }
@@ -241,7 +291,7 @@ function handleFabPointerMove(event) {
     dragging.value = true
   }
   if (dragSession.moved) {
-    customPos.value = clampFabPosition(dragSession.startX + dx, dragSession.startY + dy)
+    fabPosRatio.value = ratioFromFabPosition(clampFabPosition(dragSession.startX + dx, dragSession.startY + dy))
   }
 }
 
@@ -256,7 +306,7 @@ function handleFabPointerEnd(event) {
   dragSession = null
   dragging.value = false
   if (moved) {
-    persistFabPosition(customPos.value)
+    persistFabPosition(fabPosRatio.value)
     // 使用时间戳防误触窗口，避免 Chromium 在 pointerup 后跨事件轮次派发 click 导致拖拽结束误开抽屉。
     lastDragEndAt = performance.now()
   }
@@ -270,11 +320,8 @@ function handleFabClick() {
 }
 
 function handleViewportResize() {
+  Object.assign(viewport, readViewportMetrics())
   isCompactViewport.value = window.innerWidth < SIDEBAR_DOCK_BREAKPOINT
-  sidebarWidth.value = clampSidebarWidth(sidebarWidth.value)
-  if (customPos.value) {
-    customPos.value = clampFabPosition(customPos.value.x, customPos.value.y)
-  }
   syncSidebarLayoutOffset()
 }
 
@@ -605,12 +652,14 @@ watch(() => authState.value.token, (token) => {
   statusSeq += 1
 }, { flush: 'sync' })
 
-watch([drawerOpen, sidebarWidth, isCompactViewport], syncSidebarLayoutOffset, { immediate: true, flush: 'sync' })
+watch([drawerOpen, effectiveSidebarWidth, isCompactViewport], syncSidebarLayoutOffset, { immediate: true, flush: 'sync' })
 
 onMounted(() => {
+  Object.assign(viewport, readViewportMetrics())
   isCompactViewport.value = window.innerWidth < SIDEBAR_DOCK_BREAKPOINT
   sidebarWidth.value = loadSavedSidebarWidth()
-  customPos.value = loadSavedFabPosition()
+  fabPosRatio.value = loadSavedFabPosition()
+  if (fabPosRatio.value) persistFabPosition(fabPosRatio.value)
   syncSidebarLayoutOffset()
   window.addEventListener('resize', handleViewportResize, { passive: true })
 })

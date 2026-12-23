@@ -27,7 +27,6 @@ let progressRaf = 0
 const relatedDevice = computed(() => article.value?.relatedDevice || null)
 const coverUrl = computed(() => normalizeAssetUrl(article.value?.coverImage))
 const progressValue = computed(() => Math.round(readingProgress.value))
-const articleCode = computed(() => String(article.value?.id || 0).padStart(2, '0'))
 
 function formatDate(value) {
   return value ? String(value).slice(0, 10) : ''
@@ -182,10 +181,6 @@ onBeforeUnmount(() => {
       <template v-else-if="article">
         <article ref="articleBodyRef" class="article-body">
           <header class="article-header">
-            <div class="article-header-top">
-              <p class="tech-kicker">ARTICLE / {{ articleCode }}</p>
-              <span class="reading-code">READ / {{ String(progressValue).padStart(3, '0') }}%</span>
-            </div>
             <h1 class="article-title">{{ article.title }}</h1>
             <p class="article-meta">
               <span class="article-category">{{ ARTICLE_CATEGORY_MAP[article.category] || article.category }}</span>
@@ -226,7 +221,6 @@ onBeforeUnmount(() => {
         <section v-if="relatedDevice" class="related-section" aria-labelledby="related-device">
           <div class="section-heading">
             <h2 id="related-device">关联设备</h2>
-            <span>DEVICE / 01</span>
           </div>
           <ul class="related-card">
             <DeviceCard :device="relatedDevice" />
@@ -236,7 +230,6 @@ onBeforeUnmount(() => {
         <section v-if="relatedArticles.length" class="related-section" aria-labelledby="related-articles">
           <div class="section-heading">
             <h2 id="related-articles">相关文章</h2>
-            <span>RELATED / {{ String(relatedArticles.length).padStart(2, '0') }}</span>
           </div>
           <ul class="article-grid">
             <li v-for="item in relatedArticles" :key="item.id">
@@ -286,40 +279,12 @@ onBeforeUnmount(() => {
   margin-block-end: 2rem;
 }
 
-.article-header-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-block-end: 0.75rem;
-}
-
-.tech-kicker,
-.reading-code,
-.section-heading > span,
 .article-category,
 .article-meta,
 .reviewer-pill,
 .adjacent-label {
   font-family: var(--tech-font-mono);
   font-variant-numeric: tabular-nums;
-}
-
-.tech-kicker {
-  margin: 0;
-  color: var(--tech-ink-3);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
-.reading-code,
-.section-heading > span {
-  color: var(--tech-ink-3);
-  font-size: 0.5625rem;
-  letter-spacing: 0.08em;
 }
 
 .article-title {

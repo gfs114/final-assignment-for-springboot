@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import {
   deleteCreatorArticle,
   getCreatorStats,
@@ -70,8 +69,6 @@ const roleLabel = computed(() => {
 const isCertifiedReviewer = computed(() => (
   (stats.authorRole || authState.value.userInfo?.role) === 'REVIEWER'
 ))
-
-const pageCode = computed(() => String(query.pageNum).padStart(2, '0'))
 
 function readQueryFromRoute() {
   const rawStatus = typeof route.query.status === 'string' ? route.query.status : ''
@@ -337,7 +334,6 @@ onBeforeUnmount(() => {
     <div class="creator-container">
       <header class="creator-head" data-enter>
         <div class="creator-heading">
-          <p class="tech-kicker">CREATOR / 01</p>
           <div class="creator-title-row">
             <h1>创作中心</h1>
             <span class="role-badge" :class="{ 'is-certified': isCertifiedReviewer }">
@@ -346,10 +342,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="creator-head-actions">
-          <div class="tech-dot-tile" aria-hidden="true">
-            <DotMatrixNumber :dot-size="3" :gap="2" />
-            <span>5 × 7</span>
-          </div>
           <button type="button" class="tech-primary" @click="openCreate">
             <el-icon aria-hidden="true"><Plus /></el-icon>
             <span>新建评测稿件</span>
@@ -359,24 +351,20 @@ onBeforeUnmount(() => {
 
       <section class="kpi-strip" aria-label="稿件统计概览" data-enter>
         <div class="kpi-cell">
-          <span class="kpi-code">01</span>
           <span class="kpi-label">全部稿件</span>
           <strong class="kpi-value">{{ stats.totalCount }}</strong>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-code">02</span>
           <span class="kpi-label">草稿箱</span>
           <strong class="kpi-value">{{ stats.draftCount }}</strong>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-code">03</span>
           <span class="kpi-label">审核中</span>
           <strong class="kpi-value" :class="{ 'is-warn': stats.pendingCount > 0 }">
             {{ stats.pendingCount }}
           </strong>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-code">04</span>
           <span class="kpi-label">已发布</span>
           <div class="kpi-value-row">
             <strong class="kpi-value" :class="{ 'is-ok': stats.publishedCount > 0 }">
@@ -389,11 +377,7 @@ onBeforeUnmount(() => {
 
       <section class="creator-sheet" aria-label="我的稿件列表" data-enter>
         <div class="sheet-heading">
-          <div>
-            <p class="tech-kicker">ARCHIVE / 02</p>
-            <h2>稿件列表</h2>
-          </div>
-          <span class="sheet-page-code">PAGE {{ pageCode }}</span>
+          <h2>稿件列表</h2>
         </div>
 
         <form class="sheet-toolbar" @submit.prevent="search">
@@ -477,7 +461,6 @@ onBeforeUnmount(() => {
                       {{ row.title }}
                     </button>
                     <div class="article-meta">
-                      <span class="article-id">#{{ row.id }}</span>
                       <span class="cat-chip">{{ ARTICLE_CATEGORY_MAP[row.category] || row.category }}</span>
                       <span v-if="row.relatedDeviceName">关联设备：{{ row.relatedDeviceName }}</span>
                       <span>更新于 {{ formatDateTime(row.updatedAt || row.createdAt) }}</span>
@@ -628,16 +611,6 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
 }
 
-.tech-kicker {
-  margin: 0 0 0.5rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
 .creator-title-row {
   gap: 0.75rem;
   flex-wrap: wrap;
@@ -683,25 +656,6 @@ onBeforeUnmount(() => {
 
 .creator-head-actions {
   gap: 0.75rem;
-}
-
-.tech-dot-tile {
-  display: grid;
-  place-items: center;
-  gap: 0.375rem;
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
-  padding: 0.625rem;
-  border-radius: 1.125rem;
-  background: var(--tech-tile);
-}
-
-.tech-dot-tile > span {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.08em;
-  line-height: 1;
 }
 
 .tech-primary,
@@ -787,13 +741,6 @@ onBeforeUnmount(() => {
   border-inline-end: 0;
 }
 
-.kpi-code {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.08em;
-}
-
 .kpi-label {
   color: var(--tech-ink-2);
   font-size: 0.75rem;
@@ -838,13 +785,6 @@ onBeforeUnmount(() => {
 .sheet-heading {
   padding: 1rem 1.125rem;
   border-block-end: 1px solid var(--tech-rule);
-}
-
-.sheet-page-code {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.1em;
 }
 
 .sheet-toolbar {
@@ -1027,11 +967,6 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.article-id {
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-}
-
 .cat-chip {
   padding: 0.05rem 0.45rem;
   border-radius: 999px;
@@ -1173,12 +1108,7 @@ onBeforeUnmount(() => {
 
   .creator-head-actions {
     inline-size: 100%;
-    justify-content: space-between;
-  }
-
-  .tech-dot-tile {
-    inline-size: 4rem;
-    block-size: 4rem;
+    justify-content: flex-start;
   }
 
   .toolbar-filters,

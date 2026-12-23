@@ -1,10 +1,11 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowLeft, Loading } from '@element-plus/icons-vue'
+import { ArrowLeft, Loading, Right } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { register } from '../../api/auth.js'
-import AuthShaderBackdrop from '../../components/auth/AuthShaderBackdrop.vue'
+import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
+import '../../assets/auth-theme.css'
 
 const router = useRouter()
 const formRef = ref()
@@ -78,245 +79,145 @@ async function submitRegister() {
 </script>
 
 <template>
-  <main id="main-content" class="auth-page" tabindex="-1">
-    <AuthShaderBackdrop :frame-offset="28500" />
-    <router-link to="/" class="back-home-link">
-      <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
-      <span>返回首页</span>
-    </router-link>
-    <section class="auth-card surface-panel" aria-labelledby="register-title">
-      <div class="auth-card-head">
-        <h1 id="register-title">注册</h1>
+  <main id="main-content" class="dot-auth auth-page page-enter" tabindex="-1">
+    <div class="auth-frame">
+      <div class="auth-topbar" data-enter>
+        <router-link to="/" class="auth-back" aria-label="返回首页">
+          <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
+        </router-link>
+        <div class="auth-status" aria-label="安全连接">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>SECURE / LOCAL</span>
+        </div>
       </div>
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        label-position="top"
-        autocomplete="on"
-        @submit.prevent="submitRegister"
-      >
-        <el-form-item prop="username">
-          <label for="register-username">用户名</label>
-          <el-input
-            id="register-username"
-            v-model="form.username"
-            autocomplete="username"
-            placeholder="请输入 3 至 32 位用户名"
-            maxlength="32"
-            autofocus
-          />
-        </el-form-item>
-        <el-form-item prop="nickname">
-          <label for="register-nickname">昵称</label>
-          <el-input
-            id="register-nickname"
-            v-model="form.nickname"
-            autocomplete="nickname"
-            placeholder="请输入显示昵称"
-            maxlength="50"
-          />
-        </el-form-item>
-        <el-form-item prop="email">
-          <label for="register-email">邮箱</label>
-          <el-input
-            id="register-email"
-            v-model="form.email"
-            type="email"
-            autocomplete="email"
-            placeholder="请输入邮箱（选填）"
-            maxlength="128"
-          />
-        </el-form-item>
-        <el-form-item prop="password">
-          <label for="register-password">密码</label>
-          <el-input
-            id="register-password"
-            v-model="form.password"
-            type="password"
-            autocomplete="new-password"
-            placeholder="请输入至少 6 位密码"
-            maxlength="64"
-            show-password
-          />
-        </el-form-item>
-        <el-form-item prop="confirmPassword">
-          <label for="register-confirm-password">确认密码</label>
-          <el-input
-            id="register-confirm-password"
-            v-model="form.confirmPassword"
-            type="password"
-            autocomplete="new-password"
-            placeholder="请再次输入密码"
-            maxlength="64"
-            show-password
-          />
-        </el-form-item>
-        <button
-          type="submit"
-          class="primary-action submit-button"
-          :disabled="loading"
-          :aria-busy="loading ? 'true' : undefined"
+
+      <section class="auth-card" aria-labelledby="register-title" data-enter>
+        <header class="auth-head">
+          <div>
+            <p class="auth-kicker">NEW ACCOUNT ( 02 )</p>
+            <h1 id="register-title">注册</h1>
+          </div>
+          <div class="auth-dot-tile" aria-hidden="true">
+            <DotMatrixNumber :dot-size="4" :gap="3" />
+            <span>5 × 7 / LED</span>
+          </div>
+        </header>
+
+        <div class="auth-rule" aria-hidden="true"></div>
+
+        <el-form
+          ref="formRef"
+          :model="form"
+          :rules="rules"
+          label-position="top"
+          autocomplete="on"
+          class="auth-form auth-form--register"
+          @submit.prevent="submitRegister"
         >
-          <el-icon v-if="loading" class="is-loading" aria-hidden="true"><Loading /></el-icon>
-          <span>{{ loading ? '注册中…' : '注册' }}</span>
-        </button>
-      </el-form>
-      <p class="auth-login-hint">
-        <span>已有账号？</span>
-        <router-link to="/login" class="login-link">立即登录</router-link>
-      </p>
-    </section>
+          <el-form-item prop="username" class="auth-field">
+            <div class="auth-label-row">
+              <label for="register-username">用户名</label>
+              <span>ID</span>
+            </div>
+            <el-input
+              id="register-username"
+              v-model="form.username"
+              class="auth-input"
+              autocomplete="username"
+              placeholder="3 至 32 位字母、数字或下划线"
+              maxlength="32"
+              autofocus
+            />
+          </el-form-item>
+
+          <el-form-item prop="nickname" class="auth-field">
+            <div class="auth-label-row">
+              <label for="register-nickname">昵称</label>
+              <span>NAME</span>
+            </div>
+            <el-input
+              id="register-nickname"
+              v-model="form.nickname"
+              class="auth-input"
+              autocomplete="nickname"
+              placeholder="请输入显示昵称"
+              maxlength="50"
+            />
+          </el-form-item>
+
+          <el-form-item prop="email" class="auth-field">
+            <div class="auth-label-row">
+              <label for="register-email">邮箱</label>
+              <span>MAIL / OPTIONAL</span>
+            </div>
+            <el-input
+              id="register-email"
+              v-model="form.email"
+              class="auth-input"
+              type="email"
+              autocomplete="email"
+              placeholder="请输入邮箱（选填）"
+              maxlength="128"
+            />
+          </el-form-item>
+
+          <el-form-item prop="password" class="auth-field">
+            <div class="auth-label-row">
+              <label for="register-password">密码</label>
+              <span>KEY</span>
+            </div>
+            <el-input
+              id="register-password"
+              v-model="form.password"
+              class="auth-input"
+              type="password"
+              autocomplete="new-password"
+              placeholder="至少 6 位密码"
+              maxlength="64"
+              show-password
+            />
+          </el-form-item>
+
+          <el-form-item prop="confirmPassword" class="auth-field">
+            <div class="auth-label-row">
+              <label for="register-confirm-password">确认密码</label>
+              <span>VERIFY</span>
+            </div>
+            <el-input
+              id="register-confirm-password"
+              v-model="form.confirmPassword"
+              class="auth-input"
+              type="password"
+              autocomplete="new-password"
+              placeholder="请再次输入密码"
+              maxlength="64"
+              show-password
+            />
+          </el-form-item>
+
+          <button
+            type="submit"
+            class="auth-primary submit-button"
+            :disabled="loading"
+            :aria-busy="loading ? 'true' : undefined"
+          >
+            <el-icon v-if="loading" class="is-loading" aria-hidden="true"><Loading /></el-icon>
+            <span>{{ loading ? '注册中…' : '创建账号' }}</span>
+            <el-icon v-if="!loading" aria-hidden="true"><Right /></el-icon>
+          </button>
+        </el-form>
+
+        <div class="auth-switch">
+          <span class="auth-switch-index">( 01 )</span>
+          <span>已有账号？</span>
+          <router-link to="/login" class="auth-link">返回登录</router-link>
+        </div>
+      </section>
+
+      <footer class="auth-footer">
+        <span>ENCRYPTED CHANNEL</span>
+        <span>V.02</span>
+      </footer>
+    </div>
   </main>
 </template>
-
-<style scoped>
-.auth-page {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-block-size: 100dvh;
-  padding: 4rem 1rem 2rem;
-  background: var(--bg-page);
-  box-sizing: border-box;
-  isolation: isolate;
-}
-
-.back-home-link {
-  position: absolute;
-  top: 1.25rem;
-  left: 1.25rem;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-block-size: 2.35rem;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
-  backdrop-filter: blur(12px);
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-decoration: none;
-  transition:
-    color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease,
-    background-color var(--dur-fast) ease,
-    transform var(--dur-press) var(--ease-out);
-}
-
-.back-home-link:active {
-  transform: scale(0.97);
-}
-
-.auth-card {
-  position: relative;
-  z-index: 1;
-  inline-size: min(100%, 28rem);
-  padding: 2.25rem;
-  border-color: color-mix(in srgb, var(--border-color) 75%, transparent);
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-  backdrop-filter: blur(20px) saturate(135%);
-  box-shadow: var(--shadow-md);
-}
-
-.auth-card-head {
-  margin-block-end: 1.5rem;
-}
-
-.el-form {
-  display: grid;
-  gap: 1rem;
-}
-
-:deep(.el-form-item) {
-  margin-block-end: 0;
-}
-
-:deep(.el-form-item__content) {
-  display: grid;
-  gap: 0.4rem;
-}
-
-:deep(.el-form-item__error) {
-  position: static;
-  padding-block-start: 0.125rem;
-  line-height: 1.4;
-}
-
-label {
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.submit-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  inline-size: 100%;
-  margin-block-start: 0.25rem;
-}
-
-.auth-login-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.25rem;
-  margin-block-start: 1.5rem;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-}
-
-.login-link {
-  color: var(--color-primary-ink);
-  font-weight: 700;
-  text-decoration: none;
-  transition: opacity var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
-}
-
-.login-link:active {
-  transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .back-home-link:hover {
-    color: var(--color-primary-ink);
-  }
-
-  .login-link:hover {
-    opacity: 0.85;
-  }
-}
-
-@media (max-width: 30rem) {
-  .auth-card {
-    padding: 1.5rem;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .back-home-link,
-  .login-link {
-    transition-property: opacity;
-  }
-
-  .back-home-link:active,
-  .login-link:active,
-  .submit-button:active {
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .back-home-link,
-  .auth-card {
-    background: var(--bg-surface);
-    backdrop-filter: none;
-  }
-}
-</style>

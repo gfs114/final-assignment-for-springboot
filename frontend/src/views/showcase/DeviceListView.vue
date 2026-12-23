@@ -8,8 +8,10 @@ import { pageDevices } from '../../api/device.js'
 import { getBrandTree } from '../../api/brand.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import BrandFilterPanel from '../../components/device/BrandFilterPanel.vue'
+import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import { CATEGORY_LIST, CATEGORY_MAP, normalizeDeviceKeyword } from '../../utils/format.js'
 import { theme } from '../../utils/theme.js'
+import '../../assets/technical-theme.css'
 
 gsap.registerPlugin(Flip)
 
@@ -157,7 +159,7 @@ function readViewMode() {
   }
 }
 
-// 切换网格/列表视图时借助 GSAP Flip 平滑重排卡片位置，连续点击可随时打断并从当前位置反向衔接
+// 切换网格/列表视图时借助 GSAP Flip 平滑重排卡片位置，连续点击可随时打断并从当前位置反向衔接。
 async function setViewMode(mode) {
   const nextMode = mode === 'list' ? 'list' : 'grid'
   if (nextMode === viewMode.value) return
@@ -196,7 +198,7 @@ async function setViewMode(mode) {
   })
 }
 
-// 测量当前激活品类胶囊并更新滑动底块位置，首屏不触发滑入动画，切换时仅移动 GPU transform 与宽度
+// 测量当前激活品类胶囊并更新滑动底块位置，首屏不触发滑入动画，切换时仅移动 GPU transform 与宽度。
 function syncCategoryIndicator(animate = false) {
   const rail = categoryRailRef.value
   if (!rail) return
@@ -217,7 +219,7 @@ function syncCategoryIndicator(animate = false) {
   }
 }
 
-// 筛选导致设备总数变化时平滑滚动数字读数；首次首屏落定与减少动效模式下直接显示终值
+// 筛选导致设备总数变化时平滑滚动数字读数；首次首屏落定与减少动效模式下直接显示终值。
 watch(total, (next) => {
   const target = Number.isFinite(Number(next)) ? Number(next) : 0
   if (countTween) {
@@ -248,7 +250,7 @@ watch(() => filters.category, () => {
   nextTick(() => syncCategoryIndicator(true))
 })
 
-// 主题切换瞬间抑制表面过渡 1 帧，消除卡片与胶囊因各元素时长不同产生的中间灰滞感
+// 主题切换瞬间抑制表面过渡 1 帧，消除卡片与胶囊因各元素时长不同产生的中间灰滞感。
 watch(theme, () => {
   themeSwitching.value = true
   if (themeRaf1) window.cancelAnimationFrame(themeRaf1)
@@ -365,6 +367,7 @@ async function fetchDevices() {
   if (filters.maxPrice !== '') query.maxPrice = Number(filters.maxPrice)
   try {
     const data = await pageDevices(query)
+    // 快速切换筛选时只接受最后一次请求，避免旧结果覆盖当前机型列表。
     if (seq !== requestSeq) return
     // 分页溢出时后端会返回首页，同步地址栏，避免分享或刷新后页码错位。
     const page = Number(data?.pageNum)
@@ -556,15 +559,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="catalog-shell" :class="{ 'is-dark': theme === 'dark', 'theme-switching': themeSwitching }">
-    <!-- 开放式纯白首部色带：独立呈现主标题、总量与横向品类胶囊导航，减轻左侧筛选栏纵向拥挤 -->
-    <header class="catalog-hero">
+  <div class="technical-page device-list-page page-enter" :class="{ 'is-dark': theme === 'dark', 'theme-switching': themeSwitching }">
+    <header class="catalog-hero" data-enter>
       <div class="catalog-hero-inner">
         <div class="catalog-title-row">
-          <h1 class="catalog-heading">{{ currentTitle }}</h1>
-          <p class="catalog-count" aria-live="polite" :aria-label="`共 ${total.toLocaleString()} 款设备`">
-            <span class="count-num" aria-hidden="true">{{ displayTotal.toLocaleString() }}</span><span aria-hidden="true"> 款设备</span>
-          </p>
+          <div>
+            <p class="tech-kicker">DEVICE INDEX / 01</p>
+            <h1 class="catalog-heading">{{ currentTitle }}</h1>
+          </div>
+          <div class="catalog-head-meta">
+            <p class="catalog-count" aria-live="polite" :aria-label="`共 ${total.toLocaleString()} 款设备`">
+              <span class="count-num" aria-hidden="true">{{ displayTotal.toLocaleString() }}</span><span aria-hidden="true"> 款设备</span>
+            </p>
+            <div class="tech-dot-tile" aria-hidden="true">
+              <DotMatrixNumber :dot-size="3" :gap="2" />
+              <span>5 × 7</span>
+            </div>
+          </div>
         </div>
         <nav
           ref="categoryRailRef"
@@ -599,7 +610,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="page-container list-page">
+    <div class="list-page" data-enter>
       <div class="list-layout">
         <div
           class="filter-mask"
@@ -652,6 +663,7 @@ onBeforeUnmount(() => {
                   v-model="filters.yearFrom"
                   :empty-values="[null, undefined]"
                   placeholder="不限"
+                  popper-class="tech-select-popper"
                   @change="onYearChange"
                 >
                   <el-option value="" label="不限" />
@@ -665,6 +677,7 @@ onBeforeUnmount(() => {
                   v-model="filters.yearTo"
                   :empty-values="[null, undefined]"
                   placeholder="不限"
+                  popper-class="tech-select-popper"
                   @change="onYearChange"
                 >
                   <el-option value="" label="不限" />
@@ -749,7 +762,7 @@ onBeforeUnmount(() => {
             <div class="toolbar-controls">
               <div class="toolbar-field">
                 <label class="visually-hidden" for="list-order">排序方式</label>
-                <el-select id="list-order" :model-value="filters.orderBy" @change="onSortChange">
+                <el-select id="list-order" :model-value="filters.orderBy" popper-class="tech-select-popper" @change="onSortChange">
                   <el-option
                     v-for="item in ORDER_OPTIONS"
                     :key="item.value"
@@ -842,7 +855,7 @@ onBeforeUnmount(() => {
                 :key="device.id"
                 :device="device"
                 :layout="effectiveViewMode"
-                variant="catalog"
+                variant="technical"
               />
             </ul>
             <div v-else class="empty-state">
@@ -854,7 +867,6 @@ onBeforeUnmount(() => {
           <div v-if="!loading && total > 0" class="pagination-bar">
             <el-pagination
               class="list-pagination"
-              background
               :layout="narrow ? 'prev, pager, next' : 'prev, pager, next, sizes'"
               :total="total"
               :current-page="filters.page"
@@ -871,59 +883,103 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
-<style scoped src="../../assets/catalog-theme.css"></style>
 <style scoped>
+.device-list-page {
+  min-block-size: calc(100dvh - var(--header-height));
+}
+
+.device-list-page.theme-switching,
+.device-list-page.theme-switching * {
+  transition: none !important;
+}
 
 .catalog-hero {
-  background: var(--alg-canvas);
-  border-block-end: 1px solid var(--alg-hairline);
+  border-block-end: 1px solid var(--tech-rule);
+  background: var(--tech-page);
 }
 
 .catalog-hero-inner {
-  width: min(100%, var(--container-max));
+  inline-size: min(100%, 80rem);
   margin-inline: auto;
-  padding: 2rem 1.75rem 1.25rem;
+  padding: 2rem clamp(1rem, 3vw, 2rem) 1.25rem;
+}
+
+.catalog-title-row,
+.catalog-head-meta,
+.toolbar,
+.toolbar-controls,
+.filter-drawer-head {
+  display: flex;
+  align-items: center;
 }
 
 .catalog-title-row {
-  display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem 1.5rem;
+  gap: 1rem;
+}
+
+.tech-kicker {
+  margin: 0 0 0.5rem;
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
 }
 
 .catalog-heading {
-  color: var(--alg-text);
-  font-size: clamp(2rem, 1.5rem + 1.4vw, 2.75rem);
-  font-weight: 700;
-  line-height: 1.18;
+  margin: 0;
+  color: var(--tech-ink);
+  font-size: clamp(1.875rem, 3vw, 2.5rem);
+  font-weight: 300;
   letter-spacing: 0;
+  line-height: 1.15;
+}
+
+.catalog-head-meta {
+  gap: 0.875rem;
 }
 
 .catalog-count {
-  color: var(--alg-text-2);
-  font-size: 0.875rem;
-  font-weight: 400;
+  margin: 0;
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .count-num {
-  color: var(--alg-text);
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  color: var(--tech-ink);
+  font-weight: 500;
 }
 
-.catalog-shell.theme-switching,
-.catalog-shell.theme-switching * {
-  transition: none !important;
+.tech-dot-tile {
+  display: grid;
+  place-items: center;
+  gap: 0.375rem;
+  inline-size: 4.5rem;
+  block-size: 4.5rem;
+  padding: 0.625rem;
+  border-radius: 1.125rem;
+  background: var(--tech-tile);
+}
+
+.tech-dot-tile > span {
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.08em;
+  line-height: 1;
 }
 
 .category-rail {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.375rem;
   margin-block-start: 1.25rem;
   padding-block: 0.125rem;
   overflow-x: auto;
@@ -940,44 +996,46 @@ onBeforeUnmount(() => {
   inset-inline-start: 0;
   z-index: 0;
   border-radius: 999px;
-  background: var(--alg-accent);
+  background: var(--tech-ink);
   pointer-events: none;
 }
 
 .category-indicator.animated {
   transition:
-    transform 240ms var(--alg-ease-out),
-    inline-size 240ms var(--alg-ease-out);
+    transform 240ms var(--ease-out),
+    inline-size 240ms var(--ease-out);
 }
 
 .category-pill {
   position: relative;
   z-index: 1;
   flex: none;
-  min-block-size: 2.25rem;
+  min-block-size: 2.5rem;
   padding: 0 1rem;
-  border: 0;
+  border: 1px solid var(--tech-rule);
   border-radius: 999px;
-  background: var(--alg-band-alt);
-  color: var(--alg-text-2);
-  font-size: 0.875rem;
-  font-weight: 500;
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
   white-space: nowrap;
-  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
   transition:
-    transform 140ms var(--alg-ease-out),
-    background-color 180ms var(--alg-ease-out),
-    color 180ms var(--alg-ease-out);
+    transform 140ms var(--ease-out),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
 }
 
-.category-pill.selected {
-  background: var(--alg-accent);
-  color: #ffffff;
-  font-weight: 600;
-}
-
+.category-pill.selected,
 .category-rail.has-indicator .category-pill.selected {
+  border-color: var(--tech-ink);
   background: transparent;
+  color: var(--tech-page);
+}
+
+.category-rail:not(.has-indicator) .category-pill.selected {
+  background: var(--tech-ink);
 }
 
 .category-pill:active {
@@ -985,13 +1043,15 @@ onBeforeUnmount(() => {
 }
 
 .list-page {
-  padding-block-start: 1.75rem;
+  inline-size: min(100%, 80rem);
+  margin-inline: auto;
+  padding: 1.75rem clamp(1rem, 3vw, 2rem) 4rem;
 }
 
 .list-layout {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  gap: 2.5rem;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: 2rem;
   align-items: start;
 }
 
@@ -999,23 +1059,18 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-/* 桌面端左侧筛选栏取消白底圆角盒与阴影，直接落于开放白底并以细线分隔，让右侧机型目录居前 */
 .filter-panel {
   position: sticky;
   inset-block-start: calc(var(--header-height) + 1.25rem);
   display: grid;
   gap: 1.5rem;
   max-block-size: calc(100dvh - var(--header-height) - 2.5rem);
-  padding: 0.25rem 1.5rem 1.5rem 0;
-  border: 0;
-  border-inline-end: 1px solid var(--alg-hairline);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  padding: 0.25rem 1.25rem 1.5rem 0;
+  border-inline-end: 1px solid var(--tech-rule);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--alg-hairline-strong) transparent;
+  scrollbar-color: var(--tech-rule-strong) transparent;
 }
 
 .filter-drawer-head {
@@ -1028,21 +1083,21 @@ onBeforeUnmount(() => {
 
 .filter-block-ruled {
   padding-block-start: 1.25rem;
-  border-block-start: 1px solid var(--alg-hairline);
+  border-block-start: 1px solid var(--tech-rule);
 }
 
 .filter-title {
   margin-block-end: 0.75rem;
-  color: var(--alg-text);
+  color: var(--tech-ink);
   font-size: 0.8125rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.3;
   letter-spacing: 0;
 }
 
 .filter-error-text {
   margin-block-end: 0.75rem;
-  color: var(--alg-text-2);
+  color: var(--tech-ink-2);
   font-size: 0.8125rem;
 }
 
@@ -1054,26 +1109,26 @@ onBeforeUnmount(() => {
 }
 
 .price-preset-btn {
-  min-block-size: 2rem;
+  min-block-size: 2.25rem;
   padding: 0.25rem 0.5rem;
-  border: 0;
-  border-radius: 8px;
-  background: var(--alg-band-alt);
-  color: var(--alg-text-2);
+  border: 1px solid var(--tech-rule);
+  border-radius: 0.5rem;
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
   font-size: 0.75rem;
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
     transform 100ms ease-out,
-    background-color 180ms var(--alg-ease-out),
-    color 180ms var(--alg-ease-out);
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 .price-preset-btn.selected {
-  background: var(--alg-accent-soft);
-  color: var(--alg-accent-ink);
-  font-weight: 600;
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .price-preset-btn:active {
@@ -1088,7 +1143,7 @@ onBeforeUnmount(() => {
 .filter-chip:focus-visible,
 .clear-chips:focus-visible,
 .drawer-close:focus-visible {
-  outline: 2px solid var(--alg-accent);
+  outline: 2px solid var(--tech-ink);
   outline-offset: 2px;
 }
 
@@ -1105,47 +1160,61 @@ onBeforeUnmount(() => {
 }
 
 .field-item label {
-  color: var(--alg-text-3);
-  font-size: 0.75rem;
-  font-weight: 500;
+  color: var(--tech-ink-3);
+  font-size: 0.6875rem;
+  font-weight: 400;
 }
 
 .field-item :deep(.el-input__wrapper),
 .field-item :deep(.el-select__wrapper),
 .toolbar-field :deep(.el-select__wrapper) {
-  min-block-size: 2.25rem;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px var(--alg-control-border) inset;
-  background: var(--alg-canvas);
-  transition: box-shadow 160ms var(--alg-ease-out);
+  min-block-size: 2.5rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 0.625rem;
+  background: var(--tech-tile);
+  box-shadow: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .field-item :deep(.el-input__wrapper.is-focus),
 .field-item :deep(.el-select__wrapper.is-focused),
 .toolbar-field :deep(.el-select__wrapper.is-focused) {
-  box-shadow: 0 0 0 1.5px var(--alg-accent) inset;
+  border-color: var(--tech-ink);
+  box-shadow: 0 0 0 1px var(--tech-ink);
+}
+
+.field-item :deep(.el-input__inner),
+.field-item :deep(.el-select__selected-item),
+.toolbar-field :deep(.el-select__selected-item) {
+  color: var(--tech-ink);
+  font-size: 0.8125rem;
+}
+
+.field-item :deep(.el-input__inner::placeholder),
+.field-item :deep(.el-select__placeholder),
+.toolbar-field :deep(.el-select__placeholder) {
+  color: var(--tech-ink-3);
 }
 
 .filter-actions {
   padding-block-start: 1rem;
-  border-block-start: 1px solid var(--alg-hairline);
+  border-block-start: 1px solid var(--tech-rule);
 }
 
 .reset-button {
+  min-block-size: 2.25rem;
   padding: 0.25rem 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   background: transparent;
-  color: var(--alg-text-3);
+  color: var(--tech-ink-3);
   font-size: 0.8125rem;
-  font-weight: 500;
-  transition:
-    transform 100ms ease-out,
-    color 160ms var(--alg-ease-out);
+  cursor: pointer;
+  transition: color 160ms ease, transform 100ms ease-out;
 }
 
 .reset-button.active {
-  color: var(--alg-accent-ink);
+  color: var(--tech-ink);
 }
 
 .reset-button:active {
@@ -1157,17 +1226,17 @@ onBeforeUnmount(() => {
 }
 
 .toolbar {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 0.75rem;
-  margin-block-end: 1.25rem;
+  margin-block-end: 1rem;
+  padding: 0.625rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
+  background: var(--tech-surface);
 }
 
 .toolbar-controls {
-  display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 0.5rem;
 }
 
@@ -1182,18 +1251,17 @@ onBeforeUnmount(() => {
   block-size: 1.25rem;
   padding-inline: 0.25rem;
   border-radius: 999px;
-  background: var(--alg-accent);
-  color: #ffffff;
-  font-size: 0.75rem;
-  font-weight: 600;
+  background: var(--tech-ink);
+  color: var(--tech-page);
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
 
 .total-text {
   margin-inline-end: auto;
-  color: var(--alg-text-3);
-  font-size: 0.8125rem;
-  font-weight: 500;
+  color: var(--tech-ink-3);
+  font-family: var(--tech-font-mono);
+  font-size: 0.625rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1207,19 +1275,19 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
-  min-block-size: 2.25rem;
+  min-block-size: 2.5rem;
   padding: 0 0.875rem;
-  border: 1px solid var(--alg-control-border);
+  border: 1px solid var(--tech-rule);
   border-radius: 999px;
-  background: var(--alg-canvas);
-  color: var(--alg-text);
+  background: var(--tech-surface);
+  color: var(--tech-ink);
   font-size: 0.8125rem;
-  font-weight: 500;
+  cursor: pointer;
   transition:
     transform 100ms ease-out,
-    background-color 160ms var(--alg-ease-out),
-    border-color 160ms var(--alg-ease-out),
-    color 160ms var(--alg-ease-out);
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 .catalog-btn:active {
@@ -1227,25 +1295,23 @@ onBeforeUnmount(() => {
 }
 
 .catalog-btn-primary {
-  border-color: transparent;
-  background: var(--alg-accent);
-  color: #ffffff;
-  font-weight: 600;
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .direction-arrow {
   display: inline-block;
-  color: var(--alg-text-3);
+  color: var(--tech-ink-3);
   font-size: 0.875rem;
   line-height: 1;
-  transition: transform 200ms var(--alg-ease-out);
+  transition: transform 200ms var(--ease-out);
 }
 
 .direction-arrow.asc {
   transform: rotate(180deg);
 }
 
-/* Apple 分段轨道风格视图切换器：底层滑块沿 X 轴平滑移动，可中途打断反向 */
 .view-toggle {
   position: relative;
   display: inline-grid;
@@ -1253,9 +1319,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--alg-band-alt);
+  border: 1px solid var(--tech-rule);
+  border-radius: 0.75rem;
+  background: var(--tech-tile);
 }
 
 .view-toggle-thumb {
@@ -1264,11 +1330,11 @@ onBeforeUnmount(() => {
   inset-inline-start: 3px;
   z-index: 0;
   inline-size: 2rem;
-  border-radius: 7px;
-  background: var(--alg-card-bg);
-  box-shadow: var(--alg-sh-seg);
+  border: 1px solid var(--tech-rule);
+  border-radius: 0.5rem;
+  background: var(--tech-surface);
   pointer-events: none;
-  transition: transform 200ms var(--alg-ease-out);
+  transition: transform 200ms var(--ease-out);
 }
 
 .view-toggle-thumb.is-list {
@@ -1281,21 +1347,18 @@ onBeforeUnmount(() => {
   display: inline-grid;
   place-items: center;
   min-inline-size: 2rem;
-  min-block-size: 1.875rem;
+  min-block-size: 2rem;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 0.5rem;
   background: transparent;
-  color: var(--alg-text-2);
+  color: var(--tech-ink-3);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    transform 120ms var(--alg-ease-out),
-    color 180ms var(--alg-ease-out);
+  transition: color 160ms ease, transform 120ms var(--ease-out);
 }
 
 .view-toggle-btn.active {
-  color: var(--alg-accent);
+  color: var(--tech-ink);
 }
 
 .view-toggle-btn:active {
@@ -1308,52 +1371,43 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  margin-block-end: 1.25rem;
+  margin-block-end: 1rem;
 }
 
 .chip-enter-active {
-  transition:
-    opacity 180ms var(--alg-ease-out),
-    transform 180ms var(--alg-ease-out),
-    filter 180ms var(--alg-ease-out);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
 }
 
 .chip-leave-active {
   position: absolute;
   pointer-events: none;
-  transition:
-    opacity 130ms ease-out,
-    transform 130ms ease-out,
-    filter 130ms ease-out;
+  transition: opacity 130ms ease-out, transform 130ms ease-out;
 }
 
 .chip-enter-from,
 .chip-leave-to {
   opacity: 0;
   transform: scale(0.92);
-  filter: blur(2px);
 }
 
 .chip-move {
-  transition: transform 180ms var(--alg-ease-out);
+  transition: transform 180ms var(--ease-out);
 }
 
 .filter-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  min-block-size: 1.875rem;
+  min-block-size: 2rem;
   padding: 0.1875rem 0.75rem;
-  border: 0;
+  border: 1px solid var(--tech-rule);
   border-radius: 999px;
-  background: var(--alg-accent-soft);
-  color: var(--alg-accent-ink);
+  background: var(--tech-tile);
+  color: var(--tech-ink);
   font-size: 0.75rem;
-  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  transition:
-    transform 100ms ease-out,
-    background-color 160ms var(--alg-ease-out);
+  cursor: pointer;
+  transition: transform 100ms ease-out, background-color 160ms ease;
 }
 
 .filter-chip:active {
@@ -1363,58 +1417,61 @@ onBeforeUnmount(() => {
 .chip-close {
   font-size: 0.875rem;
   line-height: 1;
-  opacity: 0.75;
+  color: var(--tech-ink-3);
 }
 
 .clear-chips {
-  min-block-size: 1.875rem;
+  min-block-size: 2rem;
   padding: 0.1875rem 0.5rem;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   background: transparent;
-  color: var(--alg-text-3);
+  color: var(--tech-ink-3);
   font-size: 0.75rem;
-  font-weight: 500;
-  transition: color 160ms var(--alg-ease-out);
+  cursor: pointer;
+  transition: color 160ms ease;
 }
 
 .device-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14.5rem), 1fr));
-  gap: 1.5rem 1.25rem;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-/* 列表模式采用 Apple 开放细线列表，避免重复套框 */
 .device-grid.list-mode {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  border-block-start: 1px solid var(--alg-hairline-strong);
+  border-block-start: 1px solid var(--tech-rule-strong);
 }
 
 .skeleton-card {
   display: grid;
   gap: 0.75rem;
   padding: 0.5rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
 }
 
 .skeleton-media {
   aspect-ratio: 4 / 3;
-  border-radius: 12px;
-  background: var(--alg-band-alt);
+  border-radius: 0.875rem;
+  background: var(--tech-tile);
 }
 
 .skeleton-lines {
   display: grid;
   gap: 0.5rem;
-  padding-inline: 0.375rem;
+  padding: 0.375rem 0.5rem 0.75rem;
 }
 
 .skeleton-line {
   display: block;
   block-size: 0.75rem;
-  border-radius: 4px;
-  background: var(--alg-band-alt);
+  border-radius: 0.25rem;
+  background: var(--tech-tile);
 }
 
 .skeleton-line.short {
@@ -1434,8 +1491,10 @@ onBeforeUnmount(() => {
   grid-template-columns: 7.5rem minmax(0, 1fr);
   align-items: center;
   gap: 1.25rem;
-  padding: 1rem 0.5rem;
-  border-block-end: 1px solid var(--alg-hairline);
+  padding: 1rem 0.75rem;
+  border: 0;
+  border-block-end: 1px solid var(--tech-rule);
+  border-radius: 0;
 }
 
 .device-grid.list-mode .skeleton-media {
@@ -1445,50 +1504,71 @@ onBeforeUnmount(() => {
 .empty-state {
   display: grid;
   justify-items: center;
-  gap: 0.5rem;
-  padding: 4.5rem 1.5rem;
+  gap: 1rem;
+  padding: 4rem 1.5rem;
+  border: 1px dashed var(--tech-rule-strong);
+  border-radius: 1.125rem;
+  color: var(--tech-ink-2);
   text-align: center;
 }
 
 .empty-title {
-  color: var(--alg-text);
+  margin: 0;
+  color: var(--tech-ink);
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .pagination-bar {
   display: flex;
   justify-content: center;
-  margin-block-start: 2.5rem;
-  padding-block-start: 1.5rem;
-  border-block-start: 1px solid var(--alg-hairline);
+  margin-block-start: 2rem;
+  padding-block-start: 1.25rem;
+  border-block-start: 1px solid var(--tech-rule);
 }
 
 .list-pagination {
   max-inline-size: 100%;
   overflow-x: auto;
   overscroll-behavior: contain;
+  --el-pagination-bg-color: var(--tech-surface);
+  --el-pagination-text-color: var(--tech-ink-2);
+  --el-pagination-button-color: var(--tech-ink-2);
+  --el-pagination-hover-color: var(--tech-ink);
+  --el-pagination-active-color: var(--tech-page);
+  --el-pagination-active-bg-color: var(--tech-ink);
+  --el-pagination-border-color: var(--tech-rule);
+  --el-pagination-border-radius: 999px;
 }
 
 .list-pagination :deep(.el-pager li),
 .list-pagination :deep(.btn-prev),
 .list-pagination :deep(.btn-next) {
+  min-inline-size: 2.25rem;
+  block-size: 2.25rem;
   border-radius: 999px;
-  background: var(--alg-band-alt);
-  color: var(--alg-text-body);
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
   font-variant-numeric: tabular-nums;
 }
 
 .list-pagination :deep(.el-pager li.is-active) {
-  background: var(--alg-accent);
+  background: var(--tech-ink);
+  color: var(--tech-page);
+}
+
+.list-pagination :deep(.el-select__wrapper) {
+  min-block-size: 2.25rem;
+  border-color: var(--tech-rule);
+  border-radius: 999px;
+  background: var(--tech-tile);
   box-shadow: none;
-  color: #ffffff;
 }
 
 @media (max-width: 60rem) {
   .list-layout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
+    gap: 1.25rem;
   }
 
   .catalog-btn.filter-open {
@@ -1500,13 +1580,13 @@ onBeforeUnmount(() => {
     inset: 0;
     z-index: 120;
     display: block;
-    background: rgb(0 0 0 / 36%);
+    background: light-dark(rgb(0 0 0 / 32%), rgb(0 0 0 / 64%));
     opacity: 0;
     overflow: hidden;
     overscroll-behavior: contain;
     touch-action: none;
     pointer-events: none;
-    transition: opacity 200ms var(--alg-ease-out);
+    transition: opacity 200ms ease;
   }
 
   .filter-mask.open {
@@ -1514,7 +1594,6 @@ onBeforeUnmount(() => {
     pointer-events: auto;
   }
 
-  /* 移动端覆盖抽屉存在真实层级叠加，使用克制液态玻璃材质与顶部高光边 */
   .filter-panel {
     position: fixed;
     inset-block: 0;
@@ -1523,50 +1602,47 @@ onBeforeUnmount(() => {
     inline-size: min(21rem, 86%);
     max-block-size: none;
     padding: 1.25rem 1.25rem 2rem;
-    border-inline-end: 1px solid var(--alg-hairline);
-    background: var(--alg-glass-sheet);
-    backdrop-filter: saturate(180%) blur(24px);
-    -webkit-backdrop-filter: saturate(180%) blur(24px);
-    box-shadow: var(--alg-sh-glass-edge), var(--alg-sh-overlay);
+    border-inline-end: 1px solid var(--tech-rule);
+    background: var(--tech-surface);
+    box-shadow: none;
     transform: translateX(-105%);
-    transition: transform 180ms var(--alg-ease-drawer);
+    transition: transform 220ms var(--ease-out);
   }
 
   .filter-panel.open {
     transform: translateX(0);
-    transition-duration: 280ms;
   }
 
   .filter-drawer-head {
     display: flex;
-    align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 0.75rem;
     padding-block-end: 0.75rem;
-    border-block-end: 1px solid var(--alg-hairline);
+    border-block-end: 1px solid var(--tech-rule);
   }
 
   .drawer-title {
-    color: var(--alg-text);
-    font-size: 1rem;
-    font-weight: 600;
+    margin: 0;
+    color: var(--tech-ink);
+    font-size: 1.125rem;
+    font-weight: 300;
+    letter-spacing: 0;
   }
 
   .drawer-close {
     display: inline-grid;
     place-items: center;
-    inline-size: 2rem;
-    block-size: 2rem;
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
     padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: var(--alg-band-alt);
-    color: var(--alg-text);
+    border: 1px solid var(--tech-rule);
+    border-radius: 50%;
+    background: var(--tech-tile);
+    color: var(--tech-ink);
     font-size: 1.125rem;
     line-height: 1;
-    transition:
-      transform 100ms ease-out,
-      background-color 160ms var(--alg-ease-out);
+    cursor: pointer;
+    transition: transform 100ms ease-out, background-color 160ms ease;
   }
 
   .drawer-close:active {
@@ -1576,11 +1652,34 @@ onBeforeUnmount(() => {
 
 @media (max-width: 40rem) {
   .catalog-hero-inner {
-    padding: 1.25rem 0.875rem 1rem;
+    padding: 1.25rem 0.75rem 1rem;
+  }
+
+  .catalog-head-meta {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+
+  .tech-dot-tile {
+    inline-size: 4rem;
+    block-size: 4rem;
   }
 
   .list-page {
-    padding-block-start: 1.25rem;
+    padding: 1.25rem 0.75rem 2.5rem;
+  }
+
+  .toolbar {
+    gap: 0.5rem;
+  }
+
+  .total-text {
+    flex: 1 1 auto;
+  }
+
+  .toolbar-controls {
+    flex: 1 1 100%;
+    justify-content: space-between;
   }
 
   .view-toggle {
@@ -1591,30 +1690,31 @@ onBeforeUnmount(() => {
 @media (hover: hover) and (pointer: fine) {
   .category-pill:hover:not(.selected),
   .price-preset-btn:hover:not(.selected) {
-    background: var(--alg-track);
-    color: var(--alg-text);
+    border-color: var(--tech-rule-strong);
+    background: var(--tech-tile-strong);
+    color: var(--tech-ink);
   }
 
   .catalog-btn:hover:not(.catalog-btn-primary) {
-    border-color: var(--alg-hairline-strong);
-    background: var(--alg-band-alt);
+    border-color: var(--tech-rule-strong);
+    background: var(--tech-tile);
   }
 
   .catalog-btn-primary:hover {
-    background: var(--alg-accent-hover);
+    opacity: 0.88;
   }
 
   .view-toggle-btn:hover:not(.active) {
-    color: var(--alg-text);
+    color: var(--tech-ink);
   }
 
   .filter-chip:hover {
-    background: var(--alg-accent-soft-hover);
+    background: var(--tech-tile-strong);
   }
 
   .reset-button:hover,
   .clear-chips:hover {
-    color: var(--alg-accent);
+    color: var(--tech-ink);
   }
 }
 
@@ -1635,21 +1735,10 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  @media (max-width: 60rem) {
-    .filter-panel {
-      background: var(--alg-canvas);
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-    }
-  }
-}
-
-
 @media (prefers-reduced-motion: reduce) {
   .filter-panel,
   .filter-mask {
-    transition: opacity 200ms ease;
+    transition-property: opacity;
   }
 
   .category-indicator.animated,
@@ -1667,7 +1756,6 @@ onBeforeUnmount(() => {
   .chip-enter-from,
   .chip-leave-to {
     transform: none;
-    filter: none;
   }
 
   .category-pill,
@@ -1688,6 +1776,17 @@ onBeforeUnmount(() => {
   .reset-button:active,
   .drawer-close:active {
     transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .catalog-hero,
+  .filter-panel,
+  .toolbar,
+  .empty-state,
+  .skeleton-card,
+  .filter-mask {
+    border-color: ButtonText;
   }
 }
 </style>

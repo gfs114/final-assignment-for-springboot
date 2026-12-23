@@ -12,7 +12,7 @@
   --adm-border-strong: #98a2b3;
   --adm-accent: #0071e3;
   --adm-accent-hover: #0062c4;
-  --adm-accent-ink: #005bb5;
+  --adm-accent-ink: #000;
   --adm-accent-soft: rgb(0 113 227 / 9%);
   --adm-accent-ring: rgb(0 113 227 / 20%);
   --adm-danger: #c62828;
@@ -108,7 +108,7 @@ html.dark .admin-shell {
   --adm-border-strong: rgb(255 255 255 / 28%);
   --adm-accent: #2997ff;
   --adm-accent-hover: #47a6ff;
-  --adm-accent-ink: #64b5ff;
+  --adm-accent-ink: #fff;
   --adm-accent-soft: rgb(41 151 255 / 15%);
   --adm-accent-ring: rgb(41 151 255 / 28%);
   --adm-danger: #ff5b66;

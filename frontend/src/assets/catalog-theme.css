@@ -15,7 +15,7 @@
   --alg-control-border: rgb(0 0 0 / 16%);
   --alg-accent: #0071e3;
   --alg-accent-hover: #0066cc;
-  --alg-accent-ink: #0066cc;
+  --alg-accent-ink: #000;
   --alg-accent-soft: rgb(0 113 227 / 9%);
   --alg-accent-soft-hover: rgb(0 113 227 / 15%);
   --alg-accent-ring: rgb(0 113 227 / 18%);
@@ -72,7 +72,7 @@
   --alg-control-border: rgb(255 255 255 / 20%);
   --alg-accent: #2997ff;
   --alg-accent-hover: #47a6ff;
-  --alg-accent-ink: #64b5ff;
+  --alg-accent-ink: #fff;
   --alg-accent-soft: rgb(41 151 255 / 16%);
   --alg-accent-soft-hover: rgb(41 151 255 / 25%);
   --alg-accent-ring: rgb(41 151 255 / 28%);

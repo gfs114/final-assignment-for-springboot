@@ -18,11 +18,11 @@ const props = defineProps({
     default: 'grid',
     validator: (value) => ['grid', 'list'].includes(value)
   },
-  // 目录页与详情页的推荐区共用 catalog 样式，其余页面保留原版。
+  // 目录页与详情页的推荐区共用 catalog 样式，技术风页面使用独立扁平变体。
   variant: {
     type: String,
     default: 'default',
-    validator: (value) => ['default', 'catalog'].includes(value)
+    validator: (value) => ['default', 'catalog', 'technical'].includes(value)
   }
 })
 
@@ -37,6 +37,7 @@ const inCompare = computed(() => isInCompare(props.device.id))
 const detailPath = computed(() => `/device/${encodeURIComponent(props.device.slug || '')}`)
 const isList = computed(() => props.layout === 'list')
 const isCatalog = computed(() => props.variant === 'catalog')
+const isTechnical = computed(() => props.variant === 'technical')
 const favorited = computed(() => (isLoggedIn.value ? resolveFavorited(props.device) : false))
 const listSpecs = computed(() => {
   if (!isList.value || !props.device?.specs || typeof props.device.specs !== 'object') return []
@@ -83,7 +84,7 @@ async function toggleFavorite() {
 </script>
 
 <template>
-  <li class="device-card" :class="{ 'is-ranked': rank > 0, 'is-list': isList, 'is-catalog': isCatalog, 'is-dark': theme === 'dark' }">
+  <li class="device-card" :class="{ 'is-ranked': rank > 0, 'is-list': isList, 'is-catalog': isCatalog, 'is-technical': isTechnical, 'is-dark': theme === 'dark' }">
     <span v-if="rank > 0" class="visually-hidden">热门第 {{ rank }} 名</span>
     <svg
       v-if="rank > 0"
@@ -141,7 +142,7 @@ async function toggleFavorite() {
         </ul>
       </div>
       <div class="card-footer">
-        <template v-if="isCatalog && !isList">
+        <template v-if="(isCatalog || isTechnical) && !isList">
           <p class="card-summary">{{ device.summary || '' }}</p>
           <div class="card-bottom-row">
             <p class="card-price">{{ priceText }}</p>
@@ -854,16 +855,16 @@ async function toggleFavorite() {
   }
 
   .device-card.is-catalog .card-name a:hover {
-    color: var(--alg-accent, #0071e3);
+    color: var(--alg-accent-ink, #000);
   }
 
   .device-card.is-catalog .favorite-toggle:hover:not(:disabled):not(.active) {
-    color: var(--alg-accent, #0071e3);
+    color: var(--alg-accent-ink, #000);
   }
 
   .device-card.is-catalog .compare-toggle:hover:not(.active) {
     background: var(--alg-accent-soft-hover, rgb(0 113 227 / 15%));
-    color: var(--alg-accent, #0071e3);
+    color: var(--alg-accent-ink, #000);
   }
 
   .device-card.is-catalog .compare-toggle.active:hover {
@@ -899,6 +900,274 @@ async function toggleFavorite() {
   .device-card.is-catalog .compare-label[data-current="false"] {
     transform: none;
     filter: none;
+  }
+}
+/* ==========================================================================
+   技术风页面变体：黑白点阵、发丝线与扁平展台，不引入玻璃或蓝色强调。
+   ========================================================================== */
+.device-card.is-technical .card-surface {
+  grid-template-rows: auto auto auto 1fr auto;
+  row-gap: 0;
+  padding: 0.5rem 0.5rem 0.875rem;
+  border: 1px solid var(--tech-rule, var(--border-subtle));
+  border-radius: 1.125rem;
+  background: var(--tech-surface, var(--bg-surface));
+  box-shadow: none;
+  transition:
+    transform 180ms var(--ease-out),
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.device-card.is-technical .card-media {
+  aspect-ratio: 4 / 3;
+  border-radius: 0.875rem;
+  background: var(--tech-tile, var(--bg-image-stage));
+}
+
+.device-card.is-technical .card-media img {
+  inset: 1rem;
+  inline-size: calc(100% - 2rem);
+  block-size: calc(100% - 2rem);
+  border-radius: 0;
+  mix-blend-mode: normal;
+  transition: transform 220ms var(--ease-out);
+}
+
+.device-card.is-technical .favorite-toggle {
+  inset-block-start: 0.625rem;
+  inset-inline-end: 0.625rem;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border: 1px solid var(--tech-rule, var(--border-color));
+  background: var(--tech-surface, var(--bg-surface));
+  color: var(--tech-ink-2, var(--text-secondary));
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.device-card.is-technical .favorite-toggle.active {
+  border-color: var(--tech-ink, var(--text-primary));
+  background: var(--tech-ink, var(--text-primary));
+  color: var(--tech-page, var(--bg-page));
+  box-shadow: none;
+}
+
+.device-card.is-technical .card-meta {
+  margin-block-start: 0.75rem;
+  padding-inline: 0.5rem;
+  color: var(--tech-ink-3, var(--text-muted));
+  font-family: var(--tech-font-mono, inherit);
+  font-size: 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.device-card.is-technical .card-name {
+  margin-block-start: 0.25rem;
+  padding-inline: 0.5rem;
+  min-block-size: 2.8em;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+.device-card.is-technical .card-name a {
+  color: var(--tech-ink, var(--text-primary));
+}
+
+.device-card.is-technical .card-summary {
+  margin-block-start: 0.375rem;
+  padding-inline: 0.5rem;
+  min-block-size: 1.5em;
+  color: var(--tech-ink-2, var(--text-secondary));
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.device-card.is-technical .card-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+  margin-inline: 0.5rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--tech-rule, var(--border-subtle));
+}
+
+.device-card.is-technical .card-price {
+  color: var(--tech-ink, var(--text-primary));
+  font-size: 1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.device-card.is-technical .compare-toggle {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 4rem;
+  min-block-size: 2rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--tech-rule, var(--border-color));
+  border-radius: 999px;
+  background: var(--tech-surface, var(--bg-surface));
+  color: var(--tech-ink-2, var(--text-secondary));
+  font-size: 0.75rem;
+  font-weight: 400;
+  box-shadow: none;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.device-card.is-technical .compare-toggle.active {
+  border-color: var(--tech-ink, var(--text-primary));
+  background: var(--tech-ink, var(--text-primary));
+  color: var(--tech-page, var(--bg-page));
+}
+
+.device-card.is-technical .compare-labels {
+  display: inline-grid;
+  place-items: center;
+}
+
+.device-card.is-technical .compare-label {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  transition: opacity 150ms ease;
+}
+
+.device-card.is-technical .compare-label[data-current="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.device-card.is-technical .compare-label[data-current="true"] {
+  opacity: 1;
+}
+
+.device-card.is-technical .card-surface.layout-list {
+  grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0.875rem 0.75rem;
+  border: 0;
+  border-block-end: 1px solid var(--tech-rule, var(--border-subtle));
+  border-radius: 0;
+  background: transparent;
+}
+
+.device-card.is-technical .card-surface.layout-list .card-media-box {
+  inline-size: 7.5rem;
+}
+
+.device-card.is-technical .card-surface.layout-list .card-media img {
+  inset: 0.5rem;
+  inline-size: calc(100% - 1rem);
+  block-size: calc(100% - 1rem);
+}
+
+.device-card.is-technical .card-surface.layout-list .card-meta,
+.device-card.is-technical .card-surface.layout-list .card-name {
+  margin-block-start: 0;
+  padding-inline: 0;
+}
+
+.device-card.is-technical .card-surface.layout-list .card-name {
+  min-block-size: auto;
+  font-size: 1rem;
+}
+
+.device-card.is-technical .card-surface.layout-list .list-specs {
+  gap: 0.375rem 0.5rem;
+  margin-block-start: 0.25rem;
+}
+
+.device-card.is-technical .card-surface.layout-list .list-specs li {
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--tech-rule, var(--border-subtle));
+  border-radius: 999px;
+  background: var(--tech-tile, var(--bg-surface-muted));
+}
+
+.device-card.is-technical .card-surface.layout-list .list-spec-key {
+  color: var(--tech-ink-3, var(--text-muted));
+}
+
+.device-card.is-technical .card-surface.layout-list .list-spec-val {
+  color: var(--tech-ink, var(--text-primary));
+  font-weight: 400;
+}
+
+.device-card.is-technical .card-surface.layout-list .card-footer {
+  gap: 0.5rem;
+  min-inline-size: 7rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .device-card.is-technical:not(.is-list):hover .card-surface {
+    border-color: var(--tech-ink-3, var(--text-muted));
+    transform: translateY(-2px);
+  }
+
+  .device-card.is-technical:hover .card-media img {
+    transform: scale(1.025);
+  }
+
+  .device-card.is-technical.is-list:hover .card-surface {
+    background: var(--tech-tile, var(--bg-surface-muted));
+    transform: none;
+  }
+
+  .device-card.is-technical .favorite-toggle:hover:not(:disabled):not(.active) {
+    border-color: var(--tech-ink-3, var(--text-muted));
+    color: var(--tech-ink, var(--text-primary));
+  }
+
+  .device-card.is-technical .compare-toggle:hover:not(.active) {
+    border-color: var(--tech-ink-3, var(--text-muted));
+    background: var(--tech-tile, var(--bg-surface-muted));
+    color: var(--tech-ink, var(--text-primary));
+  }
+}
+
+@media (pointer: coarse) {
+  .device-card.is-technical .favorite-toggle {
+    opacity: 1;
+  }
+
+  .device-card.is-technical .compare-toggle {
+    min-block-size: 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-card.is-technical .card-surface,
+  .device-card.is-technical .card-media img,
+  .device-card.is-technical .favorite-toggle,
+  .device-card.is-technical .compare-toggle,
+  .device-card.is-technical .compare-label {
+    transition-property: opacity, color, background-color, border-color;
+  }
+
+  .device-card.is-technical:not(.is-list):hover .card-surface,
+  .device-card.is-technical:hover .card-media img,
+  .device-card.is-technical.is-list:hover .card-surface {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .device-card.is-technical .card-surface,
+  .device-card.is-technical .card-media,
+  .device-card.is-technical .favorite-toggle,
+  .device-card.is-technical .compare-toggle {
+    border-color: ButtonText;
   }
 }
 </style>

@@ -141,7 +141,7 @@ onMounted(() => load())
 
 <style scoped>
 .corrections {
-  color: var(--el-text-color-primary);
+  color: var(--tech-ink, var(--el-text-color-primary));
   container-type: inline-size;
 }
 .toolbar, .line, .meta, .actions, .empty {
@@ -152,7 +152,7 @@ onMounted(() => load())
 }
 .toolbar {
   padding-block: 1rem;
-  color: var(--el-text-color-regular);
+  color: var(--tech-ink-2, var(--el-text-color-regular));
   font-size: 0.875rem;
 }
 .toolbar .el-select {
@@ -172,8 +172,8 @@ onMounted(() => load())
   display: grid;
   gap: 0.875rem;
   padding: clamp(0.875rem, 3cqi, 1.25rem) 0;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  border-top: 1px solid var(--tech-rule, var(--border-subtle));
+  background: var(--tech-surface, var(--bg-surface));
   overflow-wrap: anywhere;
   line-height: 1.6;
 }
@@ -183,10 +183,12 @@ onMounted(() => load())
 .line h3 {
   flex: 1 1 10rem;
   margin: 0;
+  color: var(--tech-ink, inherit);
   font-size: 1.0625rem;
+  font-weight: 500;
 }
 .meta, .diff span, .actions span {
-  color: var(--el-text-color-regular);
+  color: var(--tech-ink-2, var(--el-text-color-regular));
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
@@ -199,15 +201,15 @@ onMounted(() => load())
   gap: 0.625rem;
 }
 .diff > div {
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-muted);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--tech-rule, var(--border-subtle));
+  background: var(--tech-tile, var(--bg-surface-muted));
+  border-radius: 0.625rem;
   padding: 0.65rem 0.875rem;
 }
 .diff .proposal {
-  border-color: color-mix(in srgb, var(--color-selection) 28%, var(--border-subtle));
-  background: var(--color-selection-soft);
-  color: var(--color-selection-strong);
+  border-color: var(--tech-rule-strong, var(--border-color));
+  background: var(--tech-tile-strong, var(--bg-surface-muted));
+  color: var(--tech-ink, var(--text-primary));
 }
 .ticket p {
   margin: 0;
@@ -228,6 +230,34 @@ onMounted(() => load())
 .el-pagination {
   margin-block: 1rem;
   overflow-x: auto;
+}
+.toolbar :deep(.el-select__wrapper) {
+  min-block-size: 2.5rem;
+  border: 1px solid var(--tech-rule, var(--border-subtle));
+  border-radius: 0.625rem;
+  background: var(--tech-tile, var(--bg-surface-muted));
+  box-shadow: none;
+}
+.toolbar :deep(.el-select__selected-item),
+.toolbar :deep(.el-select__placeholder) {
+  color: var(--tech-ink, var(--text-primary));
+  font-size: 0.8125rem;
+}
+.toolbar :deep(.el-button) {
+  border-color: var(--tech-rule, var(--border-subtle));
+  background: var(--tech-surface, var(--bg-surface));
+  color: var(--tech-ink, var(--text-primary));
+}
+.actions :deep(.el-button) {
+  border-color: var(--tech-rule, var(--border-subtle));
+  border-radius: 999px;
+  background: var(--tech-surface, var(--bg-surface));
+  color: var(--tech-ink, var(--text-primary));
+}
+.actions :deep(.el-button--primary) {
+  border-color: var(--tech-ink, var(--text-primary));
+  background: var(--tech-ink, var(--text-primary));
+  color: var(--tech-page, var(--bg-page));
 }
 @container (width < 34rem) {
   .diff {

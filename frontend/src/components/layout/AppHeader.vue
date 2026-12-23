@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import gsap from 'gsap'
 import {
   ArrowDown, Cellphone, Check, EditPen, House, Menu, Moon, Reading, Search as SearchIcon,
   Setting, Sunny, Switch, SwitchButton, Trophy, User
@@ -20,6 +21,10 @@ const route = useRoute()
 const router = useRouter()
 const keyword = ref(normalizeDeviceKeyword(route.query.keyword))
 const scrolled = ref(false)
+const navRef = ref(null)
+const navIndicatorRef = ref(null)
+const hoveredNavPath = ref('')
+const focusedNavPath = ref('')
 const searchWrapRef = ref(null)
 const searchInputRef = ref(null)
 const dropdownOpen = ref(false)
@@ -374,6 +379,87 @@ const links = computed(() => {
   return items
 })
 
+const activeNavPath = computed(() => (
+  links.value.find((link) => link.match(route.path))?.path || ''
+))
+const displayNavPath = computed(() => (
+  hoveredNavPath.value || focusedNavPath.value || activeNavPath.value
+))
+
+let navIndicatorTween = null
+let navResizeObserver = null
+let navIndicatorFrame = null
+
+function syncNavIndicator(animate = true) {
+  const nav = navRef.value
+  const indicator = navIndicatorRef.value
+  const path = displayNavPath.value
+  if (!nav || !indicator || !path) {
+    if (indicator) gsap.set(indicator, { autoAlpha: 0 })
+    return
+  }
+  const target = Array.from(nav.querySelectorAll('[data-nav-path]'))
+    .find((item) => item.dataset.navPath === path)
+  if (!target) {
+    gsap.set(indicator, { autoAlpha: 0 })
+    return
+  }
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const x = target.offsetLeft
+  const width = target.offsetWidth
+
+  if (!animate || reduceMotion) {
+    if (navIndicatorTween) navIndicatorTween.kill()
+    gsap.set(indicator, { x, width, autoAlpha: 1 })
+    return
+  }
+
+  // overwrite 让快速划过多个选项时从当前插值位置继续，不会中途跳回上一项。
+  navIndicatorTween = gsap.to(indicator, {
+    x,
+    width,
+    autoAlpha: 1,
+    duration: 0.52,
+    ease: 'power4.out',
+    overwrite: 'auto'
+  })
+}
+
+function queueNavIndicatorSync(animate = true) {
+  if (navIndicatorFrame !== null) cancelAnimationFrame(navIndicatorFrame)
+  navIndicatorFrame = requestAnimationFrame(() => {
+    navIndicatorFrame = null
+    syncNavIndicator(animate)
+  })
+}
+
+function handleNavResize() {
+  queueNavIndicatorSync(false)
+}
+
+function initNavIndicator() {
+  queueNavIndicatorSync(false)
+  if ('ResizeObserver' in window && navRef.value) {
+    navResizeObserver = new ResizeObserver(handleNavResize)
+    navResizeObserver.observe(navRef.value)
+  }
+  window.addEventListener('resize', handleNavResize)
+  document.fonts?.ready.then(() => queueNavIndicatorSync(false))
+}
+
+function destroyNavIndicator() {
+  if (navIndicatorFrame !== null) cancelAnimationFrame(navIndicatorFrame)
+  if (navIndicatorTween) navIndicatorTween.kill()
+  navResizeObserver?.disconnect()
+  window.removeEventListener('resize', handleNavResize)
+}
+
+watch(displayNavPath, () => queueNavIndicatorSync(true), { flush: 'post' })
+watch(links, () => nextTick(() => queueNavIndicatorSync(false)), { flush: 'post' })
+onMounted(initNavIndicator)
+onBeforeUnmount(destroyNavIndicator)
+
 function handleFormSubmit() {
   if (justSelectedOnEnter) {
     justSelectedOnEnter = false
@@ -409,13 +495,23 @@ function signOut() {
     <a href="#main-content" class="skip-link visually-hidden">跳至主内容</a>
     <div class="header-inner">
       <GlassSurface wide />
-      <nav class="desktop-nav" aria-label="主导航">
+      <nav
+        ref="navRef"
+        class="desktop-nav"
+        aria-label="主导航"
+        @mouseleave="hoveredNavPath = ''"
+      >
+        <span ref="navIndicatorRef" class="nav-indicator" aria-hidden="true"></span>
         <router-link
           v-for="link in links"
           :key="link.path"
           :to="link.path"
+          :data-nav-path="link.path"
           :class="{ active: link.match(route.path), 'is-featured': link.featured }"
           :aria-current="link.match(route.path) ? 'page' : undefined"
+          @mouseenter="hoveredNavPath = link.path"
+          @focus="focusedNavPath = link.path"
+          @blur="focusedNavPath = ''"
         >{{ link.label }}</router-link>
       </nav>
       <el-dropdown
@@ -620,13 +716,13 @@ function signOut() {
   --bg-elevated: #ffffff;
   --border-color: #c8cdd8;
   --border-subtle: #e1e4ea;
-  --text-primary: #1d6f96;
-  --text-secondary: #2f83a8;
-  --text-muted: #5b96b2;
+  --text-primary: #000;
+  --text-secondary: #000;
+  --text-muted: #000;
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-soft: #eff4ff;
-  --color-primary-ink: #1d6f96;
+  --color-primary-ink: #000;
   --color-on-primary: #eaf8ff;
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -639,13 +735,13 @@ function signOut() {
   --bg-elevated: #161922;
   --border-color: #32384b;
   --border-subtle: #222633;
-  --text-primary: #b9e6ff;
-  --text-secondary: #8ed0f0;
-  --text-muted: #65a8cb;
+  --text-primary: #fff;
+  --text-secondary: #fff;
+  --text-muted: #fff;
   --color-primary: #3b82f6;
   --color-primary-hover: #60a5fa;
   --color-primary-soft: rgba(59, 130, 246, 0.14);
-  --color-primary-ink: #7dd3fc;
+  --color-primary-ink: #fff;
   --color-on-primary: #eaf8ff;
 }
 
@@ -663,13 +759,34 @@ function signOut() {
 }
 
 .desktop-nav {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.25rem;
   flex: none;
 }
 
+.nav-indicator {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  z-index: 0;
+  inline-size: 0;
+  block-size: calc(100% - 0.25rem);
+  translate: 0 -50%;
+  border-radius: 2rem;
+  background: linear-gradient(125deg, rgb(255 255 255 / 16%), transparent 75%),
+    color-mix(in srgb, var(--color-selection) 16%, transparent);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 45%), inset 0 0 0 1px var(--color-selection-ring);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform, width;
+}
+
 .desktop-nav a {
+  position: relative;
+  z-index: 1;
   padding: 0.5rem 0.7rem;
   border-radius: 2rem;
   color: var(--header-ink);
@@ -677,7 +794,7 @@ function signOut() {
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) ease;
+  transition: color var(--dur-fast) ease;
 }
 
 .desktop-nav a.active {
@@ -687,12 +804,6 @@ function signOut() {
 .desktop-nav a.is-featured {
   color: light-dark(#c62828, #ff6b6b);
   font-weight: 600;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .desktop-nav a.is-featured:hover {
-    background: light-dark(rgb(198 40 40 / 9%), rgb(255 107 107 / 14%));
-  }
 }
 
 /* 导航和账号菜单都挂在 body 下，只清除这两处弹层的默认底色。 */
@@ -771,7 +882,6 @@ function signOut() {
   background: color-mix(in srgb, var(--color-selection) 15%, transparent);
 }
 
-.desktop-nav a.active,
 .nav-popup :deep(.el-dropdown-menu__item[aria-current]),
 .dropdown-option.active {
   background: linear-gradient(125deg, rgb(255 255 255 / 16%), transparent 75%),
@@ -1045,7 +1155,10 @@ function signOut() {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .desktop-nav a:not(.active):hover,
+  .desktop-nav a:not(.active):hover {
+    color: var(--color-selection-strong);
+  }
+
   .dropdown-option:not(.active):hover {
     background-color: color-mix(in srgb, var(--color-selection) 14%, transparent);
   }

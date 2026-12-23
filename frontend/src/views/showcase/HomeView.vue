@@ -1146,13 +1146,13 @@ onBeforeUnmount(() => {
   --bg-logo-stage: #ffffff;
   --border-color: #c8cdd8;
   --border-subtle: #e1e4ea;
-  --text-primary: #1d6f96;
-  --text-secondary: #2f83a8;
-  --text-muted: #5b96b2;
+  --text-primary: #000;
+  --text-secondary: #000;
+  --text-muted: #000;
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-soft: #eff4ff;
-  --color-primary-ink: #1d6f96;
+  --color-primary-ink: #000;
   --color-on-primary: #eaf8ff;
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -1175,13 +1175,13 @@ onBeforeUnmount(() => {
   --bg-logo-stage: #e4e8f0;
   --border-color: #32384b;
   --border-subtle: #222633;
-  --text-primary: #b9e6ff;
-  --text-secondary: #8ed0f0;
-  --text-muted: #65a8cb;
+  --text-primary: #fff;
+  --text-secondary: #fff;
+  --text-muted: #fff;
   --color-primary: #3b82f6;
   --color-primary-hover: #60a5fa;
   --color-primary-soft: rgba(59, 130, 246, 0.14);
-  --color-primary-ink: #7dd3fc;
+  --color-primary-ink: #fff;
   --color-on-primary: #eaf8ff;
   --shadow-sm: 0 2px 12px rgb(0 0 0 / 34%);
   --shadow-md: 0 22px 54px rgb(0 0 0 / 56%);
@@ -1262,7 +1262,7 @@ onBeforeUnmount(() => {
 }
 
 .hero-seq {
-  color: var(--color-primary);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -1562,7 +1562,7 @@ onBeforeUnmount(() => {
 }
 
 .dock-tab[aria-current="true"] .dock-tab-index {
-  color: var(--color-selection);
+  color: var(--color-selection-strong);
 }
 
 .dock-tab-name {
@@ -1656,7 +1656,7 @@ onBeforeUnmount(() => {
 }
 
 .section-index {
-  color: var(--color-primary);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 700;
@@ -1815,7 +1815,7 @@ onBeforeUnmount(() => {
 }
 
 .rank-pill {
-  color: var(--color-primary);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 700;
@@ -2108,7 +2108,7 @@ onBeforeUnmount(() => {
 
 .latest-rail-wrap :deep(#home-latest)::before {
   content: "04";
-  color: var(--color-primary);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-weight: 700;
@@ -2279,7 +2279,7 @@ onBeforeUnmount(() => {
   border: 1px solid color-mix(in srgb, #0f1115 16%, transparent);
   border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 86%);
-  color: #1d6f96;
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -2480,7 +2480,7 @@ onBeforeUnmount(() => {
   }
 
   .hero-arrow:hover {
-    border-color: var(--color-primary);
+    border-color: var(--text-primary);
     background: var(--color-primary);
     color: var(--color-on-primary);
   }
@@ -2494,7 +2494,7 @@ onBeforeUnmount(() => {
   }
 
   .ruler-cell:hover .ruler-icon {
-    color: var(--color-primary);
+    color: var(--text-primary);
   }
 
   .hot-tab:hover:not(.active) {
@@ -2511,7 +2511,7 @@ onBeforeUnmount(() => {
 
   .rank-compare-btn:hover,
   .sub-compare-btn:hover {
-    border-color: var(--color-primary);
+    border-color: var(--text-primary);
     color: var(--color-primary-ink);
   }
 
@@ -2527,7 +2527,7 @@ onBeforeUnmount(() => {
   }
 
   .brand-card:hover {
-    border-color: var(--color-primary);
+    border-color: var(--text-primary);
     transform: translateY(-2px);
   }
 

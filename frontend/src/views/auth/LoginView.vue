@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { ArrowLeft, Loading, Right, Warning } from '@element-plus/icons-vue'
 import { checkUsername, login } from '../../api/auth.js'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import { setAuth } from '../../utils/auth.js'
 import '../../assets/auth-theme.css'
 
@@ -235,22 +234,11 @@ onBeforeUnmount(() => {
         <router-link to="/" class="auth-back" aria-label="返回首页">
           <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
         </router-link>
-        <div class="auth-status" aria-label="安全连接">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>SECURE / LOCAL</span>
-        </div>
       </div>
 
       <section class="auth-card" aria-labelledby="login-title">
         <header class="auth-head">
-          <div>
-            <p class="auth-kicker">ACCOUNT ( {{ step === 'username' ? '01' : '02' }} )</p>
-            <h1 id="login-title">登录</h1>
-          </div>
-          <div class="auth-dot-tile" aria-hidden="true">
-            <DotMatrixNumber :value="step === 'username' ? '01' : '02'" :dot-size="4" :gap="3" />
-            <span>5 × 7 / LED</span>
-          </div>
+          <h1 id="login-title">登录</h1>
         </header>
 
         <div class="auth-rule" aria-hidden="true"></div>
@@ -267,7 +255,6 @@ onBeforeUnmount(() => {
           <el-form-item prop="username" class="auth-field">
             <div class="auth-label-row">
               <label for="login-username">用户名</label>
-              <span>ID</span>
             </div>
             <div
               class="username-input-wrap"
@@ -350,7 +337,6 @@ onBeforeUnmount(() => {
 
                 <div class="remember-row">
                   <el-checkbox v-model="remember">7 天内免登录</el-checkbox>
-                  <span class="mono-note">SESSION / 7D</span>
                 </div>
 
                 <el-alert
@@ -379,16 +365,10 @@ onBeforeUnmount(() => {
         </el-form>
 
         <div class="auth-switch">
-          <span class="auth-switch-index">( 02 )</span>
           <span>还没有账号？</span>
           <router-link to="/register" class="auth-link">创建账号</router-link>
         </div>
       </section>
-
-      <footer class="auth-footer">
-        <span>ENCRYPTED CHANNEL</span>
-        <span>V.01</span>
-      </footer>
     </div>
   </main>
 </template>

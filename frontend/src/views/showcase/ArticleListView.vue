@@ -5,7 +5,6 @@ import { Search } from '@element-plus/icons-vue'
 import { pageArticles } from '../../api/article.js'
 import { theme } from '../../utils/theme.js'
 import ArticleCard from '../../components/article/ArticleCard.vue'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import '../../assets/technical-theme.css'
 
 const TABS = [
@@ -122,14 +121,7 @@ function onPageChange(value) {
   <div class="technical-page article-list-page page-enter" :class="{ 'is-dark': theme === 'dark' }">
     <div class="article-container">
       <header class="article-head" data-enter>
-        <div>
-          <p class="tech-kicker">EDITORIAL / 01</p>
-          <h1>评测资讯</h1>
-        </div>
-        <div class="tech-dot-tile" aria-hidden="true">
-          <DotMatrixNumber :dot-size="3" :gap="2" />
-          <span>5 × 7</span>
-        </div>
+        <h1>评测资讯</h1>
       </header>
 
       <section class="article-toolbar" aria-label="文章筛选" data-enter>
@@ -145,11 +137,10 @@ function onPageChange(value) {
               @click="selectCategory(tab.value)"
             >{{ tab.label }}</button>
           </div>
-          <span class="result-count">TOTAL {{ String(total).padStart(2, '0') }}</span>
+          <span class="result-count">共 {{ total }} 篇</span>
         </div>
         <div class="toolbar-secondary">
           <div class="sort-tabs" role="group" aria-label="排序方式">
-            <span class="toolbar-label">SORT</span>
             <button
               v-for="item in SORTS"
               :key="item.value"
@@ -239,16 +230,6 @@ function onPageChange(value) {
   flex-wrap: wrap;
 }
 
-.tech-kicker {
-  margin: 0 0 0.5rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
 .article-head h1 {
   margin: 0;
   color: var(--tech-ink);
@@ -256,25 +237,6 @@ function onPageChange(value) {
   font-weight: 300;
   letter-spacing: 0;
   line-height: 1.15;
-}
-
-.tech-dot-tile {
-  display: grid;
-  place-items: center;
-  gap: 0.375rem;
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
-  padding: 0.625rem;
-  border-radius: 1.125rem;
-  background: var(--tech-tile);
-}
-
-.tech-dot-tile > span {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.08em;
-  line-height: 1;
 }
 
 .article-toolbar {
@@ -337,13 +299,10 @@ function onPageChange(value) {
   outline-offset: 2px;
 }
 
-.result-count,
-.toolbar-label {
+.result-count {
   color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
@@ -354,10 +313,6 @@ function onPageChange(value) {
 
 .sort-tabs {
   flex: none;
-}
-
-.toolbar-label {
-  margin-inline-end: 0.25rem;
 }
 
 .sort-button {
@@ -515,11 +470,6 @@ function onPageChange(value) {
 @media (max-width: 40rem) {
   .article-list-page {
     padding: 1.25rem 0.75rem 2.5rem;
-  }
-
-  .tech-dot-tile {
-    inline-size: 4rem;
-    block-size: 4rem;
   }
 
   .article-toolbar {

@@ -7,7 +7,6 @@ import { getProfile, updatePassword, updateProfile } from '../../api/auth.js'
 import { pageFavorites, removeFavorite } from '../../api/favorite.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import CorrectionList from '../../components/device/CorrectionList.vue'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import { clearAuth, formatRoleLabel, getToken, isAdmin, updateAuthUserInfo } from '../../utils/auth.js'
 import { favoriteMutationSeq, setCachedFavorite } from '../../utils/favorite.js'
 import { clearRecentViews, recentViews } from '../../utils/recentViews.js'
@@ -309,14 +308,7 @@ onBeforeUnmount(() => {
   <div class="technical-page mine-page page-enter" :class="{ 'is-dark': theme === 'dark' }">
     <div class="mine-container">
       <header class="mine-head" data-enter>
-        <div>
-          <p class="tech-kicker">PROFILE / 02</p>
-          <h1>我的</h1>
-        </div>
-        <div class="tech-dot-tile" aria-hidden="true">
-          <DotMatrixNumber :dot-size="3" :gap="2" />
-          <span>5 × 7</span>
-        </div>
+        <h1>我的</h1>
       </header>
 
       <section class="account-panel" aria-labelledby="account-title" data-enter v-loading="profileLoading">
@@ -430,13 +422,11 @@ onBeforeUnmount(() => {
 
       <nav class="quick-links" aria-label="快捷入口" data-enter>
         <router-link to="/creator" class="quick-link">
-          <span class="quick-link-code">CREATOR / 01</span>
           <el-icon aria-hidden="true"><EditPen /></el-icon>
           <strong>创作中心</strong>
           <el-icon class="quick-link-arrow" aria-hidden="true"><ArrowRight /></el-icon>
         </router-link>
         <router-link v-if="isAdmin" to="/admin" class="quick-link">
-          <span class="quick-link-code">ADMIN / 02</span>
           <el-icon aria-hidden="true"><Setting /></el-icon>
           <strong>后台管理</strong>
           <el-icon class="quick-link-arrow" aria-hidden="true"><ArrowRight /></el-icon>
@@ -509,7 +499,7 @@ onBeforeUnmount(() => {
       >
         <div class="section-heading">
           <h2>我的收藏</h2>
-          <span v-if="!favoritesFailed">TOTAL {{ String(total).padStart(2, '0') }}</span>
+          <span v-if="!favoritesFailed">{{ total }} 台设备</span>
         </div>
         <div v-loading="favoritesLoading" class="favorites-content">
           <div v-if="favoritesFailed" class="empty-state" role="status">
@@ -703,16 +693,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.tech-kicker {
-  margin: 0 0 0.5rem;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-  text-transform: uppercase;
-}
-
 .mine-head h1 {
   margin: 0;
   color: var(--tech-ink);
@@ -720,25 +700,6 @@ onBeforeUnmount(() => {
   font-weight: 300;
   letter-spacing: 0;
   line-height: 1.15;
-}
-
-.tech-dot-tile {
-  display: grid;
-  place-items: center;
-  gap: 0.375rem;
-  inline-size: 4.5rem;
-  block-size: 4.5rem;
-  padding: 0.625rem;
-  border-radius: 1.125rem;
-  background: var(--tech-tile);
-}
-
-.tech-dot-tile > span {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.08em;
-  line-height: 1;
 }
 
 .account-panel {
@@ -909,7 +870,7 @@ onBeforeUnmount(() => {
 
 .quick-link {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.625rem;
   min-inline-size: 0;
@@ -920,14 +881,6 @@ onBeforeUnmount(() => {
   color: var(--tech-ink);
   text-decoration: none;
   transition: border-color 160ms ease, background-color 160ms ease, transform 140ms var(--ease-out);
-}
-
-.quick-link-code {
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
 }
 
 .quick-link strong {
@@ -1001,10 +954,8 @@ onBeforeUnmount(() => {
 
 .section-heading span {
   color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.5625rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
 }
 
 .favorites-content {
@@ -1253,11 +1204,6 @@ onBeforeUnmount(() => {
 @media (max-width: 40rem) {
   .mine-page {
     padding: 1.25rem 0.75rem 2.5rem;
-  }
-
-  .tech-dot-tile {
-    inline-size: 4rem;
-    block-size: 4rem;
   }
 
   .account-panel {

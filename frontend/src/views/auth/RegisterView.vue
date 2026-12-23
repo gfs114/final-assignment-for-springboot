@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import { ArrowLeft, Loading, Right } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { register } from '../../api/auth.js'
-import DotMatrixNumber from '../../components/auth/DotMatrixNumber.vue'
 import '../../assets/auth-theme.css'
 
 const router = useRouter()
@@ -85,22 +84,11 @@ async function submitRegister() {
         <router-link to="/" class="auth-back" aria-label="返回首页">
           <el-icon aria-hidden="true"><ArrowLeft /></el-icon>
         </router-link>
-        <div class="auth-status" aria-label="安全连接">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span>SECURE / LOCAL</span>
-        </div>
       </div>
 
       <section class="auth-card" aria-labelledby="register-title" data-enter>
         <header class="auth-head">
-          <div>
-            <p class="auth-kicker">NEW ACCOUNT ( 02 )</p>
-            <h1 id="register-title">注册</h1>
-          </div>
-          <div class="auth-dot-tile" aria-hidden="true">
-            <DotMatrixNumber :dot-size="4" :gap="3" />
-            <span>5 × 7 / LED</span>
-          </div>
+          <h1 id="register-title">注册</h1>
         </header>
 
         <div class="auth-rule" aria-hidden="true"></div>
@@ -117,7 +105,6 @@ async function submitRegister() {
           <el-form-item prop="username" class="auth-field">
             <div class="auth-label-row">
               <label for="register-username">用户名</label>
-              <span>ID</span>
             </div>
             <el-input
               id="register-username"
@@ -133,7 +120,6 @@ async function submitRegister() {
           <el-form-item prop="nickname" class="auth-field">
             <div class="auth-label-row">
               <label for="register-nickname">昵称</label>
-              <span>NAME</span>
             </div>
             <el-input
               id="register-nickname"
@@ -148,7 +134,6 @@ async function submitRegister() {
           <el-form-item prop="email" class="auth-field">
             <div class="auth-label-row">
               <label for="register-email">邮箱</label>
-              <span>MAIL / OPTIONAL</span>
             </div>
             <el-input
               id="register-email"
@@ -164,7 +149,6 @@ async function submitRegister() {
           <el-form-item prop="password" class="auth-field">
             <div class="auth-label-row">
               <label for="register-password">密码</label>
-              <span>KEY</span>
             </div>
             <el-input
               id="register-password"
@@ -181,7 +165,6 @@ async function submitRegister() {
           <el-form-item prop="confirmPassword" class="auth-field">
             <div class="auth-label-row">
               <label for="register-confirm-password">确认密码</label>
-              <span>VERIFY</span>
             </div>
             <el-input
               id="register-confirm-password"
@@ -208,16 +191,10 @@ async function submitRegister() {
         </el-form>
 
         <div class="auth-switch">
-          <span class="auth-switch-index">( 01 )</span>
           <span>已有账号？</span>
           <router-link to="/login" class="auth-link">返回登录</router-link>
         </div>
       </section>
-
-      <footer class="auth-footer">
-        <span>ENCRYPTED CHANNEL</span>
-        <span>V.02</span>
-      </footer>
     </div>
   </main>
 </template>

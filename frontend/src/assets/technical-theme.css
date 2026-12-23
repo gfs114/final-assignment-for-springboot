@@ -15,8 +15,6 @@
   --tech-warn: #a15c07;
   --tech-font-cn: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --tech-font-mono: "Geist Mono", "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
-  --auth-ink: var(--tech-ink);
-  --auth-dot-off: var(--tech-rule);
   --el-color-primary: var(--tech-ink);
   --el-color-white: var(--tech-page);
   --el-bg-color: var(--tech-surface);

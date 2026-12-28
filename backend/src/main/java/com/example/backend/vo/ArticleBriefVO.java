@@ -23,6 +23,7 @@ public class ArticleBriefVO {
     private String authorRole;
     private Integer viewCount;
     private Integer status;
+    private Boolean creatorManaged;
     private String reviewReason;
     private LocalDateTime submittedAt;
     private Long reviewedBy;

@@ -11,6 +11,14 @@ import java.util.List;
 @Mapper
 public interface UserMapper extends BaseMapper<User> {
 
+    // 使用当前读，不能沿用鉴权或查询操作人时建立的旧事务快照。
+    @Select("""
+            SELECT u.id FROM user_roles ur JOIN users u ON u.id = ur.user_id
+            WHERE ur.role_id = #{roleId} AND u.deleted = 0 AND u.status = 1
+            ORDER BY u.id FOR UPDATE
+            """)
+    List<Long> lockEnabledAdminIds(@Param("roleId") Long roleId);
+
     @Select("SELECT r.role_code FROM roles r INNER JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = #{userId}")
     List<String> findRoleCodesByUserId(@Param("userId") Long userId);
 

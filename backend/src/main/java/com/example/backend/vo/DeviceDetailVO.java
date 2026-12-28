@@ -17,6 +17,8 @@ import java.util.Map;
 @EqualsAndHashCode(callSuper = true)
 public class DeviceDetailVO extends DeviceBriefVO {
 
+    private Long editVersion;
+
     private Map<String, String> specs = new LinkedHashMap<>();
     /** 分组完整技术规格（未收录外部详细参数的机型为 null）。 */
     private DeviceDetailSpecsVO detailSpecs;

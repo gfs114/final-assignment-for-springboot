@@ -1,6 +1,7 @@
 package com.example.backend;
 
 import com.example.backend.util.RedisUtils;
+import com.example.backend.service.DeviceService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,9 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -39,6 +43,9 @@ class AdminAnalyticsAndFavoriteHeatIntegrationTest extends SessionIntegrationSup
     @Autowired
     private RedisUtils redisUtils;
 
+    @Autowired
+    private DeviceService deviceService;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final List<Long> createdDeviceIds = new ArrayList<>();
     private String adminToken;
@@ -56,6 +63,10 @@ class AdminAnalyticsAndFavoriteHeatIntegrationTest extends SessionIntegrationSup
     void tearDown() {
         for (Long id : createdDeviceIds) {
             String member = String.valueOf(id);
+            redisUtils.deleteByPattern("device:heat-state:" + member + ":*");
+            redisUtils.delete("device:id:" + member);
+            redisUtils.delete("device:slug:" + jdbcTemplate.queryForObject(
+                    "SELECT slug FROM devices WHERE id=?", String.class, id));
             redisUtils.zRemove("device:hot:all", member);
             redisUtils.zRemove("device:hot:phones", member);
             redisUtils.zRemove("device:hot:tablets", member);
@@ -93,6 +104,102 @@ class AdminAnalyticsAndFavoriteHeatIntegrationTest extends SessionIntegrationSup
                 .andReturn();
         return trackToken(objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("data").path("token").asText());
+    }
+
+    @Test
+    void noOpAndConflictingFavoritesLeaveNoVersionRows() throws Exception {
+        long id = insertTestDevice("phones", 999, 0);
+        for (long target : List.of(id, Long.MAX_VALUE)) {
+            mockMvc.perform(delete("/api/user/favorites/" + target)
+                            .header("Authorization", "Bearer " + userToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.changed").value(false))
+                    .andExpect(jsonPath("$.data.version").value(0));
+        }
+        mockMvc.perform(post("/api/user/favorites/" + id).param("expectedVersion", "7")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.conflict").value(true));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM user_favorite_versions WHERE user_id=? AND device_id IN (?,?)",
+                Integer.class, userId, id, Long.MAX_VALUE));
+    }
+
+    @Test
+    void concurrentHeatChangesKeepBothRankingsConsistent() throws Exception {
+        long id = insertTestDevice("phones", 999, 0);
+        var pool = Executors.newFixedThreadPool(6);
+        try {
+            // 20 位用户分别贡献 3 分，同时撤销这 20 笔收藏并发起 60 次浏览。
+            for (long user = 1; user <= 20; user++) {
+                deviceService.syncFavoriteHeatAfterCommit(id, "phones", user, 1, true);
+            }
+            List<CompletableFuture<Void>> tasks = new ArrayList<>();
+            for (int n = 0; n < 80; n++) {
+                long user = n + 1L;
+                tasks.add(CompletableFuture.runAsync(() -> {
+                    if (user <= 20) {
+                        deviceService.syncFavoriteHeatAfterCommit(id, "phones", user, 2, false);
+                    } else {
+                        deviceService.getDetailById(id);
+                    }
+                }, pool));
+            }
+            CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new)).get(15, TimeUnit.SECONDS);
+            assertEquals(60.0, redisUtils.zScore("device:hot:all", String.valueOf(id)));
+            assertEquals(60.0, redisUtils.zScore("device:hot:phones", String.valueOf(id)));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void lostRankingAndHistoricalFavoritesCannotConsumeOtherContributions() {
+        long id = insertTestDevice("phones", 999, 0);
+        String member = String.valueOf(id);
+        deviceService.syncFavoriteHeatAfterCommit(id, "phones", userId, 1, true);
+        redisUtils.zRemove("device:hot:phones", member);
+        deviceService.getDetailById(id);
+        deviceService.syncFavoriteHeatAfterCommit(id, "phones", userId + 1, 1, true);
+        // 其他用户的历史取消、同一用户迟到的添加回调都应忽略。
+        deviceService.syncFavoriteHeatAfterCommit(id, "phones", userId + 2, 2, false);
+        deviceService.syncFavoriteHeatAfterCommit(id, "phones", userId, 2, false);
+        deviceService.syncFavoriteHeatAfterCommit(id, "phones", userId, 1, true);
+        for (String board : List.of("all", "phones")) {
+            assertEquals(4.0, redisUtils.zScore("device:hot:" + board, member));
+        }
+    }
+
+    @Test
+    void staleDetailCannotOverwriteEitherCacheKeyAfterInvalidation() {
+        long id = insertTestDevice("phones", 999, 0);
+        var detail = deviceService.getDetailById(id);
+        String byId = "device:id:" + id;
+        String bySlug = "device:slug:" + detail.getSlug();
+        String revision = redisUtils.catalogRevision();
+        assertNotNull(revision);
+        assertNotNull(redisUtils.get(bySlug));
+        deviceService.evictDeviceCachesAfterCommit();
+        assertFalse(redisUtils.fillCatalog(revision, detail, 60, byId, bySlug));
+        assertNull(redisUtils.get(byId));
+        assertNull(redisUtils.get(bySlug));
+        deviceService.getDetailBySlug(detail.getSlug());
+        assertFalse(redisUtils.fillCatalog(revision, "过期值", 60, byId, bySlug));
+        assertEquals(detail.getClass(), redisUtils.get(byId).getClass());
+        assertEquals(detail.getClass(), redisUtils.get(bySlug).getClass());
+    }
+
+    @Test
+    void publicRankingDistinguishesReleaseFallback() throws Exception {
+        long id = insertTestDevice("phones", 999, 0);
+        redisUtils.delete("device:hot:phones");
+        mockMvc.perform(get("/api/devices/hot").param("category", "phones").param("limit", "2"))
+                .andExpect(jsonPath("$.data[0].realHeat").value(false));
+        deviceService.getDetailById(id);
+        mockMvc.perform(get("/api/devices/hot").param("category", "phones").param("limit", "2"))
+                .andExpect(jsonPath("$.data[0].id").value(id))
+                .andExpect(jsonPath("$.data[0].realHeat").value(true))
+                .andExpect(jsonPath("$.data[1].realHeat").value(false));
     }
 
     @Test

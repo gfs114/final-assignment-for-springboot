@@ -83,6 +83,14 @@
     {
       "name": "17-创作中心",
       "description": "面向全站已登录用户（普通用户/认证测评人/管理员）的评测草稿、投稿送审、撤回、下架重编与封面上传接口"
+    },
+    {
+      "name": "18-后台-知识库管理",
+      "description": "管理员专属 RAG 自定义知识文档增删改查、文件导入、召回测试与索引重建（ROLE_ADMIN）"
+    },
+    {
+      "name": "19-后台-日志管理",
+      "description": "管理员全站操作审计日志多维分页检索、模块概览与按天清理（ROLE_ADMIN）"
     }
   ],
   "paths": {
@@ -826,7 +834,7 @@
           "05-设备展示与对比"
         ],
         "summary": "获取热门关注设备榜",
-        "description": "公开接口。从 Redis ZSet `device:hot:{category|all}` 读取热门设备，冷启动不足时自动按最新机型补足。",
+        "description": "公开接口。从 Redis ZSet `device:hot:{category|all}` 读取热门设备，真实排名项 realHeat 为 true。热度不足或缓存不可用时按发布时间补足，补齐项 realHeat 为 false，不参与排名。",
         "operationId": "deviceGetHot",
         "security": [],
         "parameters": [
@@ -1357,7 +1365,7 @@
           "08-后台-设备管理"
         ],
         "summary": "修改设备（含 SKU 配置）",
-        "description": "需管理员权限（ROLE_ADMIN）。全量更新设备字段及 SKU 配置，并清理旧新单条缓存与统计缓存。",
+        "description": "需管理员权限（ROLE_ADMIN）。全量更新设备字段及 SKU 配置，并清理旧新单条缓存与统计缓存。必须提交管理端详情中的 editVersion。版本已变化时返回 409，重新读取并核对后再提交。",
         "operationId": "adminUpdateDevice",
         "security": [
           {
@@ -1382,7 +1390,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeviceSaveDTO"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DeviceSaveDTO"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "editVersion"
+                    ]
+                  }
+                ]
               }
             }
           }
@@ -1409,6 +1427,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundResponse"
+          },
+          "409": {
+            "description": "数据或版本已变化，请重新加载",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                }
+              }
+            }
           }
         }
       },
@@ -1806,13 +1834,15 @@
           {
             "name": "status",
             "in": "query",
-            "description": "状态筛选：0草稿 / 1已发布 / 2待审核 / 3已退回",
+            "description": "文章状态，0 草稿、1 已发布、2 待审核、3 已退回",
             "required": false,
             "schema": {
               "type": "integer",
               "enum": [
                 0,
-                1
+                1,
+                2,
+                3
               ],
               "minimum": 0,
               "maximum": 3
@@ -1907,7 +1937,7 @@
           "10-后台-资讯管理"
         ],
         "summary": "修改文章",
-        "description": "需管理员权限（ROLE_ADMIN）。修改文章内容、关联设备或切换草稿/发布状态。",
+        "description": "需管理员权限（ROLE_ADMIN）。仅允许编辑后台自建文章。创作中心稿件由作者修改后提交审核。",
         "operationId": "adminUpdateArticle",
         "security": [
           {
@@ -1959,6 +1989,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFoundResponse"
+          },
+          "409": {
+            "description": "稿件来源或状态不允许此操作，请刷新后重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultError"
+                }
+              }
+            }
           }
         }
       },
@@ -2686,7 +2726,7 @@
           "10-后台-资讯管理"
         ],
         "summary": "批量切换文章发布状态",
-        "description": "同一事务中批量更新最多 100 篇文章的状态（0 草稿 / 1 已发布）并清理关联设备缓存。",
+        "description": "需管理员权限（ROLE_ADMIN）。同一事务最多操作 100 篇。创作中心稿件只允许从已发布改为草稿，混选不允许的状态时整批拒绝。",
         "security": [
           {
             "BearerAuth": []
@@ -2725,6 +2765,16 @@
           },
           "403": {
             "description": "无管理员权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "稿件来源或状态不允许此操作，请刷新后重试",
             "content": {
               "application/json": {
                 "schema": {
@@ -3384,6 +3434,16 @@
           },
           "403": {
             "$ref": "#/components/responses/ForbiddenResponse"
+          },
+          "409": {
+            "description": "配置已变化，请保留草稿并重新核对。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                }
+              }
+            }
           }
         }
       }
@@ -4150,7 +4210,7 @@
             }
           },
           "409": {
-            "description": "稿件已处理、已撤回或关联设备已下架",
+            "description": "数据或版本已变化，请重新加载",
             "content": {
               "application/json": {
                 "schema": {
@@ -4159,7 +4219,8 @@
               }
             }
           }
-        }
+        },
+        "description": "必须提交管理端详情中的 submissionVersion。版本已变化时返回 409，重新读取并核对后再提交。"
       }
     },
     "/api/admin/articles/review-logs": {
@@ -4204,6 +4265,748 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/admin/ai/logs": {
+      "get": {
+        "tags": [
+          "07-后台-仪表盘"
+        ],
+        "summary": "获取最近 AI 配置与知识库变更审计日志",
+        "operationId": "adminListAiAuditLogs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAiAuditLogList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/summary": {
+      "get": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "获取知识库概览统计",
+        "operationId": "adminKnowledgeSummary",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeSummaryVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/docs": {
+      "get": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "分页检索知识库文档",
+        "operationId": "adminKnowledgePageDocs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "enabled",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageAdminKnowledgeDocVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "新建知识库文档",
+        "operationId": "adminKnowledgeCreateDoc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminKnowledgeDocSaveDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "保存成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeDocVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/docs/{id}": {
+      "get": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "获取知识库文档详情",
+        "operationId": "adminKnowledgeGetDoc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeDocVO"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "更新知识库文档",
+        "operationId": "adminKnowledgeUpdateDoc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminKnowledgeDocSaveDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "更新成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeDocVO"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "逻辑删除知识库文档",
+        "operationId": "adminKnowledgeDeleteDoc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultVoid"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/docs/import": {
+      "post": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "导入 Markdown/TXT 文档到知识库",
+        "operationId": "adminKnowledgeImportDoc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "category": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "导入成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeDocVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/docs/{id}/status": {
+      "put": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "启用或停用知识库文档",
+        "operationId": "adminKnowledgeToggleStatus",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminKnowledgeStatusDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "切换成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeDocVO"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundResponse"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/search-test": {
+      "post": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "执行 RAG 实时召回测试",
+        "operationId": "adminKnowledgeSearchTest",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminKnowledgeSearchDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "召回测试完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminKnowledgeSearchVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/knowledge/rebuild": {
+      "post": {
+        "tags": [
+          "18-后台-知识库管理"
+        ],
+        "summary": "手动重建知识库索引",
+        "operationId": "adminKnowledgeRebuild",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "索引重建完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAiRagRebuildVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/logs": {
+      "get": {
+        "tags": [
+          "19-后台-日志管理"
+        ],
+        "summary": "分页检索全站操作审计日志",
+        "operationId": "adminListLogs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "pageNum",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "targetType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultPageAdminLogVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/logs/summary": {
+      "get": {
+        "tags": [
+          "19-后台-日志管理"
+        ],
+        "summary": "获取审计日志概览统计",
+        "operationId": "adminLogSummary",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultAdminLogSummaryVO"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
+          }
+        }
+      }
+    },
+    "/api/admin/logs/cleanup": {
+      "delete": {
+        "tags": [
+          "19-后台-日志管理"
+        ],
+        "summary": "按保留天数清理历史审计日志",
+        "operationId": "adminCleanupLogs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "keepDays",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 7,
+              "maximum": 3650,
+              "default": 90
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "清理完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonResultLogCleanupMap"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenResponse"
           }
         }
       }
@@ -4642,6 +5445,12 @@
             "items": {
               "$ref": "#/components/schemas/DeviceSkuSaveDTO"
             }
+          },
+          "editVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "设备编辑版本，更新时必须使用管理端详情返回的值，新增时省略"
           }
         }
       },
@@ -5009,6 +5818,11 @@
             "type": "boolean",
             "nullable": true,
             "description": "当前登录用户是否已收藏（未登录时为 null）"
+          },
+          "realHeat": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "仅热门设备接口返回来源标记，true 表示真实热度，false 表示按发布时间补齐。"
           }
         }
       },
@@ -5154,6 +5968,12 @@
             ],
             "nullable": true,
             "description": "分组完整技术规格（未收录外部详细参数的机型为 null）"
+          },
+          "editVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "设备编辑版本，更新时必须使用管理端详情返回的值，新增时省略"
           }
         }
       },
@@ -5274,7 +6094,9 @@
             "type": "integer",
             "enum": [
               0,
-              1
+              1,
+              2,
+              3
             ],
             "description": "发布状态：0草稿 / 1已发布 / 2待审核 / 3已退回"
           },
@@ -5347,6 +6169,10 @@
             ],
             "format": "date-time",
             "description": "最后更新时间"
+          },
+          "creatorManaged": {
+            "type": "boolean",
+            "description": "由创作中心管理，须经审校发布。仅后台自建文章允许直接编辑或上架。"
           }
         }
       },
@@ -5387,7 +6213,9 @@
             "type": "integer",
             "enum": [
               0,
-              1
+              1,
+              2,
+              3
             ]
           },
           "createdAt": {
@@ -5413,6 +6241,16 @@
             "$ref": "#/components/schemas/ArticleAdjacentVO",
             "nullable": true,
             "description": "按发布时间排序的下一篇已发布文章，无则为 null"
+          },
+          "creatorManaged": {
+            "type": "boolean",
+            "description": "由创作中心管理，须经审校发布。仅后台自建文章允许直接编辑或上架。"
+          },
+          "submissionVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "每次重新送审都会递增，审核时必须原样提交本次预览返回的值"
           }
         }
       },
@@ -6625,7 +7463,8 @@
           "ragDocumentCount",
           "ragUpdatedAt",
           "configUpdatedAt",
-          "syncStatus"
+          "syncStatus",
+          "configVersion"
         ],
         "properties": {
           "activeProvider": {
@@ -6709,6 +7548,21 @@
               "PENDING_SYNC"
             ],
             "description": "配置同步状态：SYNCED（常规查询）/ APPLIED（已生效）/ CONFLICT（并发冲突已回同步权威引擎）/ PENDING_SYNC（本节点生效待同步 Redis）"
+          },
+          "configVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "编辑前读取的配置版本。尚未保存时为 0，刷新状态不得替换未提交草稿的版本。"
+          },
+          "openaiApiProtocol": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "responses",
+              "anthropic"
+            ],
+            "default": "chat"
           }
         }
       },
@@ -6721,7 +7575,8 @@
           "ollamaModel",
           "rateLimitPerMinute",
           "memoryMaxMessages",
-          "memoryTtlMinutes"
+          "memoryTtlMinutes",
+          "configVersion"
         ],
         "properties": {
           "openaiBaseUrl": {
@@ -6731,7 +7586,7 @@
           "openaiApiKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "留空且 clearOpenaiApiKey=false 时保留现有密钥"
+            "description": "地址相同且 clearOpenaiApiKey=false 时留空保留密钥。更换协议、主机、有效端口或路径时，已有密钥须重新填写或显式清空。"
           },
           "clearOpenaiApiKey": {
             "type": "boolean",
@@ -6772,6 +7627,21 @@
             "format": "int64",
             "minimum": 5,
             "maximum": 1440
+          },
+          "configVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "编辑前读取的配置版本。尚未保存时为 0，刷新状态不得替换未提交草稿的版本。"
+          },
+          "openaiApiProtocol": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "responses",
+              "anthropic"
+            ],
+            "default": "chat"
           }
         }
       },
@@ -6784,7 +7654,37 @@
               "",
               "openai",
               "ollama"
-            ]
+            ],
+            "description": "模型提供方，留空检测当前生效引擎"
+          },
+          "baseUrl": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "临时试测接口地址"
+          },
+          "apiProtocol": {
+            "type": "string",
+            "enum": [
+              "",
+              "chat",
+              "responses",
+              "anthropic"
+            ],
+            "description": "在线接口协议"
+          },
+          "apiKey": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "临时试测 API Key"
+          },
+          "clearOpenaiApiKey": {
+            "type": "boolean",
+            "description": "是否按清空已存密钥状态试测"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "临时试测模型名称"
           }
         }
       },
@@ -6840,11 +7740,21 @@
           "apiKey": {
             "type": "string",
             "maxLength": 256,
-            "description": "可选临时密钥，留空且 clearOpenaiApiKey=false 时回退已保存密钥"
+            "description": "临时密钥不落库。仅地址与当前配置一致且 clearOpenaiApiKey=false 时可留空复用已配置密钥，其他地址必须提供临时密钥。"
           },
           "clearOpenaiApiKey": {
             "type": "boolean",
             "default": false
+          },
+          "apiProtocol": {
+            "type": "string",
+            "enum": [
+              "",
+              "chat",
+              "responses",
+              "anthropic"
+            ],
+            "description": "在线接口协议"
           }
         }
       },
@@ -7024,19 +7934,32 @@
         "properties": {
           "id": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "minimum": 1
           },
           "slug": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^(?!(?:hot|compare|page|stats|id)$)[a-z0-9-]+$"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "brand": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "phones",
+              "tablets",
+              "laptops",
+              "headphones",
+              "mobile-socs",
+              "cpus",
+              "gpus"
+            ]
           },
           "price": {
             "type": "string",
@@ -7080,13 +8003,17 @@
             "nullable": true
           },
           "requiresLogin": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "收藏、取消收藏和参数纠错为 true，加入对比和跳转详情为 false。"
           },
           "devices": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AiDeviceCardVO"
-            }
+            },
+            "minItems": 1,
+            "maxItems": 4,
+            "description": "加入对比允许 1 至 4 台同品类设备，其他操作仅允许 1 台，设备 ID 和 slug 不重复。"
           }
         }
       },
@@ -7179,7 +8106,9 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/AiDeviceCardVO"
-                }
+                },
+                "minItems": 1,
+                "maxItems": 6
               }
             }
           },
@@ -7200,7 +8129,9 @@
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/AiPendingActionVO"
-                }
+                },
+                "minItems": 1,
+                "maxItems": 3
               }
             }
           },
@@ -7417,7 +8348,8 @@
       "ArticleReviewDTO": {
         "type": "object",
         "required": [
-          "approved"
+          "approved",
+          "submissionVersion"
         ],
         "properties": {
           "approved": {
@@ -7431,6 +8363,12 @@
             ],
             "maxLength": 500,
             "description": "审核意见（退回时必填）"
+          },
+          "submissionVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "每次重新送审都会递增，审核时必须原样提交本次预览返回的值"
           }
         }
       },
@@ -7571,6 +8509,505 @@
           },
           "data": {
             "$ref": "#/components/schemas/PageArticleReviewLogVO"
+          }
+        }
+      },
+      "AiAuditLogVO": {
+        "type": "object",
+        "properties": {
+          "logId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "operatorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "operatorNickname": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AdminKnowledgeDocSaveDTO": {
+        "type": "object",
+        "required": [
+          "title",
+          "category",
+          "content"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "tags": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 60000
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "AdminKnowledgeStatusDTO": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminKnowledgeSearchDTO": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "topK": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "default": 5
+          }
+        }
+      },
+      "AdminKnowledgeDocVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          },
+          "sourceFilename": {
+            "type": "string",
+            "nullable": true
+          },
+          "content": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "charCount": {
+            "type": "integer"
+          },
+          "chunkCount": {
+            "type": "integer"
+          },
+          "updatedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedByNickname": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AdminKnowledgeSummaryVO": {
+        "type": "object",
+        "properties": {
+          "totalDocs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "enabledDocs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "disabledDocs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "publishedArticleCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "indexedChunkCount": {
+            "type": "integer"
+          },
+          "ragMode": {
+            "type": "string"
+          },
+          "activeProvider": {
+            "type": "string"
+          },
+          "indexInitialized": {
+            "type": "boolean"
+          },
+          "indexUpdatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "categoryCounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AdminKnowledgeSearchVO": {
+        "type": "object",
+        "properties": {
+          "ragMode": {
+            "type": "string"
+          },
+          "activeProvider": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "indexedChunkCount": {
+            "type": "integer"
+          },
+          "hits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "sourceType": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "matchType": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AdminLogVO": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "operatorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "operatorUsername": {
+            "type": "string"
+          },
+          "operatorNickname": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "targetSummary": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AdminLogSummaryVO": {
+        "type": "object",
+        "properties": {
+          "totalCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "todayCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "activeOperatorCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "moduleCounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "targetType": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "JsonResultAiAuditLogList": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiAuditLogVO"
+            }
+          }
+        }
+      },
+      "JsonResultAdminKnowledgeSummaryVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AdminKnowledgeSummaryVO"
+          }
+        }
+      },
+      "JsonResultAdminKnowledgeDocVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AdminKnowledgeDocVO"
+          }
+        }
+      },
+      "JsonResultPageAdminKnowledgeDocVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "records": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminKnowledgeDocVO"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pageNum": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pageSize": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pages": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "JsonResultAdminKnowledgeSearchVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AdminKnowledgeSearchVO"
+          }
+        }
+      },
+      "JsonResultPageAdminLogVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "records": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AdminLogVO"
+                }
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pageNum": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pageSize": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "pages": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "JsonResultAdminLogSummaryVO": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AdminLogSummaryVO"
+          }
+        }
+      },
+      "JsonResultLogCleanupMap": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "查询成功"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "keepDays": {
+                "type": "integer"
+              },
+              "deletedCount": {
+                "type": "integer"
+              }
+            }
           }
         }
       }

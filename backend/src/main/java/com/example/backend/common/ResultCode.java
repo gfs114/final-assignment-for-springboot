@@ -1,5 +1,6 @@
 package com.example.backend.common;
 
+/** 统一业务响应状态码枚举，集中管理常用 HTTP 与业务错误码及默认提示文案。 */
 public enum ResultCode {
 
     SUCCESS(200, "操作成功"),

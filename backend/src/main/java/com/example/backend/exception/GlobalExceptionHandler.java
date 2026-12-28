@@ -6,6 +6,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -146,6 +147,12 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public JsonResult<Void> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException ex) {
         return JsonResult.failed(ResultCode.BAD_REQUEST.getCode(), "上传文件大小不能超过 10MB");
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public JsonResult<Void> handleLockConflict() {
+        return JsonResult.failed(409, "数据正在被其他操作修改，请刷新后重试");
     }
 
     @ExceptionHandler(DuplicateKeyException.class)

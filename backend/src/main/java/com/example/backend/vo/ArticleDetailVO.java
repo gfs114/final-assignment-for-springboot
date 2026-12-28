@@ -11,6 +11,8 @@ import lombok.NoArgsConstructor;
 @EqualsAndHashCode(callSuper = true)
 public class ArticleDetailVO extends ArticleBriefVO {
 
+    private Long submissionVersion;
+
     private String content;
     private DeviceBriefVO relatedDevice;
     private ArticleAdjacentVO prev;

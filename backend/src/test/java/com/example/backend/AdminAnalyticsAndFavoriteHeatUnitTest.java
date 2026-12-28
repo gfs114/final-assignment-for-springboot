@@ -1,5 +1,7 @@
 package com.example.backend;
 
+import com.example.backend.dto.DeviceSaveDTO;
+import com.example.backend.entity.Brand;
 import com.example.backend.entity.Device;
 import com.example.backend.entity.User;
 import com.example.backend.entity.UserFavorite;
@@ -77,6 +79,30 @@ class AdminAnalyticsAndFavoriteHeatUnitTest {
     }
 
     @Test
+    void deviceEditLocksBrandsBeforeDeviceAndStopsOnConflict() {
+        ReflectionTestUtils.setField(realDeviceService, "baseMapper", deviceMapper);
+        Brand brand = new Brand();
+        brand.setName("Apple");
+        Device phone = new Device();
+        phone.setEditVersion(2L);
+        DeviceSaveDTO dto = new DeviceSaveDTO();
+        dto.setBrand("Apple");
+        dto.setName("Phone");
+        dto.setCategory("phones");
+        dto.setSlug("edit-lock-order");
+        dto.setEditVersion(1L);
+        when(brandMapper.selectList(any())).thenReturn(List.of(brand));
+        when(deviceMapper.lockActiveById(101L)).thenReturn(phone);
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> realDeviceService.updateDevice(101L, dto));
+        assertEquals(409, error.getErrorCode());
+        var order = inOrder(brandMapper, deviceMapper);
+        order.verify(brandMapper).selectList(any());
+        order.verify(deviceMapper).lockActiveById(101L);
+        verifyNoInteractions(deviceSkuMapper);
+    }
+
+    @Test
     void favoriteServiceAdjustsHeatOnlyOnActualInsertOrDelete() {
         User current = new User();
         current.setId(7L);
@@ -92,7 +118,7 @@ class AdminAnalyticsAndFavoriteHeatUnitTest {
         when(userFavoriteMapper.lockExistingForUpdate(7L, 101L)).thenReturn(null);
         when(userFavoriteMapper.insert(any(UserFavorite.class))).thenReturn(1);
         favoriteService.addFavorite(101L);
-        verify(deviceService).adjustHeatAfterCommit(101L, "phones", 3.0);
+        verify(deviceService).syncFavoriteHeatAfterCommit(101L, "phones", 7L, 1L, true);
         verify(userFavoriteMapper).incrementVersion(7L, 101L);
 
         // 重复收藏（当前读已存在） -> 不加分、不递增版本
@@ -104,71 +130,43 @@ class AdminAnalyticsAndFavoriteHeatUnitTest {
         when(userFavoriteMapper.lockVersionForUpdate(7L, 101L)).thenReturn(1L);
         when(userFavoriteMapper.lockExistingForUpdate(7L, 101L)).thenReturn(existing);
         favoriteService.addFavorite(101L);
-        verify(deviceService, never()).adjustHeatAfterCommit(anyLong(), anyString(), anyDouble());
+        verify(deviceService, never()).syncFavoriteHeatAfterCommit(anyLong(), anyString(), anyLong(), anyLong(), anyBoolean());
 
         // 并发唯一键冲突 -> 不加分
         when(userFavoriteMapper.lockExistingForUpdate(7L, 101L)).thenReturn(null, existing);
         when(userFavoriteMapper.insert(any(UserFavorite.class))).thenThrow(new DuplicateKeyException("dup"));
         favoriteService.addFavorite(101L);
-        verify(deviceService, never()).adjustHeatAfterCommit(anyLong(), anyString(), anyDouble());
+        verify(deviceService, never()).syncFavoriteHeatAfterCommit(anyLong(), anyString(), anyLong(), anyLong(), anyBoolean());
 
         // 普通取消不存在的收藏（统一先锁设备行）与条件撤销冲突 -> 均不扣分
         when(deviceMapper.lockAnyById(101L)).thenReturn(phone);
         when(userFavoriteMapper.lockExistingForUpdate(7L, 101L)).thenReturn(null);
         favoriteService.removeFavorite(101L);
         verify(deviceMapper).lockAnyById(101L);
-        verify(deviceService, never()).adjustHeatAfterCommit(anyLong(), anyString(), anyDouble());
+        verify(deviceService, never()).syncFavoriteHeatAfterCommit(anyLong(), anyString(), anyLong(), anyLong(), anyBoolean());
 
         when(userFavoriteMapper.lockExistingForUpdate(7L, 101L)).thenReturn(existing);
         var conflict = favoriteService.removeFavorite(101L, 500L);
         assertTrue(conflict.conflict());
-        verify(deviceService, never()).adjustHeatAfterCommit(anyLong(), anyString(), anyDouble());
+        verify(deviceService, never()).syncFavoriteHeatAfterCommit(anyLong(), anyString(), anyLong(), anyLong(), anyBoolean());
 
         // 实际删除一条收藏 -> 递增持久化版本 + 热度 -3
         when(userFavoriteMapper.delete(any())).thenReturn(1);
         favoriteService.removeFavorite(101L);
-        verify(deviceService).adjustHeatAfterCommit(101L, "phones", -3.0);
+        verify(deviceService).syncFavoriteHeatAfterCommit(101L, "phones", 7L, 2L, false);
     }
 
     @Test
-    void deviceHeatAdjustmentGuardsMissingAndNonPositiveScores() {
-        doAnswer(invocation -> {
-            ((Runnable) invocation.getArgument(0)).run();
-            return null;
-        }).when(redisUtils).afterCommit(any(Runnable.class));
-
-        // 1. 正增量直接累加全站与品类 ZSet
-        realDeviceService.adjustHeatAfterCommit(201L, "phones", 3.0);
-        verify(redisUtils).zIncrBy("device:hot:all", "201", 3.0);
-        verify(redisUtils).zIncrBy("device:hot:phones", "201", 3.0);
-
-        // 2. 缺失分值（历史收藏/Redis 未记录）扣分时静默跳过，不写入负分
-        reset(redisUtils);
-        doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(redisUtils).afterCommit(any());
-        when(redisUtils.zScore(anyString(), eq("202"))).thenReturn(null);
-        realDeviceService.adjustHeatAfterCommit(202L, "phones", -3.0);
-        verify(redisUtils, never()).zIncrBy(anyString(), anyString(), anyDouble());
-        verify(redisUtils, never()).zRemove(anyString(), any());
-
-        // 3. 当前分为 3 扣减 3 -> 直接移出 ZSet，不留 0 分
-        reset(redisUtils);
-        doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(redisUtils).afterCommit(any());
-        when(redisUtils.zScore(anyString(), eq("203"))).thenReturn(3.0);
-        realDeviceService.adjustHeatAfterCommit(203L, "phones", -3.0);
-        verify(redisUtils).zRemove("device:hot:all", "203");
-        verify(redisUtils).zRemove("device:hot:phones", "203");
-        verify(redisUtils, never()).zIncrBy(anyString(), anyString(), anyDouble());
-
-        // 4. 当前分为 5 扣减 3 -> 正常扣减后保留正分；若并发导致返回 <=0 则立即移出
-        reset(redisUtils);
-        doAnswer(inv -> { ((Runnable) inv.getArgument(0)).run(); return null; }).when(redisUtils).afterCommit(any());
-        when(redisUtils.zScore("device:hot:all", "204")).thenReturn(5.0);
-        when(redisUtils.zScore("device:hot:phones", "204")).thenReturn(5.0);
-        when(redisUtils.zIncrBy("device:hot:all", "204", -3.0)).thenReturn(2.0);
-        when(redisUtils.zIncrBy("device:hot:phones", "204", -3.0)).thenReturn(-1.0);
-        realDeviceService.adjustHeatAfterCommit(204L, "phones", -3.0);
-        verify(redisUtils, never()).zRemove("device:hot:all", "204");
-        verify(redisUtils).zRemove("device:hot:phones", "204");
+    void deviceHeatAdjustsBothRankingsInOneScriptAfterCommit() {
+        realDeviceService.syncFavoriteHeatAfterCommit(201L, "phones", 7L, 2L, false);
+        var callback = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        verify(redisUtils).afterCommit(callback.capture());
+        verifyNoMoreInteractions(redisUtils);
+        callback.getValue().run();
+        verify(redisUtils).execute(any(), eq(List.of("device:heat-state:201:versions", "device:hot:all",
+                        "device:heat-state:201:all", "device:hot:phones", "device:heat-state:201:phones")),
+                eq("201"), eq("7"), eq("0000000000000000002"), eq(0));
+        verifyNoMoreInteractions(redisUtils);
     }
 
     @Test

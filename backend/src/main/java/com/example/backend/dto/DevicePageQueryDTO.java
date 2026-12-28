@@ -3,21 +3,18 @@ package com.example.backend.dto;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 
+/** 设备分页检索与多维筛选参数。 */
 @Data
-public class DevicePageQueryDTO {
-
-    @Min(value = 1, message = "页码不能小于 1")
-    private Integer pageNum = 1;
-
-    @Min(value = 1, message = "每页数量不能小于 1")
-    @Max(value = 100, message = "每页数量不能超过 100")
-    private Integer pageSize = 20;
+@EqualsAndHashCode(callSuper = true)
+public class DevicePageQueryDTO extends PageQueryDTO {
 
     private String category;
 
@@ -46,6 +43,7 @@ public class DevicePageQueryDTO {
     @Pattern(regexp = "^(released|priceValue|id)$", message = "不支持的排序字段")
     private String orderBy = "released";
 
+    @NotNull(message = "请指定排序方向")
     private Boolean isAsc = false;
 
 }

@@ -161,7 +161,6 @@ async function saveProfile() {
     updateAuthUserInfo({ nickname: updated.nickname })
     editingProfile.value = false
     ElMessage.success('资料已更新')
-  } catch {
   } finally {
     profileSaving.value = false
   }
@@ -194,9 +193,8 @@ async function loadProfile() {
     }
   } catch {
     profile.value = null
-  } finally {
-    profileLoading.value = false
   }
+  profileLoading.value = false
 }
 
 let favoritesRequest = 0
@@ -224,9 +222,8 @@ async function loadFavorites() {
     }
   } catch {
     if (request === favoritesRequest) favoritesFailed.value = true
-  } finally {
-    if (request === favoritesRequest) favoritesLoading.value = false
   }
+  if (request === favoritesRequest) favoritesLoading.value = false
 }
 
 async function cancelFavorite(device) {
@@ -238,7 +235,6 @@ async function cancelFavorite(device) {
     ElMessage.success('已取消收藏')
     if (favorites.value.length === 1 && query.pageNum > 1) query.pageNum -= 1
     await loadFavorites()
-  } catch {
   } finally {
     removingId.value = null
   }
@@ -275,7 +271,6 @@ async function submitPassword() {
     ElMessage.success('密码已修改，请重新登录')
     if (!clearAuth(pageToken)) return
     await router.replace('/login')
-  } catch {
   } finally {
     passwordSaving.value = false
   }

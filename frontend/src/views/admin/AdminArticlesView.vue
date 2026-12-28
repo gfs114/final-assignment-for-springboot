@@ -150,7 +150,6 @@ async function searchDevices(keyword = '') {
     deviceOptions.value = selected && !list.some((item) => item.id === selected.id)
       ? [selected, ...list]
       : list
-  } catch {
   } finally {
     if (seq === deviceSearchSeq) deviceSearching.value = false
   }
@@ -194,9 +193,8 @@ async function loadArticles() {
       records.value = []
       total.value = 0
     }
-  } finally {
-    if (request === listRequest) loading.value = false
   }
+  if (request === listRequest) loading.value = false
 }
 
 function onSelectionChange(rows) {
@@ -289,6 +287,15 @@ function fillArticleForm(detail) {
   }
 }
 
+// 后台只直接管理自建稿。投稿即使暂存、撤回或下架，也不能在这里重新发布。
+function canEditDirectly(row) {
+  return row.creatorManaged === false && (row.status === 0 || row.status === 1)
+}
+
+function canChangeStatus(row, status) {
+  return canEditDirectly(row) || (status === 0 && row.status === 1)
+}
+
 async function openEdit(row) {
   resetForm()
   editingId.value = row.id
@@ -300,6 +307,12 @@ async function openEdit(row) {
   try {
     const detail = await getAdminArticle(row.id)
     if (request !== detailRequest) return
+    if (!canEditDirectly(detail)) {
+      dialogVisible.value = false
+      if (detail.status === 2) router.push('/admin/corrections?section=submissions')
+      else ElMessage.warning('创作中心稿件须由作者修改后送审')
+      return
+    }
     fillArticleForm(detail)
   } catch {
     if (request === detailRequest) dialogVisible.value = false
@@ -319,7 +332,6 @@ async function handleCoverUpload(event) {
     if (session !== detailRequest) return
     form.coverImage = result.url
     ElMessage.success('封面图上传成功')
-  } catch {
   } finally {
     if (session === detailRequest) uploading.value = false
   }
@@ -341,7 +353,6 @@ async function saveArticle() {
     // 慢请求只能关闭发起保存的弹窗，保留后来打开的草稿。
     if (session === detailRequest) dialogVisible.value = false
     await loadArticles()
-  } catch {
   } finally {
     saving.value = false
   }
@@ -350,30 +361,28 @@ async function saveArticle() {
 // 直接调用状态更新接口切换草稿/已发布，避免先拉取前台详情导致浏览量误增
 async function toggleStatus(row) {
   const nextStatus = row.status === 1 ? 0 : 1
+  if (!canChangeStatus(row, nextStatus) || batchBusy.value || statusChangingId.value !== null) return
   statusChangingId.value = row.id
   try {
     await batchUpdateArticleStatus([row.id], nextStatus)
+    clearSelection()
     ElMessage.success(nextStatus === 1 ? '文章已上架' : '文章已下架')
     if (query.status !== '' && records.value.length === 1 && query.pageNum > 1) {
       query.pageNum -= 1
     }
     await loadArticles()
-  } catch {
   } finally {
     statusChangingId.value = null
   }
 }
 
 async function removeArticle(row) {
-  try {
-    await ElMessageBox.confirm(`确定删除文章“${row.title}”吗？`, '删除文章', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定删除文章“${row.title}”吗？`, '删除文章', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   deletingId.value = row.id
   try {
     await deleteArticle(row.id)
@@ -381,7 +390,6 @@ async function removeArticle(row) {
     clearSelection()
     if (records.value.length === 1 && query.pageNum > 1) query.pageNum -= 1
     await loadArticles()
-  } catch {
   } finally {
     deletingId.value = null
   }
@@ -389,6 +397,10 @@ async function removeArticle(row) {
 
 async function batchChangeStatus(status) {
   if (!selectedRows.value.length || batchBusy.value) return
+  if (selectedRows.value.some(row => !canChangeStatus(row, status))) {
+    ElMessage.warning('所选稿件须经审核中心发布')
+    return
+  }
   const ids = selectedRows.value.map((item) => item.id)
   batchBusy.value = true
   try {
@@ -401,7 +413,6 @@ async function batchChangeStatus(status) {
       query.pageNum = Math.max(1, Math.min(query.pageNum - 1, Math.ceil(total.value / query.pageSize) || 1))
       await loadArticles()
     }
-  } catch {
   } finally {
     batchBusy.value = false
   }
@@ -412,15 +423,12 @@ async function confirmBatchDelete() {
   const count = selectedRows.value.length
   const titles = selectedRows.value.slice(0, 5).map((item) => item.title).join('、')
   const summary = count > 5 ? `${titles} 等 ${count} 篇` : titles
-  try {
-    await ElMessageBox.confirm(`确定删除以下文章吗？${summary}`, '批量删除文章', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定删除以下文章吗？${summary}`, '批量删除文章', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   const ids = selectedRows.value.map((item) => item.id)
   batchBusy.value = true
   try {
@@ -433,7 +441,6 @@ async function confirmBatchDelete() {
       query.pageNum = Math.max(1, Math.min(query.pageNum - 1, Math.ceil(total.value / query.pageSize) || 1))
       await loadArticles()
     }
-  } catch {
   } finally {
     batchBusy.value = false
   }
@@ -527,7 +534,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="secondary-action"
-            :disabled="batchBusy"
+            :disabled="batchBusy || !selectedRows.every(canEditDirectly)"
             @click="batchChangeStatus(1)"
           >批量发布</button>
           <button
@@ -553,7 +560,7 @@ onBeforeUnmount(() => {
         row-key="id"
         @selection-change="onSelectionChange"
       >
-        <el-table-column type="selection" width="48" :reserve-selection="true" />
+        <el-table-column type="selection" width="48" :reserve-selection="true" :selectable="row => canChangeStatus(row, 0)" />
         <el-table-column label="封面" width="90">
           <template #default="{ row }">
             <div class="article-cover">
@@ -606,11 +613,13 @@ onBeforeUnmount(() => {
         <el-table-column label="操作" width="245" :fixed="narrow ? false : 'right'">
           <template #default="{ row }">
             <div class="table-actions">
-              <button type="button" class="text-action" @click="openEdit(row)">编辑</button>
+              <button v-if="canEditDirectly(row)" type="button" class="text-action" @click="openEdit(row)">编辑</button>
+              <router-link v-if="row.status === 2" to="/admin/corrections?section=submissions" class="text-action">去审校</router-link>
               <button
+                v-if="canChangeStatus(row, row.status === 1 ? 0 : 1)"
                 type="button"
                 class="text-action"
-                :disabled="statusChangingId !== null"
+                :disabled="statusChangingId !== null || batchBusy"
                 @click="toggleStatus(row)"
               >
                 {{ statusChangingId === row.id ? '处理中' : row.status === 1 ? '下架' : '上架' }}

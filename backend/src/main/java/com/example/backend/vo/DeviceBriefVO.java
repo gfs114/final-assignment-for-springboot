@@ -26,10 +26,12 @@ public class DeviceBriefVO {
     private String image;
     private Map<String, String> specs;
     private Boolean favorited;
+    /** 仅热门接口标识榜单来源，按发布时间补齐的设备为 false。 */
+    private Boolean realHeat;
 
     public DeviceBriefVO(Long id, String slug, String category, String brand, String parentBrand, String rootBrand,
                          String name, String released, String price, BigDecimal priceValue, String summary, String image) {
-        this(id, slug, category, brand, parentBrand, rootBrand, name, released, price, priceValue, summary, image, null, null);
+        this(id, slug, category, brand, parentBrand, rootBrand, name, released, price, priceValue, summary, image, null, null, null);
     }
 
 }

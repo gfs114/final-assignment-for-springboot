@@ -3,7 +3,7 @@ package com.example.backend.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
 import com.example.backend.common.StorageUrlNormalizer;
 import com.example.backend.dto.ArticleReviewDTO;
@@ -60,6 +60,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
 
     // 只在文章变更提交后让旧索引失效，避免回滚污染检索结果或在写事务中调用向量服务。
     private void invalidateKnowledge() {
+        knowledgeService.advanceContentVersion();
         redisUtils.afterCommit(knowledgeService::invalidateIndex);
     }
 
@@ -127,6 +128,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         }
         Article article = new Article();
         applyDto(article, dto);
+        article.setCreatorManaged(false);
         article.setAuthorId(current.getId());
         article.setViewCount(0);
         article.setDeleted(0);
@@ -142,12 +144,15 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ArticleDetailVO updateArticle(Long id, ArticleSaveDTO dto) {
-        Article existing = getById(id);
+        if (dto.getRelatedDeviceId() != null && deviceMapper.lockActiveById(dto.getRelatedDeviceId()) == null) {
+            throw new ResourceNotFoundException("关联设备", "id", dto.getRelatedDeviceId());
+        }
+        Article existing = baseMapper.lockActiveById(id);
         if (existing == null) {
             throw new ResourceNotFoundException("文章", "id", id);
         }
-        if (dto.getRelatedDeviceId() != null && deviceMapper.lockActiveById(dto.getRelatedDeviceId()) == null) {
-            throw new ResourceNotFoundException("关联设备", "id", dto.getRelatedDeviceId());
+        if (existing.requiresReview()) {
+            throw new BusinessException(409, "投稿须由作者在创作中心修改，发布请走审核中心");
         }
         Long oldDeviceId = existing.getRelatedDeviceId();
         applyDto(existing, dto);
@@ -208,10 +213,21 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
+        if (!Objects.equals(status, Article.STATUS_DRAFT) && !Objects.equals(status, Article.STATUS_PUBLISHED)) {
+            throw new BusinessException(400, "仅支持上架或下架");
+        }
+        // 单条上下架也走此入口。整批按主键锁定并校验，混选失效记录时不做部分更新。
         Set<Long> uniqueIds = new LinkedHashSet<>(ids);
-        List<Article> existing = listByIds(uniqueIds);
-        if (existing.isEmpty()) {
-            return 0;
+        List<Article> existing = list(new LambdaQueryWrapper<Article>()
+                .in(Article::getId, uniqueIds).orderByAsc(Article::getId).last("FOR UPDATE"));
+        if (existing.size() != uniqueIds.size()) {
+            throw new BusinessException(409, "部分文章已不存在，请刷新列表");
+        }
+        for (Article article : existing) {
+            boolean takingDown = status == Article.STATUS_DRAFT && Objects.equals(article.getStatus(), Article.STATUS_PUBLISHED);
+            if (article.requiresReview() && !takingDown) {
+                throw new BusinessException(409, "投稿只能在此下架，重新发布须由作者送审");
+            }
         }
         List<Long> targetIds = existing.stream().map(Article::getId).toList();
         update(
@@ -287,10 +303,12 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         boolean submitNow = Boolean.TRUE.equals(dto.getSubmit());
         Article article = new Article();
         applyCreatorDto(article, dto);
+        article.setCreatorManaged(true);
         article.setAuthorId(current.getId());
         article.setViewCount(0);
         article.setDeleted(0);
         article.setStatus(submitNow ? Article.STATUS_PENDING : Article.STATUS_DRAFT);
+        article.setSubmissionVersion(submitNow ? 1L : 0L);
         article.setSubmittedAt(submitNow ? LocalDateTime.now() : null);
         article.setReviewReason(null);
         save(article);
@@ -324,6 +342,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         applyCreatorDto(existing, dto);
         LambdaUpdateWrapper<Article> wrapper = new LambdaUpdateWrapper<Article>()
                 .eq(Article::getId, id)
+                .set(Article::getCreatorManaged, true)
                 .set(Article::getTitle, existing.getTitle())
                 .set(Article::getCategory, existing.getCategory())
                 .set(Article::getSummary, existing.getSummary())
@@ -332,6 +351,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
                 .set(Article::getRelatedDeviceId, existing.getRelatedDeviceId());
         if (submitNow) {
             wrapper.set(Article::getStatus, Article.STATUS_PENDING)
+                    .setSql("submission_version = submission_version + 1")
                     .set(Article::getSubmittedAt, LocalDateTime.now())
                     .set(Article::getReviewReason, null);
         } else {
@@ -346,23 +366,23 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
     @Transactional(rollbackFor = Exception.class)
     public void submitCreatorArticle(Long id) {
         User current = userService.getCurrentUser();
-        Article existing = baseMapper.lockActiveById(id);
-        if (existing == null) {
+        Article snapshot = getById(id);
+        if (snapshot == null) {
             throw new ResourceNotFoundException("文章", "id", id);
         }
-        if (!current.getId().equals(existing.getAuthorId())) {
+        if (!current.getId().equals(snapshot.getAuthorId())) {
             throw new BusinessException(403, "无权提交他人稿件");
         }
+        Article existing = lockSubmission(snapshot);
         int st = existing.getStatus() == null ? Article.STATUS_DRAFT : existing.getStatus();
         if (st != Article.STATUS_DRAFT && st != Article.STATUS_REJECTED) {
             throw new BusinessException(409, "当前稿件状态不可提交审核");
         }
-        if (existing.getRelatedDeviceId() != null && deviceMapper.lockActiveById(existing.getRelatedDeviceId()) == null) {
-            throw new BusinessException(409, "关联设备已下架，请先在编辑室更换或清空关联设备");
-        }
         update(new Article(), new LambdaUpdateWrapper<Article>()
                 .eq(Article::getId, id)
+                .set(Article::getCreatorManaged, true)
                 .set(Article::getStatus, Article.STATUS_PENDING)
+                .setSql("submission_version = submission_version + 1")
                 .set(Article::getSubmittedAt, LocalDateTime.now())
                 .set(Article::getReviewReason, null));
     }
@@ -402,6 +422,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         }
         update(new Article(), new LambdaUpdateWrapper<Article>()
                 .eq(Article::getId, id)
+                .set(Article::getCreatorManaged, true)
                 .set(Article::getStatus, Article.STATUS_DRAFT));
         // 下架公开文章后，须在事务提交后刷新关联设备详情缓存和 AI 知识库索引。
         invalidateKnowledge();
@@ -450,29 +471,24 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         if (operatorId.equals(snapshot.getAuthorId())) {
             throw new BusinessException(400, "不能审核本人提交的稿件");
         }
-        // 与编辑流程保持相同加锁顺序：通过审核且有关联设备时先锁设备再锁稿件。
-        Long snapshotDeviceId = snapshot.getRelatedDeviceId();
-        Device lockedDevice = (approved && snapshotDeviceId != null)
-                ? deviceMapper.lockActiveById(snapshotDeviceId) : null;
-        Article locked = baseMapper.lockActiveById(id);
-        if (locked == null || !Integer.valueOf(Article.STATUS_PENDING).equals(locked.getStatus())) {
+        Article locked = approved ? lockSubmission(snapshot) : baseMapper.lockActiveById(id);
+        if (locked == null || !Integer.valueOf(Article.STATUS_PENDING).equals(locked.getStatus())
+                || !Objects.equals(snapshot.getSubmittedAt(), locked.getSubmittedAt())
+                || !Objects.equals(snapshot.getAuthorId(), locked.getAuthorId())) {
             throw new BusinessException(409, "稿件已被处理或已被作者撤回");
         }
-        if (approved && locked.getRelatedDeviceId() != null) {
-            if (!Objects.equals(snapshotDeviceId, locked.getRelatedDeviceId())) {
-                lockedDevice = deviceMapper.lockActiveById(locked.getRelatedDeviceId());
-            }
-            if (lockedDevice == null) {
-                throw new BusinessException(409, "稿件关联的设备已下架，请退回作者修改关联机型");
-            }
-        }
 
+        // 以管理员实际预览的送审轮次为准，同一秒内撤回再提交也必须重新审阅。
+        if (!Objects.equals(locked.getSubmissionVersion(), dto.getSubmissionVersion())) {
+            throw new BusinessException(409, "稿件已重新送审，请重新打开并审阅最新内容");
+        }
         int targetStatus = approved ? Article.STATUS_PUBLISHED : Article.STATUS_REJECTED;
         String storedReason = reason.isBlank() ? null : reason;
         LocalDateTime now = LocalDateTime.now();
         boolean updated = update(new Article(), new LambdaUpdateWrapper<Article>()
                 .eq(Article::getId, id)
                 .eq(Article::getStatus, Article.STATUS_PENDING)
+                .eq(Article::getSubmissionVersion, dto.getSubmissionVersion())
                 .set(Article::getStatus, targetStatus)
                 .set(Article::getReviewReason, storedReason)
                 .set(Article::getReviewedBy, operatorId)
@@ -488,6 +504,21 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
             invalidateKnowledge();
             deviceService.evictDeviceDetailCacheById(locked.getRelatedDeviceId());
         }
+    }
+
+    // 送审、通过与设备删除统一先锁设备再锁文章。关联改变时回滚，不能持有文章锁再追锁另一台设备。
+    private Article lockSubmission(Article snapshot) {
+        Long deviceId = snapshot.getRelatedDeviceId();
+        if (deviceId != null && deviceMapper.lockActiveById(deviceId) == null) {
+            throw new BusinessException(409, "关联设备已下架，请刷新稿件并由作者更换或清空关联设备");
+        }
+        Article locked = baseMapper.lockActiveById(snapshot.getId());
+        if (locked == null || !Objects.equals(snapshot.getAuthorId(), locked.getAuthorId())
+                || !Objects.equals(deviceId, locked.getRelatedDeviceId())
+                || !Objects.equals(snapshot.getStatus(), locked.getStatus())) {
+            throw new BusinessException(409, "稿件状态或关联设备已变化，请刷新后重试");
+        }
+        return locked;
     }
 
     @Override
@@ -663,6 +694,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
                 article.getStatus(),
                 article.getCreatedAt()
         );
+        vo.setCreatorManaged(article.requiresReview());
         vo.setReviewReason(article.getReviewReason());
         vo.setSubmittedAt(article.getSubmittedAt());
         vo.setReviewedBy(article.getReviewedBy());
@@ -673,6 +705,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
 
     private ArticleDetailVO toDetailVO(Article article) {
         ArticleDetailVO vo = new ArticleDetailVO();
+        vo.setSubmissionVersion(article.getSubmissionVersion());
         vo.setId(article.getId());
         vo.setTitle(article.getTitle());
         vo.setCategory(article.getCategory());
@@ -682,6 +715,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleMapper, Article> impl
         vo.setAuthorId(article.getAuthorId());
         vo.setViewCount(article.getViewCount());
         vo.setStatus(article.getStatus());
+        vo.setCreatorManaged(article.requiresReview());
         vo.setReviewReason(article.getReviewReason());
         vo.setSubmittedAt(article.getSubmittedAt());
         vo.setReviewedBy(article.getReviewedBy());

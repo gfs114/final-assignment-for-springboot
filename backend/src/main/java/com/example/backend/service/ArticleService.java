@@ -1,6 +1,6 @@
 package com.example.backend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.example.backend.common.PageVO;
 import com.example.backend.dto.ArticleReviewDTO;
 import com.example.backend.dto.ArticleSaveDTO;
@@ -13,6 +13,7 @@ import com.example.backend.vo.CreatorStatsVO;
 
 import java.util.List;
 
+/** 评测资讯前台浏览、创作者投稿流转与后台审核发布服务接口。 */
 public interface ArticleService extends IService<Article> {
 
     PageVO<ArticleBriefVO> pagePublicArticles(int pageNum, int pageSize, String category, String keyword);

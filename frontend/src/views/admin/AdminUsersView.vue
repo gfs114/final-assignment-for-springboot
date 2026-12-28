@@ -46,9 +46,8 @@ async function loadUsers() {
       records.value = []
       total.value = 0
     }
-  } finally {
-    if (request === listRequest) loading.value = false
   }
+  if (request === listRequest) loading.value = false
 }
 
 function search() {
@@ -92,9 +91,8 @@ async function changeRole(row, role) {
     await loadUsers()
   } catch {
     await loadUsers()
-  } finally {
-    updatingKey.value = ''
   }
+  updatingKey.value = ''
 }
 
 async function changeStatus(row, status) {
@@ -109,9 +107,8 @@ async function changeStatus(row, status) {
     await loadUsers()
   } catch {
     await loadUsers()
-  } finally {
-    updatingKey.value = ''
   }
+  updatingKey.value = ''
 }
 
 onMounted(() => {

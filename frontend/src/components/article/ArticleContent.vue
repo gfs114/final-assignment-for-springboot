@@ -24,9 +24,25 @@ function onImageError(index) {
   <div class="article-content">
     <template v-for="(block, index) in blocks" :key="index">
       <h2 v-if="block.type === 'heading'" class="content-heading">{{ block.text }}</h2>
+      <h3 v-else-if="block.type === 'subheading'" class="content-subheading">{{ block.text }}</h3>
       <ul v-else-if="block.type === 'list'" class="content-list">
-        <li v-for="(item, itemIndex) in block.items" :key="itemIndex">{{ item }}</li>
+        <li v-for="(segments, itemIndex) in block.items" :key="itemIndex">
+          <template v-for="(seg, segIdx) in segments" :key="segIdx">
+            <strong v-if="seg.type === 'strong'">{{ seg.text }}</strong>
+            <code v-else-if="seg.type === 'code'" class="inline-code">{{ seg.text }}</code>
+            <template v-else>{{ seg.text }}</template>
+          </template>
+        </li>
       </ul>
+      <ol v-else-if="block.type === 'ordered-list'" class="content-list is-ordered">
+        <li v-for="(segments, itemIndex) in block.items" :key="itemIndex">
+          <template v-for="(seg, segIdx) in segments" :key="segIdx">
+            <strong v-if="seg.type === 'strong'">{{ seg.text }}</strong>
+            <code v-else-if="seg.type === 'code'" class="inline-code">{{ seg.text }}</code>
+            <template v-else>{{ seg.text }}</template>
+          </template>
+        </li>
+      </ol>
       <figure v-else-if="block.type === 'image'" class="content-figure">
         <img
           v-if="block.src && !failedImages.has(index)"
@@ -38,8 +54,20 @@ function onImageError(index) {
         >
         <figcaption v-if="block.alt" class="content-caption">{{ block.alt }}</figcaption>
       </figure>
-      <blockquote v-else-if="block.type === 'quote'" class="content-quote">{{ block.text }}</blockquote>
-      <p v-else class="content-paragraph">{{ block.text }}</p>
+      <blockquote v-else-if="block.type === 'quote'" class="content-quote">
+        <template v-for="(seg, segIdx) in block.segments" :key="segIdx">
+          <strong v-if="seg.type === 'strong'">{{ seg.text }}</strong>
+          <code v-else-if="seg.type === 'code'" class="inline-code">{{ seg.text }}</code>
+          <template v-else>{{ seg.text }}</template>
+        </template>
+      </blockquote>
+      <p v-else class="content-paragraph">
+        <template v-for="(seg, segIdx) in block.segments" :key="segIdx">
+          <strong v-if="seg.type === 'strong'">{{ seg.text }}</strong>
+          <code v-else-if="seg.type === 'code'" class="inline-code">{{ seg.text }}</code>
+          <template v-else>{{ seg.text }}</template>
+        </template>
+      </p>
     </template>
   </div>
 </template>
@@ -61,6 +89,28 @@ function onImageError(index) {
   letter-spacing: 0;
   line-height: 1.35;
   overflow-wrap: break-word;
+}
+
+.content-subheading {
+  margin-block: 1.35rem 0.5rem;
+  color: var(--tech-ink, var(--text-primary));
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+
+.content-list.is-ordered {
+  list-style: decimal;
+}
+
+.inline-code {
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  background: var(--tech-tile, var(--bg-surface-muted));
+  font-family: var(--tech-font-mono, ui-monospace, monospace);
+  font-size: 0.875em;
 }
 
 .article-content > .content-heading:first-child {

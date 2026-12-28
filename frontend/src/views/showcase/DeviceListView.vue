@@ -146,22 +146,14 @@ const orderLabel = computed(() => (
 ))
 
 function readViewMode() {
-  try {
-    const saved = localStorage.getItem(VIEW_MODE_KEY)
-    return saved === 'list' ? 'list' : 'grid'
-  } catch {
-    return 'grid'
-  }
+  return localStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid'
 }
 
 // 切换网格/列表视图时借助 GSAP Flip 平滑重排卡片位置，连续点击可随时打断并从当前位置反向衔接。
 async function setViewMode(mode) {
   const nextMode = mode === 'list' ? 'list' : 'grid'
   if (nextMode === viewMode.value) return
-  try {
-    localStorage.setItem(VIEW_MODE_KEY, nextMode)
-  } catch {
-  }
+  localStorage.setItem(VIEW_MODE_KEY, nextMode)
   const gridEl = gridRef.value
   const shouldFlip = Boolean(gridEl && !loading.value && !compact.value && !reducedMotionQuery.matches)
   if (!shouldFlip) {
@@ -350,9 +342,8 @@ async function fetchDevices() {
     devices.value = []
     total.value = 0
     loadFailed.value = true
-  } finally {
-    if (seq === requestSeq) loading.value = false
   }
+  if (seq === requestSeq) loading.value = false
 }
 
 async function syncBrandTree() {

@@ -5,6 +5,10 @@ import com.example.backend.mapper.DeviceCorrectionMapper;
 import com.example.backend.mapper.DeviceMapper;
 import com.example.backend.mapper.UserFavoriteMapper;
 import com.example.backend.service.AiKnowledgeService;
+import com.example.backend.mapper.AiKnowledgeDocMapper;
+import com.example.backend.mapper.ArticleMapper;
+import com.example.backend.service.impl.AiKnowledgeServiceImpl;
+import java.util.Optional;
 import com.example.backend.service.AiMemoryService;
 import com.example.backend.service.AiProviderService;
 import com.example.backend.service.ArticleService;
@@ -37,7 +41,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.transaction.TestTransaction;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,6 +81,8 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
     @Autowired private RedisUtils redisUtils;
     @Autowired private RedisTemplate<String, Object> redisTemplate;
     @Autowired private AiProperties aiProperties;
+    @Autowired private ArticleMapper articleMapper;
+    @Autowired private AiKnowledgeDocMapper knowledgeDocs;
     @Autowired private AiProviderService aiProviderService;
     @Autowired private AiMemoryService memoryService;
     @Autowired private AiKnowledgeService knowledgeService;
@@ -628,6 +633,10 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
         String title = "测试文章" + marker;
         String content = objectMapper.writeValueAsString(Map.of("title", title, "category", "news",
                 "content", marker, "status", 1));
+        // 独立实例没有收到本节点回调，只能依赖已提交的共享版本感知变更。
+        var remote = new AiKnowledgeServiceImpl(articleMapper, Optional.of(knowledgeDocs), aiProperties,
+                Optional.empty(), Optional.empty());
+        assertTrue(remote.search(marker, 3).isEmpty());
         assertTrue(knowledgeService.search(marker, 3).isEmpty());
         try {
             mockMvc.perform(post("/api/admin/articles").header("Authorization", "Bearer " + adminToken)
@@ -635,7 +644,17 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
                     .andExpect(status().isOk());
             Long id = jdbcTemplate.queryForObject("SELECT id FROM articles WHERE title=?", Long.class, title);
             assertFalse(knowledgeService.search(marker, 3).isEmpty());
+            assertFalse(remote.search(marker, 3).isEmpty());
+            long initial = knowledgeDocs.currentRevision();
+            transactionTemplate.executeWithoutResult(tx -> {
+                articleService.batchUpdateArticleStatus(List.of(id), 0);
+                tx.setRollbackOnly();
+            });
+            assertEquals(initial, knowledgeDocs.currentRevision());
+            var beforeRemoval = remote.prepareRebuild("openai");
             articleService.batchUpdateArticleStatus(List.of(id), 0);
+            assertFalse(beforeRemoval.publish());
+            assertTrue(remote.search(marker, 3).isEmpty());
             assertTrue(knowledgeService.search(marker, 3).isEmpty());
             articleService.batchUpdateArticleStatus(List.of(id), 1);
             assertFalse(knowledgeService.search(marker, 3).isEmpty());
@@ -648,175 +667,169 @@ class AiAssistantIntegrationTest extends SessionIntegrationSupport {
     }
 
     @Test
+    @Transactional
     void adminCanUpdatePersistedAiConfigWithMaskingAuditAndCleanRestore() throws Exception {
-        // 保存原始运行态与模型代理引用，测试结束后完整还原，确保不影响其他集成测试用例。
-        String origOpenAiBase = aiProperties.getOpenai().getBaseUrl();
-        String origOpenAiKey = aiProperties.getOpenai().getApiKey();
-        String origOpenAiModel = aiProperties.getOpenai().getModel();
-        String origOpenAiEmb = aiProperties.getOpenai().getEmbeddingModel();
-        String origOllamaBase = aiProperties.getOllama().getBaseUrl();
-        String origOllamaModel = aiProperties.getOllama().getModel();
-        String origOllamaEmb = aiProperties.getOllama().getEmbeddingModel();
-        int origRate = aiProperties.getRateLimitPerMinute();
-        int origMemMax = aiProperties.getMemoryMaxMessages();
-        long origMemTtl = aiProperties.getMemoryTtlMinutes();
-        Object origOpenAiChatBean = ReflectionTestUtils.getField(aiProviderService, "openAiChatModel");
-        Object origOllamaChatBean = ReflectionTestUtils.getField(aiProviderService, "ollamaChatModel");
-        Object origConfigUpdatedAt = ReflectionTestUtils.getField(aiProviderService, "configUpdatedAt");
-        Long maxAuditIdBefore = jdbcTemplate.queryForObject(
-                "SELECT COALESCE(MAX(id), 0) FROM admin_action_logs WHERE target_type='AI_CONFIG'", Long.class);
+        // MockMvc 同步请求加入测试事务，失败时也由 Spring 回滚，不删除共享配置或其他请求的日志。
+        String testModel = "ai-it-" + UUID.randomUUID();
+        String originalModel = aiProperties.getOpenai().getModel();
+        long version = aiProviderService.getAdminConfig().getConfigVersion();
+        String validBody = objectMapper.writeValueAsString(Map.ofEntries(
+                Map.entry("configVersion", version),
+                Map.entry("openaiBaseUrl", "https://api.example.com"),
+                Map.entry("openaiApiKey", "sk-it-secret-token-7788"),
+                Map.entry("clearOpenaiApiKey", false),
+                Map.entry("openaiModel", testModel),
+                Map.entry("openaiEmbeddingModel", ""),
+                Map.entry("ollamaBaseUrl", "http://127.0.0.1:11434"),
+                Map.entry("ollamaModel", "qwen2.5:14b"),
+                Map.entry("ollamaEmbeddingModel", ""),
+                Map.entry("rateLimitPerMinute", 36),
+                Map.entry("memoryMaxMessages", 18),
+                Map.entry("memoryTtlMinutes", 240)
+        ));
 
+        // 1. 普通用户禁止更新配置或发起连通性测试
+        mockMvc.perform(put("/api/admin/ai/config")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/ai/test")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"openai\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/ai/models")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"openai\"}"))
+                .andExpect(status().isForbidden());
+
+        // 2. 非法参数（限流越界、非法模型提供方）触发 @Valid 400
+        mockMvc.perform(put("/api/admin/ai/config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"openaiBaseUrl\":\"https://api.example.com\",\"openaiModel\":\"m\",\"ollamaBaseUrl\":\"http://127.0.0.1:11434\",\"ollamaModel\":\"q\",\"rateLimitPerMinute\":0,\"memoryMaxMessages\":12,\"memoryTtlMinutes\":60}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/admin/ai/models")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":\"invalid\"}"))
+                .andExpect(status().isBadRequest());
+
+        // 2.5 管理员通过 /api/admin/ai/models 拉取云端模型清单并分类返回
+        HttpServer mockCloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockCloud.createContext("/v1/models", exchange -> {
+            byte[] body = "{\"data\":[{\"id\":\"deepseek-chat\"},{\"id\":\"deepseek-reasoner\"},{\"id\":\"text-embedding-3-small\"}]}"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        mockCloud.start();
         try {
-            String validBody = objectMapper.writeValueAsString(Map.ofEntries(
-                    Map.entry("openaiBaseUrl", "https://api.example.com"),
-                    Map.entry("openaiApiKey", "sk-it-secret-token-7788"),
-                    Map.entry("clearOpenaiApiKey", false),
-                    Map.entry("openaiModel", "deepseek-chat-v3"),
-                    Map.entry("openaiEmbeddingModel", ""),
-                    Map.entry("ollamaBaseUrl", "http://127.0.0.1:11434"),
-                    Map.entry("ollamaModel", "qwen2.5:14b"),
-                    Map.entry("ollamaEmbeddingModel", ""),
-                    Map.entry("rateLimitPerMinute", 36),
-                    Map.entry("memoryMaxMessages", 18),
-                    Map.entry("memoryTtlMinutes", 240)
-            ));
-
-            // 1. 普通用户禁止更新配置或发起连通性测试
-            mockMvc.perform(put("/api/admin/ai/config")
-                            .header("Authorization", "Bearer " + userToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(validBody))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(post("/api/admin/ai/test")
-                            .header("Authorization", "Bearer " + userToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"provider\":\"openai\"}"))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(post("/api/admin/ai/models")
-                            .header("Authorization", "Bearer " + userToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"provider\":\"openai\"}"))
-                    .andExpect(status().isForbidden());
-
-            // 2. 非法参数（限流越界、非法模型提供方）触发 @Valid 400
-            mockMvc.perform(put("/api/admin/ai/config")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"openaiBaseUrl\":\"https://api.example.com\",\"openaiModel\":\"m\",\"ollamaBaseUrl\":\"http://127.0.0.1:11434\",\"ollamaModel\":\"q\",\"rateLimitPerMinute\":0,\"memoryMaxMessages\":12,\"memoryTtlMinutes\":60}"))
-                    .andExpect(status().isBadRequest());
+            String mockCloudUrl = "http://127.0.0.1:" + mockCloud.getAddress().getPort();
             mockMvc.perform(post("/api/admin/ai/models")
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"provider\":\"invalid\"}"))
-                    .andExpect(status().isBadRequest());
-
-            // 2.5 管理员通过 /api/admin/ai/models 拉取云端模型清单并分类返回
-            HttpServer mockCloud = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            mockCloud.createContext("/v1/models", exchange -> {
-                byte[] body = "{\"data\":[{\"id\":\"deepseek-chat\"},{\"id\":\"deepseek-reasoner\"},{\"id\":\"text-embedding-3-small\"}]}"
-                        .getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().add("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, body.length);
-                exchange.getResponseBody().write(body);
-                exchange.close();
-            });
-            mockCloud.start();
-            try {
-                String mockCloudUrl = "http://127.0.0.1:" + mockCloud.getAddress().getPort();
-                mockMvc.perform(post("/api/admin/ai/models")
-                                .header("Authorization", "Bearer " + adminToken)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(objectMapper.writeValueAsString(Map.of(
-                                        "provider", "openai",
-                                        "baseUrl", mockCloudUrl,
-                                        "apiKey", "sk-it-fetch-only-key"
-                                ))))
-                        .andExpect(status().isOk())
-                        .andExpect(jsonPath("$.data.provider").value("openai"))
-                        .andExpect(jsonPath("$.data.chatModels[0]").value("deepseek-chat"))
-                        .andExpect(jsonPath("$.data.chatModels[1]").value("deepseek-reasoner"))
-                        .andExpect(jsonPath("$.data.embeddingModels[0]").value("text-embedding-3-small"));
-            } finally {
-                mockCloud.stop(0);
-            }
-
-            // 3. 管理员保存配置成功，返回脱敏密钥且落库为密文
-            MvcResult updated = mockMvc.perform(put("/api/admin/ai/config")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(validBody))
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "provider", "openai",
+                                    "baseUrl", mockCloudUrl,
+                                    "apiKey", "sk-it-fetch-only-key"
+                            ))))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.openaiConfigured").value(true))
-                    .andExpect(jsonPath("$.data.openaiApiKeyMasked").value("sk-****7788"))
-                    .andExpect(jsonPath("$.data.openaiModel").value("deepseek-chat-v3"))
-                    .andExpect(jsonPath("$.data.ollamaModel").value("qwen2.5:14b"))
-                    .andExpect(jsonPath("$.data.rateLimitPerMinute").value(36))
-                    .andExpect(jsonPath("$.data.memoryMaxMessages").value(18))
-                    .andExpect(jsonPath("$.data.memoryTtlMinutes").value(240))
-                    .andReturn();
-            assertFalse(updated.getResponse().getContentAsString().contains("sk-it-secret-token-7788"),
-                    "响应中绝不允许出现 API Key 明文");
-
-            String encInDb = jdbcTemplate.queryForObject(
-                    "SELECT openai_api_key_enc FROM ai_runtime_config WHERE id = 1", String.class);
-            assertNotNull(encInDb);
-            assertTrue(encInDb.startsWith("enc:v1:"));
-            assertFalse(encInDb.contains("sk-it-secret-token-7788"));
-
-            String auditReason = jdbcTemplate.queryForObject(
-                    "SELECT reason FROM admin_action_logs WHERE target_type='AI_CONFIG' AND action='UPDATE_CONFIG' AND id > ? ORDER BY id DESC LIMIT 1",
-                    String.class, maxAuditIdBefore);
-            assertNotNull(auditReason);
-            assertTrue(auditReason.contains("apiKey=updated"));
-            assertFalse(auditReason.contains("sk-it-secret-token-7788"));
-
-            // 4. 清空密钥后检测连通性返回未配置密钥
-            String clearBody = objectMapper.writeValueAsString(Map.ofEntries(
-                    Map.entry("openaiBaseUrl", "https://api.example.com"),
-                    Map.entry("openaiApiKey", ""),
-                    Map.entry("clearOpenaiApiKey", true),
-                    Map.entry("openaiModel", "deepseek-chat-v3"),
-                    Map.entry("openaiEmbeddingModel", ""),
-                    Map.entry("ollamaBaseUrl", "http://127.0.0.1:11434"),
-                    Map.entry("ollamaModel", "qwen2.5:14b"),
-                    Map.entry("ollamaEmbeddingModel", ""),
-                    Map.entry("rateLimitPerMinute", 36),
-                    Map.entry("memoryMaxMessages", 18),
-                    Map.entry("memoryTtlMinutes", 240)
-            ));
-            mockMvc.perform(put("/api/admin/ai/config")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(clearBody))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.openaiConfigured").value(false))
-                    .andExpect(jsonPath("$.data.openaiApiKeyMasked").value(""));
-
-            mockMvc.perform(post("/api/admin/ai/test")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"provider\":\"openai\"}"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.reachable").value(false))
-                    .andExpect(jsonPath("$.data.modelReady").value(false));
+                    .andExpect(jsonPath("$.data.provider").value("openai"))
+                    .andExpect(jsonPath("$.data.chatModels[0]").value("deepseek-chat"))
+                    .andExpect(jsonPath("$.data.chatModels[1]").value("deepseek-reasoner"))
+                    .andExpect(jsonPath("$.data.embeddingModels[0]").value("text-embedding-3-small"));
         } finally {
-            jdbcTemplate.update("DELETE FROM ai_runtime_config WHERE id = 1");
-            jdbcTemplate.update("DELETE FROM admin_action_logs WHERE target_type='AI_CONFIG' AND id > ?", maxAuditIdBefore);
-            aiProperties.getOpenai().setBaseUrl(origOpenAiBase);
-            aiProperties.getOpenai().setApiKey(origOpenAiKey);
-            aiProperties.getOpenai().setModel(origOpenAiModel);
-            aiProperties.getOpenai().setEmbeddingModel(origOpenAiEmb);
-            aiProperties.getOllama().setBaseUrl(origOllamaBase);
-            aiProperties.getOllama().setModel(origOllamaModel);
-            aiProperties.getOllama().setEmbeddingModel(origOllamaEmb);
-            aiProperties.setRateLimitPerMinute(origRate);
-            aiProperties.setMemoryMaxMessages(origMemMax);
-            aiProperties.setMemoryTtlMinutes(origMemTtl);
-            ReflectionTestUtils.setField(aiProviderService, "openAiChatModel", origOpenAiChatBean);
-            ReflectionTestUtils.setField(aiProviderService, "ollamaChatModel", origOllamaChatBean);
-            ReflectionTestUtils.setField(aiProviderService, "configUpdatedAt", origConfigUpdatedAt);
-            knowledgeService.invalidateIndex();
+            mockCloud.stop(0);
         }
+
+        // 3. 管理员保存配置成功，返回脱敏密钥且落库为密文
+        MvcResult updated = mockMvc.perform(put("/api/admin/ai/config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.openaiConfigured").value(true))
+                .andExpect(jsonPath("$.data.openaiApiKeyMasked").value("sk-****7788"))
+                .andExpect(jsonPath("$.data.openaiModel").value(testModel))
+                .andExpect(jsonPath("$.data.ollamaModel").value("qwen2.5:14b"))
+                .andExpect(jsonPath("$.data.rateLimitPerMinute").value(36))
+                .andExpect(jsonPath("$.data.memoryMaxMessages").value(18))
+                .andExpect(jsonPath("$.data.memoryTtlMinutes").value(240))
+                .andReturn();
+        assertFalse(updated.getResponse().getContentAsString().contains("sk-it-secret-token-7788"),
+                "响应中绝不允许出现 API Key 明文");
+
+        String encInDb = jdbcTemplate.queryForObject(
+                "SELECT openai_api_key_enc FROM ai_runtime_config WHERE id = 1", String.class);
+        assertNotNull(encInDb);
+        assertTrue(encInDb.startsWith("enc:v1:"));
+        assertFalse(encInDb.contains("sk-it-secret-token-7788"));
+
+        String auditReason = jdbcTemplate.queryForObject(
+                "SELECT reason FROM admin_action_logs WHERE target_type='AI_CONFIG' AND action='UPDATE_CONFIG' AND reason LIKE ?",
+                String.class, "%" + testModel + "%");
+        assertNotNull(auditReason);
+        assertTrue(auditReason.contains("apiKey=updated"));
+        assertFalse(auditReason.contains("sk-it-secret-token-7788"));
+
+        // 陈旧请求即使仅改限流，也不得覆盖已保存的模型或追加成功日志。
+        mockMvc.perform(put("/api/admin/ai/config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(validBody))
+                .andExpect(status().isConflict());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM admin_action_logs WHERE target_type='AI_CONFIG' AND reason LIKE ?",
+                Integer.class, "%" + testModel + "%"));
+        assertEquals(version + 1, objectMapper.readTree(updated.getResponse().getContentAsByteArray())
+                .path("data").path("configVersion").asLong());
+        validBody = validBody.replace("\"configVersion\":" + version, "\"configVersion\":" + (version + 1));
+        // 未提交时以事务内的配置行为准，换地址不能沿用刚写入的密钥。
+        mockMvc.perform(put("/api/admin/ai/config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody.replace("https://api.example.com", "https://other.example.com")
+                                .replace("sk-it-secret-token-7788", "")))
+                .andExpect(status().isBadRequest());
+
+        // 清空只改变事务中的密文，连通性与提交后生效逻辑由本地模拟服务单测覆盖。
+        String clearBody = objectMapper.writeValueAsString(Map.ofEntries(
+                Map.entry("configVersion", version + 1),
+                Map.entry("openaiBaseUrl", "https://api.example.com"),
+                Map.entry("openaiApiKey", ""),
+                Map.entry("clearOpenaiApiKey", true),
+                Map.entry("openaiModel", testModel),
+                Map.entry("openaiEmbeddingModel", ""),
+                Map.entry("ollamaBaseUrl", "http://127.0.0.1:11434"),
+                Map.entry("ollamaModel", "qwen2.5:14b"),
+                Map.entry("ollamaEmbeddingModel", ""),
+                Map.entry("rateLimitPerMinute", 36),
+                Map.entry("memoryMaxMessages", 18),
+                Map.entry("memoryTtlMinutes", 240)
+        ));
+        mockMvc.perform(put("/api/admin/ai/config")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(clearBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.openaiConfigured").value(false))
+                .andExpect(jsonPath("$.data.openaiApiKeyMasked").value(""));
+        assertEquals("", jdbcTemplate.queryForObject(
+                "SELECT openai_api_key_enc FROM ai_runtime_config WHERE id = 1", String.class));
+        assertEquals(originalModel, aiProperties.getOpenai().getModel());
+
+        TestTransaction.flagForRollback();
+        TestTransaction.end();
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM ai_runtime_config WHERE openai_model = ?", Integer.class, testModel));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM admin_action_logs WHERE target_type='AI_CONFIG' AND reason LIKE ?",
+                Integer.class, "%" + testModel + "%"));
+        assertEquals(originalModel, aiProviderService.getAdminConfig().getOpenaiModel());
     }
 
     private String chatRequest(String message) {

@@ -6,6 +6,7 @@ import com.example.backend.vo.LoginVO;
 
 import java.util.Map;
 
+/** 认证服务接口，负责账号注册、登录签发令牌及用户名存在性检查。 */
 public interface AuthService {
 
     Map<String, Object> register(RegisterDTO dto);

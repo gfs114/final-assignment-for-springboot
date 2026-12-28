@@ -26,3 +26,8 @@ backend/storage/uploads/*
 backend/storage/ai/
 design-previews/
 docs/superpowers/
+.claude/
+artwork/
+__pycache__/
+*.pyc
+sql/repair_full_audit_*.sql

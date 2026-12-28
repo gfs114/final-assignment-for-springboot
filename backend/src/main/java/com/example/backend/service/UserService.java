@@ -1,12 +1,13 @@
 package com.example.backend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.example.backend.common.PageVO;
 import com.example.backend.dto.PasswordUpdateDTO;
 import com.example.backend.dto.UpdateProfileDTO;
 import com.example.backend.entity.User;
 import com.example.backend.vo.UserProfileVO;
 
+/** 用户资料、会话注销、密码修改及后台用户角色/状态管理服务接口。 */
 public interface UserService extends IService<User> {
 
     User getCurrentUser();

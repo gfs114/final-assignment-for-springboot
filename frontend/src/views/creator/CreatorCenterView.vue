@@ -100,20 +100,16 @@ function syncRouteQuery() {
 }
 
 async function loadStats() {
-  try {
-    const data = await getCreatorStats()
-    if (!data) return
-    stats.totalCount = Number(data.totalCount) || 0
-    stats.draftCount = Number(data.draftCount) || 0
-    stats.pendingCount = Number(data.pendingCount) || 0
-    stats.rejectedCount = Number(data.rejectedCount) || 0
-    stats.publishedCount = Number(data.publishedCount) || 0
-    stats.totalViews = Number(data.totalViews) || 0
-    if (data.authorRole) stats.authorRole = data.authorRole
-    if (data.authorNickname) stats.authorNickname = data.authorNickname
-  } catch {
-    // 顶部统计加载失败不阻断稿件列表展示。
-  }
+  const data = await getCreatorStats()
+  if (!data) return
+  stats.totalCount = Number(data.totalCount) || 0
+  stats.draftCount = Number(data.draftCount) || 0
+  stats.pendingCount = Number(data.pendingCount) || 0
+  stats.rejectedCount = Number(data.rejectedCount) || 0
+  stats.publishedCount = Number(data.publishedCount) || 0
+  stats.totalViews = Number(data.totalViews) || 0
+  if (data.authorRole) stats.authorRole = data.authorRole
+  if (data.authorNickname) stats.authorNickname = data.authorNickname
 }
 
 // 使用请求序号避免快速切换筛选条件时，旧响应覆盖最新列表。
@@ -139,13 +135,12 @@ async function loadArticles() {
       total.value = 0
       loadFailed.value = true
     }
-  } finally {
-    if (seq === listSeq) loading.value = false
   }
+  if (seq === listSeq) loading.value = false
 }
 
 function refreshAll() {
-  return Promise.all([loadStats(), loadArticles()])
+  return Promise.allSettled([loadStats(), loadArticles()])
 }
 
 function selectStatus(val) {
@@ -210,21 +205,17 @@ function openEditor(row) {
 // 草稿提交审核后刷新统计和列表，使状态标签与数量保持一致。
 async function handleSubmit(row) {
   if (busyKey.value) return
-  try {
-    await ElMessageBox.confirm(`确定将《${row.title}》提交管理员审核吗？`, '提交审核', {
-      confirmButtonText: '提交审核',
-      cancelButtonText: '取消',
-      type: 'info'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定将《${row.title}》提交管理员审核吗？`, '提交审核', {
+    confirmButtonText: '提交审核',
+    cancelButtonText: '取消',
+    type: 'info'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   busyKey.value = `submit-${row.id}`
   try {
     await submitCreatorArticle(row.id)
     ElMessage.success('已提交管理员审核')
     await refreshAll()
-  } catch {
   } finally {
     busyKey.value = ''
   }
@@ -233,21 +224,17 @@ async function handleSubmit(row) {
 // 审核中的稿件撤回后回到草稿箱，可继续编辑并重新提交。
 async function handleWithdraw(row) {
   if (busyKey.value) return
-  try {
-    await ElMessageBox.confirm(`撤回后《${row.title}》将退回草稿箱，确认撤回吗？`, '撤回修改', {
-      confirmButtonText: '撤回草稿',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`撤回后《${row.title}》将退回草稿箱，确认撤回吗？`, '撤回修改', {
+    confirmButtonText: '撤回草稿',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   busyKey.value = `withdraw-${row.id}`
   try {
     await withdrawCreatorArticle(row.id)
     ElMessage.success('已撤回至草稿箱')
     await refreshAll()
-  } catch {
   } finally {
     busyKey.value = ''
   }
@@ -256,25 +243,21 @@ async function handleWithdraw(row) {
 // 已发布稿件下架后回到草稿箱，修改完成后需要重新提交审核。
 async function handleUnpublish(row) {
   if (busyKey.value) return
-  try {
-    await ElMessageBox.confirm(
-      `下架后《${row.title}》将从前台资讯页撤下并退回草稿箱，修改完成后须重新提交审核。确定继续吗？`,
-      '下架重编',
-      {
-        confirmButtonText: '确认下架',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(
+    `下架后《${row.title}》将从前台资讯页撤下并退回草稿箱，修改完成后须重新提交审核。确定继续吗？`,
+    '下架重编',
+    {
+      confirmButtonText: '确认下架',
+      cancelButtonText: '取消',
+      type: 'warning'
+    }
+  ).then(() => true, () => false)
+  if (!confirmed) return
   busyKey.value = `unpublish-${row.id}`
   try {
     await unpublishCreatorArticle(row.id)
     ElMessage.success('已下架并退回草稿箱')
     await refreshAll()
-  } catch {
   } finally {
     busyKey.value = ''
   }
@@ -283,15 +266,12 @@ async function handleUnpublish(row) {
 // 删除最后一页的最后一条记录时回退一页，避免删除后停留在空页。
 async function handleDelete(row) {
   if (busyKey.value) return
-  try {
-    await ElMessageBox.confirm(`确定删除草稿《${row.title}》吗？删除后无法恢复。`, '删除稿件', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定删除草稿《${row.title}》吗？删除后无法恢复。`, '删除稿件', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   busyKey.value = `delete-${row.id}`
   try {
     await deleteCreatorArticle(row.id)
@@ -301,7 +281,6 @@ async function handleDelete(row) {
       syncRouteQuery()
     }
     await refreshAll()
-  } catch {
   } finally {
     busyKey.value = ''
   }

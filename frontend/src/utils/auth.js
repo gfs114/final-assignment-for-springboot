@@ -112,33 +112,30 @@ export function setAuth(loginVO, remember = false) {
 // 写入或刷新登录态中的部分用户信息；若多标签页已切号导致本地 Token 变化，则放弃覆盖并重新同步
 export function updateAuthUserInfo(patch) {
   if (!authState.value.userInfo || !patch || typeof patch !== 'object') return
-  try {
-    const activeToken = authState.value.token
-    const sessionToken = sessionStorage.getItem(TOKEN_KEY)
-    const localToken = localStorage.getItem(TOKEN_KEY)
-    if (sessionToken) {
-      if (sessionToken !== activeToken) {
-        syncAuthFromStorage()
-        return
-      }
-      const nextUserInfo = { ...authState.value.userInfo, ...patch }
-      authState.value = { ...authState.value, userInfo: nextUserInfo }
-      sessionStorage.setItem(USER_KEY, JSON.stringify(nextUserInfo))
+  const activeToken = authState.value.token
+  const sessionToken = sessionStorage.getItem(TOKEN_KEY)
+  const localToken = localStorage.getItem(TOKEN_KEY)
+  if (sessionToken) {
+    if (sessionToken !== activeToken) {
+      syncAuthFromStorage()
       return
     }
-    if (localToken) {
-      if (localToken !== activeToken) {
-        syncAuthFromStorage()
-        return
-      }
-      const nextUserInfo = { ...authState.value.userInfo, ...patch }
-      authState.value = { ...authState.value, userInfo: nextUserInfo }
-      localStorage.setItem(USER_KEY, JSON.stringify(nextUserInfo))
-      return
-    }
-    syncAuthFromStorage()
-  } catch {
+    const nextUserInfo = { ...authState.value.userInfo, ...patch }
+    authState.value = { ...authState.value, userInfo: nextUserInfo }
+    sessionStorage.setItem(USER_KEY, JSON.stringify(nextUserInfo))
+    return
   }
+  if (localToken) {
+    if (localToken !== activeToken) {
+      syncAuthFromStorage()
+      return
+    }
+    const nextUserInfo = { ...authState.value.userInfo, ...patch }
+    authState.value = { ...authState.value, userInfo: nextUserInfo }
+    localStorage.setItem(USER_KEY, JSON.stringify(nextUserInfo))
+    return
+  }
+  syncAuthFromStorage()
 }
 
 export function syncAuthFromStorage() {

@@ -15,12 +15,12 @@ import java.util.Map;
 @Mapper
 public interface DeviceMapper extends BaseMapper<Device> {
 
-    @Update("UPDATE devices SET summary = #{value} WHERE id = #{id} AND deleted = 0")
+    @Update("UPDATE devices SET edit_version = edit_version + 1, summary = #{value} WHERE id = #{id} AND deleted = 0")
     int correctSummary(@Param("id") Long id, @Param("value") String value);
 
     // 仅替换已存在的键，路径按 JSON 字符串转义，避免影响其他规格或主表价格。
     @Update("""
-            UPDATE devices SET specs = JSON_REPLACE(specs, CONCAT('$.', JSON_QUOTE(#{key})), #{value})
+            UPDATE devices SET edit_version = edit_version + 1, specs = JSON_REPLACE(specs, CONCAT('$.', JSON_QUOTE(#{key})), #{value})
             WHERE id = #{id} AND deleted = 0
             """)
     int correctSpec(@Param("id") Long id, @Param("key") String key, @Param("value") String value);

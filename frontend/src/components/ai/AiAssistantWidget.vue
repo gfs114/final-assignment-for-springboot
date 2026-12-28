@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Close, Delete } from '@element-plus/icons-vue'
+import { Close, Connection, Delete, TopRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
 import { Bubble, Prompts, XSender } from 'vue-element-plus-x'
@@ -89,22 +89,16 @@ function clampSidebarWidth(width) {
 }
 
 function loadSavedSidebarWidth() {
-  try {
-    const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY))
-    if (Number.isFinite(raw) && raw >= SIDEBAR_MIN_WIDTH) {
-      // 只保存用户期望的宽度；视口临时变窄时由 effectiveSidebarWidth 计算可用值，放大后可恢复。
-      return Math.min(SIDEBAR_MAX_WIDTH, Math.round(raw))
-    }
-  } catch {
+  const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY))
+  if (Number.isFinite(raw) && raw >= SIDEBAR_MIN_WIDTH) {
+    // 只保存用户期望的宽度；视口临时变窄时由 effectiveSidebarWidth 计算可用值，放大后可恢复。
+    return Math.min(SIDEBAR_MAX_WIDTH, Math.round(raw))
   }
   return SIDEBAR_DEFAULT_WIDTH
 }
 
 function persistSidebarWidth(width) {
-  try {
-    window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(width))
-  } catch {
-  }
+  window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(width))
 }
 
 // 桌面端停靠为非遮罩侧边栏并同步主内容右内边距；窄屏下自动回退为滑出浮层，不挤压正文。
@@ -218,9 +212,9 @@ function positionFromRatio(ratio) {
 }
 
 function loadSavedFabPosition() {
+  const raw = window.localStorage.getItem(FAB_POS_STORAGE_KEY)
+  if (!raw) return null
   try {
-    const raw = window.localStorage.getItem(FAB_POS_STORAGE_KEY)
-    if (!raw) return null
     const parsed = JSON.parse(raw)
     if (Number.isFinite(parsed?.xRatio) && Number.isFinite(parsed?.yRatio)) {
       return { xRatio: parsed.xRatio, yRatio: parsed.yRatio }
@@ -236,10 +230,7 @@ function loadSavedFabPosition() {
 
 function persistFabPosition(pos) {
   if (!pos) return
-  try {
-    window.localStorage.setItem(FAB_POS_STORAGE_KEY, JSON.stringify({ xRatio: pos.xRatio, yRatio: pos.yRatio }))
-  } catch {
-  }
+  window.localStorage.setItem(FAB_POS_STORAGE_KEY, JSON.stringify({ xRatio: pos.xRatio, yRatio: pos.yRatio }))
 }
 
 const fabStyle = computed(() => {
@@ -298,9 +289,8 @@ function handleFabPointerMove(event) {
 function handleFabPointerEnd(event) {
   if (!dragSession || event.pointerId !== dragSession.pointerId) return
   const moved = dragSession.moved
-  try {
-    fabRef.value?.releasePointerCapture?.(event.pointerId)
-  } catch {
+  if (fabRef.value?.hasPointerCapture?.(event.pointerId)) {
+    fabRef.value.releasePointerCapture(event.pointerId)
   }
   cleanupDragListeners()
   dragSession = null
@@ -380,8 +370,23 @@ const promptItems = computed(() => {
   return base
 })
 
+/** 渲染前规范化流式/非标准 Markdown，彻底消除缺空格 ##、行内 ## 或半截流式 # 裸露问题。 */
+function normalizeMarkdownInput(raw) {
+  if (!raw) return ''
+  return String(raw)
+    .replace(/\r\n/g, '\n')
+    // 流式输出刚吐出孤立的 "#" 或 "##" 行时先隐藏，避免屏幕闪现原始井号
+    .replace(/^[ \t]*#{1,6}[ \t]*$/gm, '')
+    // 补齐缺空格标题（如 "##核心差异" -> "## 核心差异"）
+    .replace(/^([ \t]*#{1,6})([^\s#\n])/gm, '$1 $2')
+    // 句末紧跟行内 "## 标题" 时自动换行，让 markdown-it 正常渲染为标题
+    .replace(/([。！？；：.!?;:])[ \t]*(#{1,6})[ \t]+/g, '$1\n\n$2 ')
+    // 兜底清除仍留在行中的孤立 "## " 标记
+    .replace(/([^\n#])[ \t]+#{2,6}[ \t]+/g, '$1 ')
+}
+
 function renderMarkdown(text) {
-  return markdown.render(text || '')
+  return markdown.render(normalizeMarkdownInput(text))
 }
 
 // 拦截站内 Markdown 链接，确保在部署子路径与单页路由下都能准确跳转并收起抽屉。
@@ -464,12 +469,8 @@ async function resetConversation(notify = true) {
   messages.value = []
   senderRef.value?.clear()
   if (!isLoggedIn.value) return
-  try {
-    await clearAiConversation(oldConvId, getVisitorId())
-    if (notify && conversationId.value === nextId) ElMessage.success('已开启新对话')
-  } catch {
-    // 服务端清理失败由请求拦截器提示，新对话仍使用独立标识。
-  }
+  await clearAiConversation(oldConvId, getVisitorId())
+  if (notify && conversationId.value === nextId) ElMessage.success('已开启新对话')
 }
 
 async function sendText(rawText, { reuseUserBubble = false } = {}) {
@@ -492,7 +493,8 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
       content: text,
       loading: false,
       cards: [],
-      actions: []
+      actions: [],
+      sources: []
     })
   }
 
@@ -504,7 +506,8 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
     loading: true,
     error: '',
     cards: [],
-    actions: []
+    actions: [],
+    sources: []
   }
   messages.value.push(assistantMsg)
   trimLocalMessages()
@@ -513,7 +516,8 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
     controller: new AbortController(),
     message: item,
     pendingCards: [],
-    pendingActions: []
+    pendingActions: [],
+    pendingSources: []
   }
   activeRequest = request
   statusSeq += 1
@@ -535,6 +539,7 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
         conversationId: conversationId.value,
         visitorId: getVisitorId(),
         message: text,
+        webSearch: true,
         pageContext
       },
       {
@@ -565,12 +570,19 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
             request.pendingActions = actions
           }
         },
+        onSources(sources) {
+          if (activeRequest === request && Array.isArray(sources)) {
+            request.pendingSources = sources
+          }
+        },
         onError(err) {
           if (activeRequest !== request) return
           request.pendingCards = []
           request.pendingActions = []
+          request.pendingSources = []
           item.cards = []
           item.actions = []
+          item.sources = []
           item.loading = false
           item.error = err?.message || 'AI 服务暂时不可用'
           scrollToBottom()
@@ -579,6 +591,7 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
           if (activeRequest !== request) return
           if (request.pendingCards.length) item.cards = request.pendingCards
           if (request.pendingActions.length) item.actions = request.pendingActions
+          if (request.pendingSources.length) item.sources = request.pendingSources
           item.loading = false
           scrollToBottom()
         }
@@ -589,17 +602,18 @@ async function sendText(rawText, { reuseUserBubble = false } = {}) {
     if (activeRequest === request && err?.name !== 'AbortError') {
       request.pendingCards = []
       request.pendingActions = []
+      request.pendingSources = []
       item.cards = []
       item.actions = []
+      item.sources = []
       item.error = err?.message || '请求失败，请稍后重试'
     }
-  } finally {
-    if (activeRequest === request) {
-      item.loading = false
-      streaming.value = false
-      activeRequest = null
-      scrollToBottom()
-    }
+  }
+  if (activeRequest === request) {
+    item.loading = false
+    streaming.value = false
+    activeRequest = null
+    scrollToBottom()
   }
 }
 
@@ -808,7 +822,7 @@ onBeforeUnmount(() => {
                   </template>
                   <div v-else class="ai-user-text">{{ msg.content }}</div>
                 </template>
-                <template v-if="msg.role === 'assistant' && (msg.cards?.length || msg.actions?.length)" #footer>
+                <template v-if="msg.role === 'assistant' && (msg.cards?.length || msg.actions?.length || msg.sources?.length)" #footer>
                   <div class="ai-bubble-extras">
                     <AiDeviceCardList
                       v-if="msg.cards?.length"
@@ -821,6 +835,27 @@ onBeforeUnmount(() => {
                       :action="act"
                       @close-drawer="handleSidebarNavigate"
                     />
+                    <div v-if="msg.sources?.length" class="ai-web-sources" aria-label="联网参考来源">
+                      <span class="ai-web-sources-title">
+                        <el-icon aria-hidden="true"><Connection /></el-icon>
+                        <span>联网参考来源</span>
+                      </span>
+                      <ul class="ai-web-source-list">
+                        <li v-for="src in msg.sources" :key="src.url">
+                          <a
+                            :href="src.url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="ai-web-source-link"
+                            :title="src.snippet || src.title"
+                          >
+                            <span class="ai-web-source-domain">{{ src.domain }}</span>
+                            <span class="ai-web-source-name">{{ src.title }}</span>
+                            <el-icon class="ai-web-source-arrow" aria-hidden="true"><TopRight /></el-icon>
+                          </a>
+                        </li>
+                      </ul>
+                    </div>
                   </div>
                 </template>
               </Bubble>
@@ -1240,6 +1275,25 @@ onBeforeUnmount(() => {
   word-break: break-word;
 }
 
+.ai-markdown :deep(h1),
+.ai-markdown :deep(h2),
+.ai-markdown :deep(h3),
+.ai-markdown :deep(h4) {
+  margin: 0.75rem 0 0.4rem;
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+
+.ai-markdown :deep(h1:first-child),
+.ai-markdown :deep(h2:first-child),
+.ai-markdown :deep(h3:first-child),
+.ai-markdown :deep(h4:first-child) {
+  margin-top: 0;
+}
+
 .ai-markdown :deep(p) {
   margin: 0 0 0.5rem;
 }
@@ -1301,6 +1355,95 @@ onBeforeUnmount(() => {
 
 .ai-bubble-extras {
   inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.ai-web-sources {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-block-start: 0.65rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.ai-web-sources-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-block-end: 0.45rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.ai-web-source-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-web-source-list li {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.ai-web-source-link {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.ai-web-source-link:hover {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--bg-surface-muted));
+  color: var(--color-primary-ink);
+}
+
+.ai-web-source-domain {
+  flex: none;
+  max-inline-size: 7.5rem;
+  padding: 0.06rem 0.38rem;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 0.6875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-web-source-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-web-source-arrow {
+  flex: none;
+  color: var(--text-muted);
 }
 
 .ai-sender-bar {

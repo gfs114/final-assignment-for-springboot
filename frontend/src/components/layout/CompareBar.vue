@@ -2,7 +2,7 @@
 import { computed, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Close, Delete } from '@element-plus/icons-vue'
-import { compareList, clearCompare, removeFromCompare } from '../../utils/compare.js'
+import { compareCategoryLabel, compareList, clearCompare, removeFromCompare } from '../../utils/compare.js'
 import { normalizeAssetUrl } from '../../utils/format.js'
 import GlassSurface from './GlassSurface.vue'
 
@@ -45,6 +45,13 @@ function startCompare() {
   <transition name="compare-bar">
     <section v-if="visible" class="compare-bar" aria-label="已选对比设备">
       <GlassSurface wide :radius="32" />
+      <span
+        v-if="compareCategoryLabel"
+        class="compare-category-badge"
+        :title="`参数对比仅支持同品类设备（当前已锁定：${compareCategoryLabel}）`"
+      >
+        {{ compareCategoryLabel }}
+      </span>
       <ul class="compare-items">
         <li v-for="device in compareList" :key="device.id" class="compare-item">
           <img
@@ -111,6 +118,20 @@ function startCompare() {
 
 :global(html.ai-sidebar-resizing) .compare-bar {
   transition: none;
+}
+
+.compare-category-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  background: light-dark(rgb(0 113 227 / 12%), rgb(41 151 255 / 20%));
+  color: light-dark(#005bb5, #7cc0ff);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* 仅设备列表横向滚动，右侧操作始终留在玻璃面板内。 */

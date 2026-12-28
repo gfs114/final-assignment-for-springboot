@@ -1,9 +1,10 @@
 <script setup>
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import CorrectionList from '../../components/device/CorrectionList.vue'
 import ArticleSubmissionReviewList from '../../components/admin/ArticleSubmissionReviewList.vue'
 
-const section = ref('review')
+const section = ref(useRoute().query.section === 'submissions' ? 'submissions' : 'review')
 </script>
 
 <template>

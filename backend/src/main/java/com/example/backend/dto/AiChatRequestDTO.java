@@ -25,6 +25,9 @@ public class AiChatRequestDTO {
     @Size(max = 1000, message = "单次提问不能超过 1000 字")
     private String message;
 
+    /** 是否开启本轮联网搜索（默认 false，仅用户勾选联网开关时启用） */
+    private Boolean webSearch;
+
     @Valid
     private PageContext pageContext;
 

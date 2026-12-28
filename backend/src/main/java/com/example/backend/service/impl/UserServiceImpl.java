@@ -3,7 +3,7 @@ package com.example.backend.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
 import com.example.backend.dto.PasswordUpdateDTO;
 import com.example.backend.dto.UpdateProfileDTO;
@@ -161,6 +161,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (current.getId().equals(id)) {
             throw new BusinessException(400, "不能修改当前登录管理员自身角色");
         }
+        lockAdminChange(current.getId(), "ADMIN".equalsIgnoreCase(role) ? null : id);
         User target = getById(id);
         if (target == null) {
             throw new ResourceNotFoundException("用户", "id", id);
@@ -191,6 +192,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (current.getId().equals(id) && status == 0) {
             throw new BusinessException(400, "不能禁用当前登录管理员账号");
         }
+        lockAdminChange(current.getId(), status == 0 ? id : null);
         User target = getById(id);
         if (target == null) {
             throw new ResourceNotFoundException("用户", "id", id);
@@ -202,6 +204,22 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 禁用时同时撤销全部会话，避免重新启用后旧令牌恢复有效。
         if (status == 0) {
             userTokenMapper.revokeAll(id);
+        }
+    }
+
+    // 角色调整和账号启停共用管理员角色行作为互斥锁，等候期间操作人也可能已被降权。
+    private void lockAdminChange(Long operatorId, Long removedAdminId) {
+        SysRole admin = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleCode, "ROLE_ADMIN").last("FOR UPDATE"));
+        if (admin == null) {
+            throw new BusinessException(409, "管理员角色不存在，请核对角色配置");
+        }
+        List<Long> enabled = baseMapper.lockEnabledAdminIds(admin.getId());
+        if (removedAdminId != null && enabled.size() == 1 && enabled.contains(removedAdminId)) {
+            throw new BusinessException(409, "至少保留一名启用中的管理员");
+        }
+        if (!enabled.contains(operatorId)) {
+            throw new BusinessException(403, "当前账号的管理权限已变化，请重新登录");
         }
     }
 

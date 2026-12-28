@@ -24,10 +24,13 @@ const allItems = computed(() => {
     if (!Array.isArray(section?.items)) return
     section.items.forEach((item, itemIndex) => {
       if (!item?.label || !item?.value) return
+      const cleanLabel = String(item.label).replace(/^\s*#{1,6}\s*/gm, '').trim()
+      const cleanValue = String(item.value).replace(/^\s*#{1,6}\s*/gm, '').replace(/\*\*/g, '').trim()
+      if (!cleanLabel || !cleanValue) return
       rows.push({
         key: `${sectionIndex}-${itemIndex}`,
-        label: item.label,
-        value: item.value
+        label: cleanLabel,
+        value: cleanValue
       })
     })
   })

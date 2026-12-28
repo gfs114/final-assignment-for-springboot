@@ -1,9 +1,10 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as THREE from 'three'
 import { theme } from '../../utils/theme.js'
 
 const props = defineProps({
+  active: Boolean,
+  enabled: Boolean,
   activeIndex: {
     type: Number,
     default: 0
@@ -22,10 +23,9 @@ let gridLines = null
 let gridMaterial = null
 let rafId = null
 let resizeObserver = null
-let intersectionObserver = null
-let isVisible = true
-let isDocHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
-let reducedMotion = false
+let THREE = null
+let loading = false
+let unavailable = false
 let pointerTargetX = 0
 let pointerTargetY = 0
 let pointerX = 0
@@ -34,9 +34,6 @@ let phaseTarget = 0
 let phaseCurrent = 0
 let startTime = 0
 
-const reducedMotionQuery = typeof window !== 'undefined'
-  ? window.matchMedia('(prefers-reduced-motion: reduce)')
-  : null
 const finePointerQuery = typeof window !== 'undefined'
   ? window.matchMedia('(hover: hover) and (pointer: fine)')
   : null
@@ -44,16 +41,16 @@ const finePointerQuery = typeof window !== 'undefined'
 // 亮/暗双主题光场配色（严格匹配工业精密实验室色板）
 const PALETTE = {
   light: {
-    baseColor: new THREE.Color('#94a3b8'),
-    accentColor: new THREE.Color('#1d4ed8'),
-    gridColor: new THREE.Color('#cbd5e1'),
+    baseColor: '#94a3b8',
+    accentColor: '#1d4ed8',
+    gridColor: '#cbd5e1',
     gridOpacity: 0.36,
     pointAlpha: 0.56
   },
   dark: {
-    baseColor: new THREE.Color('#475569'),
-    accentColor: new THREE.Color('#3b82f6'),
-    gridColor: new THREE.Color('#1e293b'),
+    baseColor: '#475569',
+    accentColor: '#3b82f6',
+    gridColor: '#1e293b',
     gridOpacity: 0.42,
     pointAlpha: 0.72
   }
@@ -108,12 +105,12 @@ const FRAGMENT_SHADER = `
 function applyThemeColors(mode) {
   const palette = mode === 'dark' ? PALETTE.dark : PALETTE.light
   if (pointsMaterial) {
-    pointsMaterial.uniforms.uBaseColor.value.copy(palette.baseColor)
-    pointsMaterial.uniforms.uAccentColor.value.copy(palette.accentColor)
+    pointsMaterial.uniforms.uBaseColor.value.set(palette.baseColor)
+    pointsMaterial.uniforms.uAccentColor.value.set(palette.accentColor)
     pointsMaterial.uniforms.uAlpha.value = palette.pointAlpha
   }
   if (gridMaterial) {
-    gridMaterial.color.copy(palette.gridColor)
+    gridMaterial.color.set(palette.gridColor)
     gridMaterial.opacity = palette.gridOpacity
   }
 }
@@ -127,7 +124,7 @@ function stopLoop() {
 
 function renderFrame(now) {
   if (!renderer || !scene || !camera) return
-  if (!isVisible || isDocHidden || reducedMotion) {
+  if (!props.active || !props.enabled) {
     rafId = null
     return
   }
@@ -152,7 +149,7 @@ function renderFrame(now) {
 }
 
 function startLoop() {
-  if (rafId !== null || !renderer || !isVisible || isDocHidden || reducedMotion) return
+  if (rafId !== null || !renderer || !props.active || !props.enabled) return
   rafId = window.requestAnimationFrame(renderFrame)
 }
 
@@ -175,8 +172,9 @@ function disposeScene() {
     gridMaterial = null
   }
   if (renderer) {
-    renderer.dispose()
     const dom = renderer.domElement
+    dom.removeEventListener('webglcontextlost', onContextLost)
+    renderer.dispose()
     if (dom && dom.parentNode) dom.parentNode.removeChild(dom)
     renderer = null
   }
@@ -188,23 +186,20 @@ function disposeScene() {
 // 初始化轻量程序化精密点阵与基准网格（无外部模型或贴图依赖）
 function initWebGL() {
   const host = hostRef.value
-  if (!host || reducedMotion || window.innerWidth < 768) return
+  if (!host || renderer || !props.enabled || !props.active) return
 
   const width = host.clientWidth || window.innerWidth
   const height = host.clientHeight || 540
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
 
-  try {
-    renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: 'low-power'
-    })
-  } catch {
-    webglReady.value = false
+  const canvas = document.createElement('canvas')
+  const context = canvas.getContext('webgl2', { antialias: true, alpha: true, powerPreference: 'low-power' })
+  if (!context) {
+    unavailable = true
     return
   }
-
+  renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true })
+  canvas.addEventListener('webglcontextlost', onContextLost)
   renderer.setPixelRatio(pixelRatio)
   renderer.setSize(width, height, false)
   renderer.domElement.className = 'hero-lab-webgl'
@@ -245,8 +240,8 @@ function initWebGL() {
       uPhase: { value: 0 },
       uPointer: { value: new THREE.Vector2(0, 0) },
       uPixelRatio: { value: pixelRatio },
-      uBaseColor: { value: palette.baseColor.clone() },
-      uAccentColor: { value: palette.accentColor.clone() },
+      uBaseColor: { value: new THREE.Color(palette.baseColor) },
+      uAccentColor: { value: new THREE.Color(palette.accentColor) },
       uAlpha: { value: palette.pointAlpha }
     },
     vertexShader: VERTEX_SHADER,
@@ -271,7 +266,7 @@ function initWebGL() {
   const lineGeometry = new THREE.BufferGeometry()
   lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3))
   gridMaterial = new THREE.LineBasicMaterial({
-    color: palette.gridColor.clone(),
+    color: new THREE.Color(palette.gridColor),
     transparent: true,
     opacity: palette.gridOpacity
   })
@@ -283,17 +278,42 @@ function initWebGL() {
   startLoop()
 }
 
+// 加载期间可能切走路由、滚出首屏或调整系统偏好。只在当前展台依然可见时创建画布。
+async function syncScene() {
+  if (!props.enabled) {
+    disposeScene()
+    return
+  }
+  if (!props.active) {
+    stopLoop()
+    return
+  }
+  if (renderer) {
+    handleResize()
+    startLoop()
+    return
+  }
+  if (loading || unavailable || !hostRef.value) return
+  loading = true
+  try {
+    THREE ??= await import('./heroLabThree.js')
+    initWebGL()
+  } catch {
+    // 可选的图形模块或驱动不可用时保留静态网格，不在每次尺寸变化时重试。
+    unavailable = true
+    disposeScene()
+  }
+  loading = false
+}
+
+function onContextLost() {
+  unavailable = true
+  disposeScene()
+}
+
 function handleResize() {
   const host = hostRef.value
-  if (!host) return
-  if (window.innerWidth < 768 || reducedMotion) {
-    if (renderer) disposeScene()
-    return
-  }
-  if (!renderer) {
-    initWebGL()
-    return
-  }
+  if (!host || !renderer || !props.active) return
   const width = host.clientWidth || window.innerWidth
   const height = host.clientHeight || 540
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
@@ -305,7 +325,7 @@ function handleResize() {
 }
 
 function onPointerMove(event) {
-  if (!finePointerQuery?.matches || !isVisible || reducedMotion) return
+  if (!finePointerQuery?.matches || !props.active || !renderer) return
   const host = hostRef.value
   if (!host) return
   const rect = host.getBoundingClientRect()
@@ -316,17 +336,7 @@ function onPointerMove(event) {
   pointerTargetY = Math.max(-1, Math.min(1, ny))
 }
 
-function onVisibilityChange() {
-  isDocHidden = document.visibilityState === 'hidden'
-  if (isDocHidden) stopLoop()
-  else startLoop()
-}
-
-function onReducedMotionChange(event) {
-  reducedMotion = event.matches
-  if (reducedMotion) disposeScene()
-  else initWebGL()
-}
+watch([() => props.active, () => props.enabled], syncScene, { flush: 'post' })
 
 watch(theme, (mode) => {
   applyThemeColors(mode)
@@ -337,36 +347,15 @@ watch(() => props.activeIndex, (idx) => {
 })
 
 onMounted(() => {
-  reducedMotion = Boolean(reducedMotionQuery?.matches)
-  reducedMotionQuery?.addEventListener('change', onReducedMotionChange)
-  document.addEventListener('visibilitychange', onVisibilityChange)
+  phaseCurrent = phaseTarget = props.activeIndex * 1.15
   window.addEventListener('pointermove', onPointerMove, { passive: true })
-
-  if (hostRef.value) {
-    intersectionObserver = new IntersectionObserver(
-      (entries) => {
-        isVisible = Boolean(entries[0]?.isIntersecting)
-        if (isVisible) startLoop()
-        else stopLoop()
-      },
-      { threshold: 0.01 }
-    )
-    intersectionObserver.observe(hostRef.value)
-
-    resizeObserver = new ResizeObserver(() => {
-      handleResize()
-    })
-    resizeObserver.observe(hostRef.value)
-  }
-
-  initWebGL()
+  resizeObserver = new ResizeObserver(handleResize)
+  resizeObserver.observe(hostRef.value)
+  syncScene()
 })
 
 onBeforeUnmount(() => {
-  reducedMotionQuery?.removeEventListener('change', onReducedMotionChange)
-  document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('pointermove', onPointerMove)
-  intersectionObserver?.disconnect()
   resizeObserver?.disconnect()
   disposeScene()
 })
@@ -429,5 +418,10 @@ onBeforeUnmount(() => {
       color-mix(in srgb, var(--bg-page) 40%, transparent) 18%,
       transparent 44%
     );
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-lab-grid-fallback {
+    transition: none;
+  }
 }
 </style>

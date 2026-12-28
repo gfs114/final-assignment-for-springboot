@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.util.List;
 
+/** 通用分页响应视图对象，封装当前页数据、总记录数、页码、页大小与总页数。 */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

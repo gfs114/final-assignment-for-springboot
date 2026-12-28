@@ -135,7 +135,7 @@ class IssueFixesVerificationIntegrationTest extends SessionIntegrationSupport {
             mockMvc.perform(put("/api/admin/devices/" + deviceId)
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"slug\":\"" + slug + "\",\"category\":\"phones\",\"brand\":\"Apple\",\"name\":\"IT Null Test " + suffix + "\",\"price\":null,\"priceValue\":null,\"skus\":[]}"))
+                            .content("{\"editVersion\":0,\"slug\":\"" + slug + "\",\"category\":\"phones\",\"brand\":\"Apple\",\"name\":\"IT Null Test " + suffix + "\",\"price\":null,\"priceValue\":null,\"skus\":[]}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.priceValue").doesNotExist());
             Object dbPriceVal = jdbcTemplate.queryForObject("SELECT price_value FROM devices WHERE id = ?", Object.class, deviceId);
@@ -469,7 +469,7 @@ class IssueFixesVerificationIntegrationTest extends SessionIntegrationSupport {
             mockMvc.perform(put("/api/admin/devices/" + devId)
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"slug\":\"" + devSlug + "\",\"category\":\"phones\",\"brand\":\"Apple\",\"name\":\"IT R2 Link Updated " + suffix + "\"}"))
+                            .content("{\"editVersion\":0,\"slug\":\"" + devSlug + "\",\"category\":\"phones\",\"brand\":\"Apple\",\"name\":\"IT R2 Link Updated " + suffix + "\"}"))
                     .andExpect(status().isOk());
             String devUpdatedAfterEdit = jdbcTemplate.queryForObject(
                     "SELECT DATE_FORMAT(updated_at, '%Y-%m-%d %H:%i:%s') FROM devices WHERE id = ?", String.class, devId);
@@ -672,6 +672,7 @@ class IssueFixesVerificationIntegrationTest extends SessionIntegrationSupport {
                 """.trim();
         Long id = createDeviceAndGetId(token, "{" + fields + ",\"priceValue\":99}");
         assertNull(redisUtils.get("device:slug:it-base-price"));
+        long version = 0;
         for (String[] step : List.of(
                 new String[]{"\"priceValue\":119,\"price\":\"¥99\"", "¥119"},
                 new String[]{"\"priceValue\":null,\"price\":\"¥119\"", "暂无报价"},
@@ -681,7 +682,7 @@ class IssueFixesVerificationIntegrationTest extends SessionIntegrationSupport {
                 new String[]{"\"skus\":null", "¥199 起"},
                 new String[]{"\"skus\":[]", "暂无报价"})) {
             mockMvc.perform(put("/api/admin/devices/" + id).header("Authorization", "Bearer " + token)
-                            .contentType(MediaType.APPLICATION_JSON).content("{" + fields + "," + step[0] + "}"))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"editVersion\":" + version++ + "," + fields + "," + step[0] + "}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.price").value(step[1]));
             if (step[1].endsWith("起")) {
                 assertEquals(199, jdbcTemplate.queryForObject("SELECT price_value FROM devices WHERE id=?", Integer.class, id));

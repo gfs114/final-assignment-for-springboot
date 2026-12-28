@@ -15,18 +15,11 @@ import { theme } from '../../utils/theme.js'
 const MUTE_STORAGE_KEY = 'zhang-run-muted'
 
 function readStoredMute() {
-  try {
-    return localStorage.getItem(MUTE_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
+  return localStorage.getItem(MUTE_STORAGE_KEY) === '1'
 }
 
 function writeStoredMute(value) {
-  try {
-    localStorage.setItem(MUTE_STORAGE_KEY, value ? '1' : '0')
-  } catch {
-  }
+  localStorage.setItem(MUTE_STORAGE_KEY, value ? '1' : '0')
 }
 
 const canvasRef = ref(null)

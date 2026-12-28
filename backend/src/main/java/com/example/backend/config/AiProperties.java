@@ -24,6 +24,7 @@ public class AiProperties {
     @Data
     public static class OpenAiConfig {
         private volatile String baseUrl = "https://api.deepseek.com";
+        private volatile String apiProtocol = "chat";
         private volatile String apiKey = "";
         private volatile String model = "deepseek-chat";
         private volatile String embeddingModel = "";

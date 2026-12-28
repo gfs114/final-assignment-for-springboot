@@ -282,7 +282,7 @@ class DeviceBrandCacheAndAdminIntegrationTest extends SessionIntegrationSupport 
             mockMvc.perform(put("/api/admin/devices/" + createdDeviceId)
                             .header("Authorization", "Bearer " + adminToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"slug\":\"" + slug2 + "\",\"category\":\"phones\",\"brand\":\"Redmi\",\"name\":\"IT Test Phone Updated " + suffix + "\",\"released\":\"2026-12\",\"price\":\"¥2799 起\",\"priceValue\":2799,\"summary\":\"已调价\",\"specs\":{\"处理器\":\"高通 骁龙 8 Gen 3\",\"屏幕\":\"6.7英寸\"},\"skus\":[{\"ram\":\"12GB\",\"rom\":\"256GB\",\"price\":\"¥2799\",\"priceValue\":2799}],\"image\":\"/images/phones/apple-iphone-16.jpg\"}"))
+                            .content("{\"editVersion\":0,\"slug\":\"" + slug2 + "\",\"category\":\"phones\",\"brand\":\"Redmi\",\"name\":\"IT Test Phone Updated " + suffix + "\",\"released\":\"2026-12\",\"price\":\"¥2799 起\",\"priceValue\":2799,\"summary\":\"已调价\",\"specs\":{\"处理器\":\"高通 骁龙 8 Gen 3\",\"屏幕\":\"6.7英寸\"},\"skus\":[{\"ram\":\"12GB\",\"rom\":\"256GB\",\"price\":\"¥2799\",\"priceValue\":2799}],\"image\":\"/images/phones/apple-iphone-16.jpg\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.slug").value(slug2))
                     .andExpect(jsonPath("$.data.priceValue").value(2799))

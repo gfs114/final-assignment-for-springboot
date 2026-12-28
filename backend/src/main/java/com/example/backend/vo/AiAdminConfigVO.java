@@ -12,10 +12,12 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class AiAdminConfigVO {
 
+    private long configVersion;
     private String activeProvider;
     private boolean openaiConfigured;
     private String openaiApiKeyMasked = "";
     private String openaiBaseUrl;
+    private String openaiApiProtocol = "chat";
     private String openaiModel;
     private String openaiEmbeddingModel = "";
     private String ollamaBaseUrl;
@@ -41,7 +43,7 @@ public class AiAdminConfigVO {
             String ragMode,
             int ragDocumentCount,
             LocalDateTime ragUpdatedAt) {
-        this(activeProvider, openaiConfigured, "", openaiBaseUrl, openaiModel, "",
+        this(0L, activeProvider, openaiConfigured, "", openaiBaseUrl, "chat", openaiModel, "",
                 ollamaBaseUrl, ollamaModel, "", 20, 12, 120L,
                 ragMode, ragDocumentCount, ragUpdatedAt, null, "SYNCED");
     }
@@ -57,7 +59,7 @@ public class AiAdminConfigVO {
             int ragDocumentCount,
             LocalDateTime ragUpdatedAt,
             String syncStatus) {
-        this(activeProvider, openaiConfigured, "", openaiBaseUrl, openaiModel, "",
+        this(0L, activeProvider, openaiConfigured, "", openaiBaseUrl, "chat", openaiModel, "",
                 ollamaBaseUrl, ollamaModel, "", 20, 12, 120L,
                 ragMode, ragDocumentCount, ragUpdatedAt, null, syncStatus);
     }

@@ -20,8 +20,8 @@ export function getDeviceById(id) {
   return http.get(`/devices/id/${id}`)
 }
 
-export function compareDevices(ids) {
-  return http.get('/devices/compare', {
-    params: { ids: Array.isArray(ids) ? ids.join(',') : ids }
-  })
+export function compareDevices(ids, options = {}) {
+  const params = { ids: Array.isArray(ids) ? ids.join(',') : ids }
+  if (options.includeDetail) params.includeDetail = true
+  return http.get('/devices/compare', { params })
 }

@@ -3,6 +3,7 @@ package com.example.backend.service.impl;
 import com.example.backend.config.AiConfig;
 import com.example.backend.config.AiProperties;
 import com.example.backend.dto.AiConfigUpdateDTO;
+import com.example.backend.dto.AiConnectionTestDTO;
 import com.example.backend.dto.AiModelListRequestDTO;
 import com.example.backend.entity.AiRuntimeConfig;
 import com.example.backend.exception.BusinessException;
@@ -11,9 +12,12 @@ import com.example.backend.mapper.AiRuntimeConfigMapper;
 import com.example.backend.service.AiKnowledgeService;
 import com.example.backend.service.AiProviderService;
 import com.example.backend.service.UserService;
+import com.example.backend.service.ai.AnthropicMessagesChatModel;
+import com.example.backend.service.ai.OpenAiResponsesChatModel;
 import com.example.backend.util.AiSecretCipher;
 import com.example.backend.util.RedisUtils;
 import com.example.backend.vo.AiAdminConfigVO;
+import com.example.backend.vo.AiAuditLogVO;
 import com.example.backend.vo.AiConnectionTestVO;
 import com.example.backend.vo.AiModelListVO;
 import com.example.backend.vo.AiRagRebuildVO;
@@ -26,7 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -34,18 +38,22 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -91,6 +99,7 @@ public class AiProviderServiceImpl implements AiProviderService {
 
     private record RuntimeSettings(
             String openaiBaseUrl,
+            String openaiApiProtocol,
             String openaiApiKey,
             String openaiModel,
             String openaiEmbeddingModel,
@@ -100,7 +109,8 @@ public class AiProviderServiceImpl implements AiProviderService {
             int rateLimitPerMinute,
             int memoryMaxMessages,
             long memoryTtlMinutes,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            long version
     ) {
         boolean openaiConfigured() {
             return openaiApiKey != null && !openaiApiKey.isBlank();
@@ -112,15 +122,18 @@ public class AiProviderServiceImpl implements AiProviderService {
     private final AiKnowledgeService knowledgeService;
     private final UserService userService;
     private final AiAuditLogMapper auditLogMapper;
-    private final TransactionTemplate transactionTemplate;
+    private final AiConfigTransactionService transactions;
     private final AiRuntimeConfigMapper runtimeConfigMapper;
     private final AiSecretCipher secretCipher;
+    private final String envDefaultOpenAiBase;
     private final String envDefaultOpenAiKey;
     private final Object configLock = new Object();
 
     private volatile ChatModel openAiChatModel;
     private volatile ChatModel ollamaChatModel;
     private volatile LocalDateTime configUpdatedAt;
+    private volatile long runtimeVersion;
+    private final AtomicLong nextVersionCheck = new AtomicLong();
 
     private final HttpClient probeClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final ObjectMapper json = new ObjectMapper();
@@ -138,20 +151,8 @@ public class AiProviderServiceImpl implements AiProviderService {
             @Qualifier("openAiChatModel") ChatModel openAiChatModel,
             @Qualifier("ollamaChatModel") ChatModel ollamaChatModel) {
         this(aiProperties, redisUtils, knowledgeService, userService, auditLogMapper,
-                openAiChatModel, ollamaChatModel, null, null, null);
-    }
-
-    public AiProviderServiceImpl(
-            AiProperties aiProperties,
-            RedisUtils redisUtils,
-            AiKnowledgeService knowledgeService,
-            UserService userService,
-            AiAuditLogMapper auditLogMapper,
-            @Qualifier("openAiChatModel") ChatModel openAiChatModel,
-            @Qualifier("ollamaChatModel") ChatModel ollamaChatModel,
-            TransactionTemplate transactionTemplate) {
-        this(aiProperties, redisUtils, knowledgeService, userService, auditLogMapper,
-                openAiChatModel, ollamaChatModel, transactionTemplate, null, null);
+                openAiChatModel, ollamaChatModel, new AiConfigTransactionService(null, auditLogMapper, redisUtils),
+                null, null);
     }
 
     @Autowired
@@ -163,9 +164,9 @@ public class AiProviderServiceImpl implements AiProviderService {
             AiAuditLogMapper auditLogMapper,
             @Qualifier("openAiChatModel") ChatModel openAiChatModel,
             @Qualifier("ollamaChatModel") ChatModel ollamaChatModel,
-            @Autowired(required = false) TransactionTemplate transactionTemplate,
-            @Autowired(required = false) AiRuntimeConfigMapper runtimeConfigMapper,
-            @Autowired(required = false) AiSecretCipher secretCipher) {
+            AiConfigTransactionService transactions,
+            AiRuntimeConfigMapper runtimeConfigMapper,
+            AiSecretCipher secretCipher) {
         this.aiProperties = aiProperties;
         this.redisUtils = redisUtils;
         this.knowledgeService = knowledgeService;
@@ -173,9 +174,10 @@ public class AiProviderServiceImpl implements AiProviderService {
         this.auditLogMapper = auditLogMapper;
         this.openAiChatModel = openAiChatModel;
         this.ollamaChatModel = ollamaChatModel;
-        this.transactionTemplate = transactionTemplate;
+        this.transactions = transactions;
         this.runtimeConfigMapper = runtimeConfigMapper;
         this.secretCipher = secretCipher;
+        this.envDefaultOpenAiBase = aiProperties.getOpenai() == null ? "" : safeTrim(aiProperties.getOpenai().getBaseUrl());
         this.envDefaultOpenAiKey = aiProperties.getOpenai() != null && aiProperties.getOpenai().getApiKey() != null
                 ? aiProperties.getOpenai().getApiKey().trim()
                 : "";
@@ -198,6 +200,23 @@ public class AiProviderServiceImpl implements AiProviderService {
             log.info("已加载数据库持久化的 AI 运行时配置（version={}）", saved.getVersion());
         } catch (Exception ex) {
             log.warn("启动加载 AI 动态配置失败，沿用默认配置: {}", ex.getMessage());
+        }
+    }
+
+    // 对话请求按需检查其他节点的提交，管理操作立即检查。事务内不能把未提交的行发布到内存。
+    private void refreshRuntimeConfig(boolean immediate) {
+        if (runtimeConfigMapper == null || TransactionSynchronizationManager.isActualTransactionActive()) return;
+        if (!immediate) {
+            long now = System.nanoTime();
+            long deadline = nextVersionCheck.get();
+            if (deadline != 0 && now - deadline < 0) return;
+            if (!nextVersionCheck.compareAndSet(deadline, now + TimeUnit.SECONDS.toNanos(2))) return;
+        }
+        try {
+            AiRuntimeConfig newer = runtimeConfigMapper.selectNewerThan(runtimeVersion);
+            if (newer != null) applyRuntimeSettings(toRuntimeSettings(newer));
+        } catch (Exception ex) {
+            log.warn("读取 AI 运行配置失败，继续使用本机版本 {}", runtimeVersion);
         }
     }
 
@@ -284,6 +303,7 @@ public class AiProviderServiceImpl implements AiProviderService {
 
     @Override
     public ActiveModel resolveModelForProvider(String provider) {
+        refreshRuntimeConfig(false);
         String normalized = normalizeProvider(provider, PROVIDER_OPENAI);
         if (PROVIDER_OLLAMA.equals(normalized)) {
             String baseUrl;
@@ -342,8 +362,15 @@ public class AiProviderServiceImpl implements AiProviderService {
 
     @Override
     public AiAdminConfigVO getAdminConfig() {
-        String syncStatus = pendingWrite ? "PENDING_SYNC" : "SYNCED";
-        return adminConfig(getActiveProvider(), syncStatus);
+        refreshRuntimeConfig(true);
+        PublishResult state = currentProviderState();
+        return adminConfig(state.authoritativeProvider(), state.syncStatus());
+    }
+
+    // 读取引擎可能触发 Redis 重试，同一把锁内取重试后的引擎和状态。
+    private synchronized PublishResult currentProviderState() {
+        String provider = getActiveProvider();
+        return new PublishResult(provider, pendingWrite ? "PENDING_SYNC" : "SYNCED");
     }
 
     private AiAdminConfigVO adminConfig(String provider, String syncStatus) {
@@ -354,10 +381,11 @@ public class AiProviderServiceImpl implements AiProviderService {
     private AiAdminConfigVO buildAdminConfigVO(String provider, RuntimeSettings settings, String syncStatus) {
         AiKnowledgeService.KnowledgeStatus ragStatus = knowledgeService.getStatusSnapshot(provider);
         return new AiAdminConfigVO(
-                provider,
+                settings.version(), provider,
                 settings.openaiConfigured(),
                 maskApiKey(settings.openaiApiKey()),
                 settings.openaiBaseUrl(),
+                AiConfig.normalizeProtocol(settings.openaiApiProtocol()),
                 settings.openaiModel(),
                 settings.openaiEmbeddingModel(),
                 settings.ollamaBaseUrl(),
@@ -380,6 +408,7 @@ public class AiProviderServiceImpl implements AiProviderService {
             AiProperties.OllamaConfig ollama = aiProperties.getOllama();
             return new RuntimeSettings(
                     safeTrim(openai.getBaseUrl()),
+                    AiConfig.normalizeProtocol(openai.getApiProtocol()),
                     safeTrim(openai.getApiKey()),
                     safeTrim(openai.getModel()),
                     safeTrim(openai.getEmbeddingModel()),
@@ -389,7 +418,8 @@ public class AiProviderServiceImpl implements AiProviderService {
                     aiProperties.getRateLimitPerMinute(),
                     aiProperties.getMemoryMaxMessages(),
                     aiProperties.getMemoryTtlMinutes(),
-                    configUpdatedAt
+                    configUpdatedAt,
+                    runtimeVersion
             );
         }
     }
@@ -401,6 +431,7 @@ public class AiProviderServiceImpl implements AiProviderService {
     @Override
     public AiAdminConfigVO updateConfig(AiConfigUpdateDTO dto) {
         String openaiBaseUrl = validateHttpUrl(dto.getOpenaiBaseUrl(), "在线接口地址");
+        String openaiApiProtocol = validateProtocol(dto.getOpenaiApiProtocol());
         String ollamaBaseUrl = validateHttpUrl(dto.getOllamaBaseUrl(), "本地 Ollama 地址");
         String openaiModel = validateTextField(dto.getOpenaiModel(), "在线对话模型", true);
         String openaiEmbeddingModel = validateTextField(dto.getOpenaiEmbeddingModel(), "在线向量模型", false);
@@ -423,8 +454,7 @@ public class AiProviderServiceImpl implements AiProviderService {
         AtomicReference<RuntimeSettings> nextRef = new AtomicReference<>();
         AtomicBoolean applied = new AtomicBoolean(false);
 
-        Runnable txWork = () -> {
-            AiRuntimeConfig existing = runtimeConfigMapper != null ? runtimeConfigMapper.selectSingletonForUpdate() : null;
+        transactions.save(dto.getConfigVersion(), operatorId, existing -> {
             String nextKeyEnc;
             String effectivePlainKey;
             String keyAuditState;
@@ -438,50 +468,50 @@ public class AiProviderServiceImpl implements AiProviderService {
                 keyAuditState = "updated";
             } else {
                 keyAuditState = "unchanged";
-                if (existing != null) {
-                    nextKeyEnc = existing.getOpenaiApiKeyEnc();
-                    effectivePlainKey = resolveStoredKey(nextKeyEnc);
-                } else {
-                    nextKeyEnc = null;
-                    effectivePlainKey = currentSettingsSnapshot().openaiApiKey();
+                // 以锁定行的地址为准，避免另一位管理员刚换过密钥时，旧表单把它带回原地址。
+                nextKeyEnc = existing == null ? null : existing.getOpenaiApiKeyEnc();
+                String previousBase = existing == null ? envDefaultOpenAiBase : existing.getOpenaiBaseUrl();
+                if (nextKeyEnc == null) previousBase = firstNonBlank(previousBase, envDefaultOpenAiBase);
+                effectivePlainKey = resolveStoredKey(nextKeyEnc, previousBase);
+                if (!sameEndpoint(previousBase, openaiBaseUrl)) {
+                    if (!effectivePlainKey.isBlank() || (nextKeyEnc != null && !nextKeyEnc.isBlank())) {
+                        throw new BusinessException(400, "更换在线接口地址时，请重新填写 API Key 或勾选清空已保存密钥");
+                    }
+                    // 即使当前未配置密钥，也不能让新地址在下次启动时继承环境密钥。
+                    nextKeyEnc = "";
                 }
             }
 
-            if (runtimeConfigMapper != null) {
-                AiRuntimeConfig row = existing != null ? existing : new AiRuntimeConfig();
-                row.setId(AiRuntimeConfig.SINGLETON_ID);
-                row.setOpenaiBaseUrl(openaiBaseUrl);
-                row.setOpenaiApiKeyEnc(nextKeyEnc);
-                row.setOpenaiModel(openaiModel);
-                row.setOpenaiEmbeddingModel(openaiEmbeddingModel);
-                row.setOllamaBaseUrl(ollamaBaseUrl);
-                row.setOllamaModel(ollamaModel);
-                row.setOllamaEmbeddingModel(ollamaEmbeddingModel);
-                row.setRateLimitPerMinute(rateLimit);
-                row.setMemoryMaxMessages(memoryMax);
-                row.setMemoryTtlMinutes(memoryTtl);
-                row.setVersion(existing == null || existing.getVersion() == null ? 1L : existing.getVersion() + 1L);
-                row.setUpdatedBy(operatorId);
-                row.setUpdatedAt(now);
-                if (existing == null) {
-                    runtimeConfigMapper.insert(row);
-                } else {
-                    runtimeConfigMapper.updateById(row);
-                }
-            }
+            long nextVersion = dto.getConfigVersion() + 1L;
+            AiRuntimeConfig row = existing != null ? existing : new AiRuntimeConfig();
+            row.setId(AiRuntimeConfig.SINGLETON_ID);
+            row.setOpenaiBaseUrl(openaiBaseUrl);
+            row.setOpenaiApiProtocol(openaiApiProtocol);
+            row.setOpenaiApiKeyEnc(nextKeyEnc);
+            row.setOpenaiModel(openaiModel);
+            row.setOpenaiEmbeddingModel(openaiEmbeddingModel);
+            row.setOllamaBaseUrl(ollamaBaseUrl);
+            row.setOllamaModel(ollamaModel);
+            row.setOllamaEmbeddingModel(ollamaEmbeddingModel);
+            row.setRateLimitPerMinute(rateLimit);
+            row.setMemoryMaxMessages(memoryMax);
+            row.setMemoryTtlMinutes(memoryTtl);
+            row.setVersion(nextVersion);
+            row.setUpdatedBy(operatorId);
+            row.setUpdatedAt(now);
 
             // 审计日志仅记录脱敏摘要与密钥状态标识，绝不记录 API Key 明文或片段。
             String auditReason = String.format(
-                    "openai=%s(%s,emb=%s), apiKey=%s, ollama=%s(%s,emb=%s), rate=%d/m, mem=%d/%dm",
-                    openaiBaseUrl, openaiModel, openaiEmbeddingModel, keyAuditState,
+                    "openai=%s[%s](%s,emb=%s), apiKey=%s, ollama=%s(%s,emb=%s), rate=%d/m, mem=%d/%dm",
+                    openaiBaseUrl, openaiApiProtocol, openaiModel, openaiEmbeddingModel, keyAuditState,
                     ollamaBaseUrl, ollamaModel, ollamaEmbeddingModel, rateLimit, memoryMax, memoryTtl);
             if (auditReason.length() > 500) {
                 auditReason = auditReason.substring(0, 500);
             }
-            auditLogMapper.insertAiActionLog(operatorId, "UPDATE_CONFIG", auditReason);
 
             RuntimeSettings nextSettings = new RuntimeSettings(
                     openaiBaseUrl,
+                    openaiApiProtocol,
                     effectivePlainKey,
                     openaiModel,
                     openaiEmbeddingModel,
@@ -491,36 +521,31 @@ public class AiProviderServiceImpl implements AiProviderService {
                     rateLimit,
                     memoryMax,
                     memoryTtl,
-                    now
+                    now,
+                    nextVersion
             );
             nextRef.set(nextSettings);
-            redisUtils.afterCommit(() -> {
+            return new AiConfigTransactionService.Change(row, auditReason, () -> {
                 applyRuntimeSettings(nextSettings);
                 applied.set(true);
             });
-        };
+        });
 
-        if (transactionTemplate != null) {
-            transactionTemplate.executeWithoutResult(status -> txWork.run());
-        } else {
-            txWork.run();
-        }
-
-        String activeProvider = getActiveProvider();
-        String syncStatus = pendingWrite ? "PENDING_SYNC" : "SYNCED";
+        PublishResult state = currentProviderState();
         return applied.get()
-                ? adminConfig(activeProvider, syncStatus)
-                : buildAdminConfigVO(activeProvider, nextRef.get(), syncStatus);
+                ? adminConfig(state.authoritativeProvider(), state.syncStatus())
+                : buildAdminConfigVO(state.authoritativeProvider(), nextRef.get(), state.syncStatus());
     }
 
     /** 探测指定（或当前生效）AI 引擎的网络连通性与模型可用状态，绝不泄漏 API Key。 */
     @Override
     public AiConnectionTestVO testConnection(String requestedProvider) {
+        refreshRuntimeConfig(true);
         String provider;
         if (requestedProvider == null || requestedProvider.isBlank()) {
             provider = getActiveProvider();
         } else if (isValidProvider(requestedProvider)) {
-            provider = requestedProvider.trim().toLowerCase();
+            provider = requestedProvider.trim().toLowerCase(Locale.ROOT);
         } else {
             throw new BusinessException(400, "不支持的模型提供方，仅允许 openai 或 ollama");
         }
@@ -528,6 +553,98 @@ public class AiProviderServiceImpl implements AiProviderService {
         return PROVIDER_OLLAMA.equals(provider)
                 ? probeOllamaConnection(snapshot)
                 : probeOpenAiConnection(snapshot);
+    }
+
+    /**
+     * 支持直接使用表单未保存草稿（地址、临时密钥、对话模型）探测连通性，
+     * 严格遵守同源端点密钥隔离规则，绝不落库或污染线上生效配置。
+     */
+    @Override
+    public AiConnectionTestVO testConnection(AiConnectionTestDTO dto) {
+        if (dto == null) {
+            return testConnection((String) null);
+        }
+        String rawBase = safeTrim(dto.getBaseUrl());
+        String rawProtocol = safeTrim(dto.getApiProtocol());
+        String rawKey = safeTrim(dto.getApiKey());
+        String rawModel = safeTrim(dto.getModel());
+        boolean hasDraftOverride = !rawBase.isEmpty() || !rawProtocol.isEmpty() || !rawKey.isEmpty()
+                || !rawModel.isEmpty() || dto.isClearOpenaiApiKey();
+        if (!hasDraftOverride) {
+            return testConnection(dto.getProvider());
+        }
+
+        refreshRuntimeConfig(true);
+        String provider;
+        if (dto.getProvider() == null || dto.getProvider().isBlank()) {
+            provider = getActiveProvider();
+        } else if (isValidProvider(dto.getProvider())) {
+            provider = dto.getProvider().trim().toLowerCase(Locale.ROOT);
+        } else {
+            throw new BusinessException(400, "不支持的模型提供方，仅允许 openai 或 ollama");
+        }
+
+        RuntimeSettings saved = currentSettingsSnapshot();
+        if (PROVIDER_OLLAMA.equals(provider)) {
+            String effectiveBase = rawBase.isEmpty()
+                    ? saved.ollamaBaseUrl()
+                    : validateHttpUrl(rawBase, "本地 Ollama 地址");
+            String effectiveModel = rawModel.isEmpty()
+                    ? saved.ollamaModel()
+                    : validateTextField(rawModel, "本地 Ollama 对话模型", true);
+            RuntimeSettings draft = new RuntimeSettings(
+                    saved.openaiBaseUrl(), saved.openaiApiProtocol(), saved.openaiApiKey(), saved.openaiModel(), saved.openaiEmbeddingModel(),
+                    effectiveBase, effectiveModel, saved.ollamaEmbeddingModel(),
+                    saved.rateLimitPerMinute(), saved.memoryMaxMessages(), saved.memoryTtlMinutes(),
+                    saved.updatedAt(), saved.version()
+            );
+            return probeOllamaConnection(draft);
+        }
+
+        String effectiveBase = rawBase.isEmpty()
+                ? saved.openaiBaseUrl()
+                : validateHttpUrl(rawBase, "在线接口地址");
+        String effectiveProtocol = rawProtocol.isEmpty()
+                ? saved.openaiApiProtocol()
+                : validateProtocol(rawProtocol);
+        String effectiveModel = rawModel.isEmpty()
+                ? saved.openaiModel()
+                : validateTextField(rawModel, "在线对话模型", true);
+        if (containsControlChar(rawKey)) {
+            throw new BusinessException(400, "API Key 包含非法控制字符");
+        }
+        if (dto.isClearOpenaiApiKey() && !rawKey.isEmpty()) {
+            throw new BusinessException(400, "不能同时填写新密钥并勾选清空密钥");
+        }
+        String effectiveKey;
+        if (!rawKey.isEmpty()) {
+            effectiveKey = rawKey;
+        } else if (dto.isClearOpenaiApiKey()) {
+            effectiveKey = "";
+        } else {
+            if (!sameEndpoint(saved.openaiBaseUrl(), effectiveBase)) {
+                throw new BusinessException(400, "使用其他在线接口测试连通性时，请填写该接口的 API Key");
+            }
+            effectiveKey = saved.openaiApiKey();
+        }
+        RuntimeSettings draft = new RuntimeSettings(
+                effectiveBase, effectiveProtocol, effectiveKey, effectiveModel, saved.openaiEmbeddingModel(),
+                saved.ollamaBaseUrl(), saved.ollamaModel(), saved.ollamaEmbeddingModel(),
+                saved.rateLimitPerMinute(), saved.memoryMaxMessages(), saved.memoryTtlMinutes(),
+                saved.updatedAt(), saved.version()
+        );
+        return probeOpenAiConnection(draft);
+    }
+
+    /** 查询最近若干条 AI 管理变更审计日志（默认 10 条，上限 50 条）。 */
+    @Override
+    public List<AiAuditLogVO> listAuditLogs(int limit) {
+        int safeLimit = Math.min(50, Math.max(1, limit <= 0 ? 10 : limit));
+        if (auditLogMapper == null) {
+            return List.of();
+        }
+        List<AiAuditLogVO> rows = auditLogMapper.selectRecentAiActionLogs(safeLimit);
+        return rows == null ? List.of() : rows;
     }
 
     private AiConnectionTestVO probeOllamaConnection(RuntimeSettings snapshot) {
@@ -568,19 +685,16 @@ public class AiProviderServiceImpl implements AiProviderService {
         if (snapshot.openaiBaseUrl().isBlank()) {
             return new AiConnectionTestVO(PROVIDER_OPENAI, false, false, 0L, "请先配置在线接口地址");
         }
+        String protocol = AiConfig.normalizeProtocol(snapshot.openaiApiProtocol());
         long start = System.nanoTime();
         try {
-            String normalizedBase = snapshot.openaiBaseUrl().replaceAll("/+$", "");
-            String modelsUrl = normalizedBase.endsWith("/v1")
-                    ? normalizedBase + "/models"
-                    : normalizedBase + "/v1/models";
-            HttpRequest request = HttpRequest.newBuilder(URI.create(modelsUrl))
+            String modelsUrl = buildOnlineModelsUrl(snapshot.openaiBaseUrl());
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(URI.create(modelsUrl))
                     .timeout(Duration.ofSeconds(5))
-                    .header("Authorization", "Bearer " + snapshot.openaiApiKey())
                     .header("Accept", "application/json")
-                    .GET()
-                    .build();
-            HttpResponse<String> response = probeClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    .GET();
+            applyOnlineAuthHeaders(reqBuilder, protocol, snapshot.openaiApiKey());
+            HttpResponse<String> response = probeClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
             long latencyMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             int status = response.statusCode();
             if (status == 200) {
@@ -593,6 +707,10 @@ public class AiProviderServiceImpl implements AiProviderService {
             if (status == 401 || status == 403) {
                 return new AiConnectionTestVO(PROVIDER_OPENAI, true, false, latencyMs,
                         "接口可访问，但 API Key 鉴权失败（HTTP " + status + "）");
+            }
+            // 部分纯 Responses / Anthropic 网关未开放 /v1/models，退回最小化协议端点探测验证鉴权与模型可用性。
+            if (status == 404 && !AiConfig.PROTOCOL_CHAT.equals(protocol)) {
+                return probeProtocolEndpointFallback(snapshot, protocol, start);
             }
             if (status == 404) {
                 return new AiConnectionTestVO(PROVIDER_OPENAI, true, false, latencyMs,
@@ -609,6 +727,63 @@ public class AiProviderServiceImpl implements AiProviderService {
             return new AiConnectionTestVO(PROVIDER_OPENAI, false, false, latencyMs,
                     "无法连接在线接口，请检查 Base URL 与网络连通性");
         }
+    }
+
+    private AiConnectionTestVO probeProtocolEndpointFallback(RuntimeSettings snapshot, String protocol, long startNanos) throws Exception {
+        String endpoint = AiConfig.PROTOCOL_ANTHROPIC.equals(protocol)
+                ? AnthropicMessagesChatModel.resolveEndpoint(snapshot.openaiBaseUrl())
+                : OpenAiResponsesChatModel.resolveEndpoint(snapshot.openaiBaseUrl());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", snapshot.openaiModel());
+        if (AiConfig.PROTOCOL_ANTHROPIC.equals(protocol)) {
+            body.put("max_tokens", 8);
+            body.put("messages", List.of(Map.of("role", "user", "content", "hi")));
+        } else {
+            body.put("max_output_tokens", 16);
+            body.put("input", "hi");
+        }
+        HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(URI.create(endpoint))
+                .timeout(Duration.ofSeconds(8))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8));
+        applyOnlineAuthHeaders(reqBuilder, protocol, snapshot.openaiApiKey());
+        HttpResponse<String> response = probeClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+        long latencyMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+        int status = response.statusCode();
+        if (status >= 200 && status < 300) {
+            return new AiConnectionTestVO(PROVIDER_OPENAI, true, true, latencyMs,
+                    "连接成功，" + protocol + " 协议接口与模型 " + snapshot.openaiModel() + " 可用");
+        }
+        if (status == 401 || status == 403) {
+            return new AiConnectionTestVO(PROVIDER_OPENAI, true, false, latencyMs,
+                    "接口可访问，但 API Key 鉴权失败（HTTP " + status + "）");
+        }
+        return new AiConnectionTestVO(PROVIDER_OPENAI, true, false, latencyMs,
+                protocol + " 协议探测返回异常状态（HTTP " + status + "），请核对地址与模型名");
+    }
+
+    private void applyOnlineAuthHeaders(HttpRequest.Builder builder, String protocol, String apiKey) {
+        if (AiConfig.PROTOCOL_ANTHROPIC.equals(protocol)) {
+            builder.header("x-api-key", apiKey)
+                    .header("anthropic-version", AnthropicMessagesChatModel.ANTHROPIC_VERSION);
+        } else {
+            builder.header("Authorization", "Bearer " + apiKey);
+        }
+    }
+
+    private String buildOnlineModelsUrl(String baseUrl) {
+        String normalizedBase = baseUrl.replaceAll("/+$", "");
+        if (normalizedBase.endsWith("/chat/completions")) {
+            normalizedBase = normalizedBase.substring(0, normalizedBase.length() - "/chat/completions".length());
+        } else if (normalizedBase.endsWith("/responses")) {
+            normalizedBase = normalizedBase.substring(0, normalizedBase.length() - "/responses".length());
+        } else if (normalizedBase.endsWith("/messages")) {
+            normalizedBase = normalizedBase.substring(0, normalizedBase.length() - "/messages".length());
+        }
+        return normalizedBase.endsWith("/v1")
+                ? normalizedBase + "/models"
+                : normalizedBase + "/v1/models";
     }
 
     private boolean containsOpenAiModel(String body, String targetModel) {
@@ -628,6 +803,7 @@ public class AiProviderServiceImpl implements AiProviderService {
             throw new BusinessException(400, "不支持的模型提供方，仅允许 openai 或 ollama");
         }
         String provider = dto.getProvider().trim().toLowerCase(Locale.ROOT);
+        refreshRuntimeConfig(true);
         RuntimeSettings saved = currentSettingsSnapshot();
         if (PROVIDER_OLLAMA.equals(provider)) {
             String rawBase = safeTrim(dto.getBaseUrl());
@@ -660,28 +836,31 @@ public class AiProviderServiceImpl implements AiProviderService {
         } else if (dto.isClearOpenaiApiKey()) {
             effectiveKey = "";
         } else {
+            if (!sameEndpoint(saved.openaiBaseUrl(), effectiveBase)) {
+                throw new BusinessException(400, "使用其他在线接口拉取模型时，请填写该接口的 API Key");
+            }
             effectiveKey = saved.openaiApiKey();
         }
+        String rawProtocol = safeTrim(dto.getApiProtocol());
+        String effectiveProtocol = rawProtocol.isEmpty()
+                ? saved.openaiApiProtocol()
+                : validateProtocol(rawProtocol);
         if (effectiveKey.isBlank()) {
             throw new BusinessException(400, "请先填写或保存有效的在线 API Key");
         }
-        return fetchOpenAiModels(effectiveBase, effectiveKey);
+        return fetchOpenAiModels(effectiveBase, effectiveKey, effectiveProtocol);
     }
 
-    private AiModelListVO fetchOpenAiModels(String baseUrl, String apiKey) {
+    private AiModelListVO fetchOpenAiModels(String baseUrl, String apiKey, String protocol) {
         long start = System.nanoTime();
-        String normalizedBase = baseUrl.replaceAll("/+$", "");
-        String modelsUrl = normalizedBase.endsWith("/v1")
-                ? normalizedBase + "/models"
-                : normalizedBase + "/v1/models";
+        String modelsUrl = buildOnlineModelsUrl(baseUrl);
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(modelsUrl))
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(URI.create(modelsUrl))
                     .timeout(Duration.ofSeconds(8))
-                    .header("Authorization", "Bearer " + apiKey)
                     .header("Accept", "application/json")
-                    .GET()
-                    .build();
-            HttpResponse<String> response = probeClient.send(request, HttpResponse.BodyHandlers.ofString());
+                    .GET();
+            applyOnlineAuthHeaders(reqBuilder, AiConfig.normalizeProtocol(protocol), apiKey);
+            HttpResponse<String> response = probeClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
             long latencyMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
             int status = response.statusCode();
             if (status == 401 || status == 403) {
@@ -804,8 +983,11 @@ public class AiProviderServiceImpl implements AiProviderService {
 
     private void applyRuntimeSettings(RuntimeSettings next) {
         synchronized (configLock) {
+            // 行锁在提交时释放，提交回调可能乱序到达。过期回调不能覆盖新模型和密钥。
+            if (next.version() <= runtimeVersion) return;
             RuntimeSettings prev = currentSettingsSnapshot();
             boolean openAiChatChanged = !Objects.equals(prev.openaiBaseUrl(), next.openaiBaseUrl())
+                    || !Objects.equals(prev.openaiApiProtocol(), next.openaiApiProtocol())
                     || !Objects.equals(prev.openaiApiKey(), next.openaiApiKey())
                     || !Objects.equals(prev.openaiModel(), next.openaiModel());
             boolean ollamaChatChanged = !Objects.equals(prev.ollamaBaseUrl(), next.ollamaBaseUrl())
@@ -816,7 +998,18 @@ public class AiProviderServiceImpl implements AiProviderService {
                     || !Objects.equals(prev.ollamaBaseUrl(), next.ollamaBaseUrl())
                     || !Objects.equals(prev.ollamaEmbeddingModel(), next.ollamaEmbeddingModel());
 
+            // 先构造新模型，避免构造失败后参数和实际使用的客户端不一致。
+            ChatModel nextChat = openAiChatChanged ? AiConfig.createOnlineChatModel(
+                    next.openaiApiProtocol(), next.openaiBaseUrl(), next.openaiApiKey(), next.openaiModel(), AiConfig.CHAT_TIMEOUT) : openAiChatModel;
+            ChatModel nextLocal = ollamaChatChanged ? AiConfig.createOllamaChatModel(
+                    next.ollamaBaseUrl(), next.ollamaModel(), AiConfig.CONNECT_TIMEOUT, AiConfig.CHAT_TIMEOUT) : ollamaChatModel;
+            EmbeddingModel nextOpenAiEmb = embeddingChanged ? AiConfig.createOpenAiEmbeddingModel(
+                    next.openaiBaseUrl(), next.openaiApiKey(), next.openaiEmbeddingModel(), AiConfig.EMBEDDING_TIMEOUT) : null;
+            EmbeddingModel nextOllamaEmb = embeddingChanged ? AiConfig.createOllamaEmbeddingModel(
+                    next.ollamaBaseUrl(), next.ollamaEmbeddingModel(), AiConfig.CONNECT_TIMEOUT, AiConfig.EMBEDDING_TIMEOUT) : null;
+
             aiProperties.getOpenai().setBaseUrl(next.openaiBaseUrl());
+            aiProperties.getOpenai().setApiProtocol(AiConfig.normalizeProtocol(next.openaiApiProtocol()));
             aiProperties.getOpenai().setApiKey(next.openaiApiKey());
             aiProperties.getOpenai().setModel(next.openaiModel());
             aiProperties.getOpenai().setEmbeddingModel(next.openaiEmbeddingModel());
@@ -828,32 +1021,24 @@ public class AiProviderServiceImpl implements AiProviderService {
             aiProperties.setMemoryTtlMinutes(next.memoryTtlMinutes());
             this.configUpdatedAt = next.updatedAt();
 
-            if (openAiChatChanged) {
-                this.openAiChatModel = AiConfig.createOpenAiChatModel(
-                        next.openaiBaseUrl(), next.openaiApiKey(), next.openaiModel(), AiConfig.CHAT_TIMEOUT);
-            }
-            if (ollamaChatChanged) {
-                this.ollamaChatModel = AiConfig.createOllamaChatModel(
-                        next.ollamaBaseUrl(), next.ollamaModel(), AiConfig.CONNECT_TIMEOUT, AiConfig.CHAT_TIMEOUT);
-            }
+            this.openAiChatModel = nextChat;
+            this.ollamaChatModel = nextLocal;
             if (embeddingChanged) {
-                EmbeddingModel nextOpenAiEmb = AiConfig.createOpenAiEmbeddingModel(
-                        next.openaiBaseUrl(), next.openaiApiKey(), next.openaiEmbeddingModel(), AiConfig.EMBEDDING_TIMEOUT);
-                EmbeddingModel nextOllamaEmb = AiConfig.createOllamaEmbeddingModel(
-                        next.ollamaBaseUrl(), next.ollamaEmbeddingModel(), AiConfig.CONNECT_TIMEOUT, AiConfig.EMBEDDING_TIMEOUT);
-                knowledgeService.refreshEmbeddingModels(
-                        Optional.ofNullable(nextOpenAiEmb), Optional.ofNullable(nextOllamaEmb));
+                knowledgeService.refreshEmbeddingModels(Optional.ofNullable(nextOpenAiEmb), Optional.ofNullable(nextOllamaEmb));
             }
+            runtimeVersion = next.version();
         }
     }
 
     private RuntimeSettings toRuntimeSettings(AiRuntimeConfig row) {
-        String effectiveKey = resolveStoredKey(row.getOpenaiApiKeyEnc());
         AiProperties.OpenAiConfig defaultOpenAi = aiProperties.getOpenai();
         AiProperties.OllamaConfig defaultOllama = aiProperties.getOllama();
+        String base = validateHttpUrl(firstNonBlank(row.getOpenaiBaseUrl(), envDefaultOpenAiBase), "在线接口地址");
+        String protocol = AiConfig.normalizeProtocol(firstNonBlank(row.getOpenaiApiProtocol(), defaultOpenAi.getApiProtocol()));
         return new RuntimeSettings(
-                firstNonBlank(row.getOpenaiBaseUrl(), defaultOpenAi.getBaseUrl()),
-                effectiveKey,
+                base,
+                protocol,
+                resolveStoredKey(row.getOpenaiApiKeyEnc(), row.getOpenaiApiKeyEnc() == null ? base : row.getOpenaiBaseUrl()),
                 firstNonBlank(row.getOpenaiModel(), defaultOpenAi.getModel()),
                 safeTrim(row.getOpenaiEmbeddingModel()),
                 firstNonBlank(row.getOllamaBaseUrl(), defaultOllama.getBaseUrl()),
@@ -865,15 +1050,16 @@ public class AiProviderServiceImpl implements AiProviderService {
                         ? row.getMemoryMaxMessages() : aiProperties.getMemoryMaxMessages(),
                 row.getMemoryTtlMinutes() != null && row.getMemoryTtlMinutes() >= 5L
                         ? row.getMemoryTtlMinutes() : aiProperties.getMemoryTtlMinutes(),
-                row.getUpdatedAt()
+                row.getUpdatedAt(),
+                row.getVersion() == null ? 1L : row.getVersion()
         );
     }
 
-    private String resolveStoredKey(String encrypted) {
+    private String resolveStoredKey(String encrypted, String base) {
         if (encrypted == null) {
-            return envDefaultOpenAiKey;
+            return sameEndpoint(envDefaultOpenAiBase, base) ? envDefaultOpenAiKey : "";
         }
-        if (encrypted.isEmpty()) {
+        if (encrypted.isEmpty() || safeTrim(base).isEmpty()) {
             return "";
         }
         return secretCipher != null ? secretCipher.decrypt(encrypted) : encrypted.trim();
@@ -893,6 +1079,22 @@ public class AiProviderServiceImpl implements AiProviderService {
         return trimmed.substring(0, 3) + "****" + trimmed.substring(trimmed.length() - 4);
     }
 
+    // 同一网关下的不同路径可能分属不同租户，只忽略主机大小写、默认端口和末尾斜杠。
+    private boolean sameEndpoint(String left, String right) {
+        if (safeTrim(left).isEmpty() || safeTrim(right).isEmpty()) return false;
+        URI a = URI.create(validateHttpUrl(left, "原在线接口地址"));
+        URI b = URI.create(validateHttpUrl(right, "在线接口地址"));
+        return a.getScheme().equalsIgnoreCase(b.getScheme())
+                && a.getHost().equalsIgnoreCase(b.getHost())
+                && effectivePort(a) == effectivePort(b)
+                && a.getRawPath().equals(b.getRawPath());
+    }
+
+    private int effectivePort(URI uri) {
+        if (uri.getPort() != -1) return uri.getPort();
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
     private String validateHttpUrl(String raw, String label) {
         String trimmed = safeTrim(raw);
         if (trimmed.isEmpty() || containsControlChar(trimmed) || trimmed.chars().anyMatch(Character::isWhitespace)) {
@@ -909,6 +1111,9 @@ public class AiProviderServiceImpl implements AiProviderService {
             }
             if (uri.getUserInfo() != null) {
                 throw new BusinessException(400, label + "不允许内嵌账号密码");
+            }
+            if (uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getPort() > 65535 || uri.getPort() == 0) {
+                throw new BusinessException(400, label + "不能包含查询参数、片段或无效端口");
             }
             return trimmed.replaceAll("/+$", "");
         } catch (IllegalArgumentException ex) {
@@ -946,6 +1151,7 @@ public class AiProviderServiceImpl implements AiProviderService {
      */
     @Override
     public AiAdminConfigVO switchProvider(String provider) {
+        refreshRuntimeConfig(true);
         if (!isValidProvider(provider)) {
             throw new BusinessException(400, "不支持的模型提供方，仅允许 openai 或 ollama");
         }
@@ -954,15 +1160,8 @@ public class AiProviderServiceImpl implements AiProviderService {
         Long operatorId = userService.getCurrentUser().getId();
         AtomicReference<PublishResult> outcomeRef = new AtomicReference<>();
 
-        Runnable txWork = () -> {
-            auditLogMapper.insertAiActionLog(operatorId, "SWITCH_PROVIDER", snapshot.provider() + " -> " + normalized);
-            redisUtils.afterCommit(() -> outcomeRef.set(publishProviderCas(normalized, snapshot.provider(), snapshot.version())));
-        };
-        if (transactionTemplate != null) {
-            transactionTemplate.executeWithoutResult(status -> txWork.run());
-        } else {
-            txWork.run();
-        }
+        transactions.auditAndPublish(operatorId, "SWITCH_PROVIDER", snapshot.provider() + " -> " + normalized,
+                () -> outcomeRef.set(publishProviderCas(normalized, snapshot.provider(), snapshot.version())));
 
         PublishResult outcome = outcomeRef.get();
         if (outcome == null) {
@@ -985,6 +1184,7 @@ public class AiProviderServiceImpl implements AiProviderService {
      */
     @Override
     public AiRagRebuildVO rebuildKnowledge() {
+        refreshRuntimeConfig(true);
         Long operatorId = userService.getCurrentUser().getId();
         String activeProvider = getActiveProvider();
         AiKnowledgeService.PreparedIndex prepared = knowledgeService.prepareRebuild(activeProvider);
@@ -996,18 +1196,10 @@ public class AiProviderServiceImpl implements AiProviderService {
 
         AtomicBoolean publishExecuted = new AtomicBoolean(false);
         AtomicBoolean published = new AtomicBoolean(true);
-        Runnable auditAndPublish = () -> {
-            auditLogMapper.insertAiActionLog(operatorId, "REBUILD_RAG", detail);
-            redisUtils.afterCommit(() -> {
-                publishExecuted.set(true);
-                published.set(prepared.publish());
-            });
-        };
-        if (transactionTemplate != null) {
-            transactionTemplate.executeWithoutResult(status -> auditAndPublish.run());
-        } else {
-            auditAndPublish.run();
-        }
+        transactions.auditAndPublish(operatorId, "REBUILD_RAG", detail, () -> {
+            publishExecuted.set(true);
+            published.set(prepared.publish());
+        });
 
         if (publishExecuted.get() && !published.get()) {
             summary.setPublished(false);
@@ -1019,6 +1211,20 @@ public class AiProviderServiceImpl implements AiProviderService {
             }
         }
         return summary;
+    }
+
+    private String validateProtocol(String raw) {
+        String trimmed = safeTrim(raw);
+        if (trimmed.isEmpty()) {
+            return AiConfig.PROTOCOL_CHAT;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (AiConfig.PROTOCOL_CHAT.equals(lower)
+                || AiConfig.PROTOCOL_RESPONSES.equals(lower)
+                || AiConfig.PROTOCOL_ANTHROPIC.equals(lower)) {
+            return lower;
+        }
+        throw new BusinessException(400, "在线接口协议仅支持 chat、responses 或 anthropic");
     }
 
     private boolean isValidProvider(String value) {

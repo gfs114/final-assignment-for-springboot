@@ -17,7 +17,6 @@ import com.example.backend.vo.LoginVO;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -96,8 +95,6 @@ public class AuthServiceImpl implements AuthService {
             );
         } catch (DisabledException ex) {
             throw new BusinessException(401, "账号已被禁用");
-        } catch (BadCredentialsException ex) {
-            throw new BusinessException(401, "用户名或密码错误");
         } catch (AuthenticationException ex) {
             throw new BusinessException(401, "用户名或密码错误");
         }

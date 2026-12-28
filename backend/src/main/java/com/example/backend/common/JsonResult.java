@@ -2,6 +2,7 @@ package com.example.backend.common;
 
 import lombok.Data;
 
+/** 统一接口 JSON 响应包装类，包含状态码、提示消息与泛型业务数据，通过静态工厂构造。 */
 @Data
 public class JsonResult<T> {
 

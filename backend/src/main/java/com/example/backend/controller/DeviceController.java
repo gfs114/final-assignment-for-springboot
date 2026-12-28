@@ -48,8 +48,10 @@ public class DeviceController {
     }
 
     @GetMapping("/compare")
-    public JsonResult<CompareVO> compareDevices(@RequestParam String ids) {
-        return JsonResult.success("查询成功", deviceService.compareDevices(ids));
+    public JsonResult<CompareVO> compareDevices(
+            @RequestParam String ids,
+            @RequestParam(defaultValue = "false") boolean includeDetail) {
+        return JsonResult.success("查询成功", deviceService.compareDevices(ids, includeDetail));
     }
 
     @GetMapping("/id/{id}")

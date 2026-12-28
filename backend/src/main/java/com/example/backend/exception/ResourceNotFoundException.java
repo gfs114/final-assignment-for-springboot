@@ -2,6 +2,7 @@ package com.example.backend.exception;
 
 import lombok.Getter;
 
+/** 目标资源不存在或已逻辑删除时抛出的异常，由全局异常处理器映射为 404 响应。 */
 @Getter
 public class ResourceNotFoundException extends RuntimeException {
 

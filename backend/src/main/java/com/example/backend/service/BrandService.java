@@ -1,6 +1,6 @@
 package com.example.backend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.example.backend.common.PageVO;
 import com.example.backend.dto.BrandSaveDTO;
 import com.example.backend.entity.Brand;
@@ -8,6 +8,7 @@ import com.example.backend.vo.BrandTreeVO;
 
 import java.util.List;
 
+/** 品牌层级树查询、后台品牌维护及关联缓存清理服务接口。 */
 public interface BrandService extends IService<Brand> {
 
     /** 父节点按品牌层级汇总设备数，叶子节点只统计直接归属的设备。 */

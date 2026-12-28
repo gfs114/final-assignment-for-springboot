@@ -28,7 +28,10 @@ public class AiSecretCipher {
     private final SecretKeySpec secretKey;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public AiSecretCipher(@Value("${app.ai.config-secret:${jwt.secret:DigitalCatalogSpringBoot4JwtSecretKeyForHS256Auth2026!}}") String rawSecret) {
+    public AiSecretCipher(@Value("${app.ai.config-secret:${AI_CONFIG_SECRET:${jwt.secret}}}") String rawSecret) {
+        if (rawSecret == null || rawSecret.isBlank()) {
+            throw new IllegalArgumentException("请设置 AI_CONFIG_SECRET 或 JWT_SECRET");
+        }
         this.secretKey = deriveKey(rawSecret);
     }
 

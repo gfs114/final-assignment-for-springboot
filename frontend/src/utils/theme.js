@@ -5,23 +5,16 @@ const LEGACY_KEY = 'theme'
 const media = window.matchMedia('(prefers-color-scheme: dark)')
 
 function readStoredScheme() {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY)
-    return value === 'light' || value === 'dark' ? value : null
-  } catch {
-    return null
-  }
+  const value = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY)
+  return value === 'light' || value === 'dark' ? value : null
 }
 
 function writeStoredScheme(value) {
-  try {
-    localStorage.removeItem(LEGACY_KEY)
-    if (value === 'light' || value === 'dark') {
-      localStorage.setItem(STORAGE_KEY, value)
-    } else {
-      localStorage.removeItem(STORAGE_KEY)
-    }
-  } catch {
+  localStorage.removeItem(LEGACY_KEY)
+  if (value === 'light' || value === 'dark') {
+    localStorage.setItem(STORAGE_KEY, value)
+  } else {
+    localStorage.removeItem(STORAGE_KEY)
   }
 }
 
@@ -30,6 +23,8 @@ function resolveTheme(stored) {
 }
 
 export const theme = ref(resolveTheme(readStoredScheme()))
+// 3D 一镜到底暗色影棚激活期间用于同步顶栏玻璃深浅态（不影响全局主题偏好持久化）。
+export const headerJourneyTone = ref('')
 let initialized = false
 
 function applyScheme(stored) {
@@ -60,13 +55,8 @@ export function toggleTheme() {
 
 export function initTheme() {
   const stored = readStoredScheme()
-  if (stored) {
-    try {
-      if (!localStorage.getItem(STORAGE_KEY)) {
-        writeStoredScheme(stored)
-      }
-    } catch {
-    }
+  if (stored && !localStorage.getItem(STORAGE_KEY)) {
+    writeStoredScheme(stored)
   }
   applyScheme(stored)
   if (initialized) return

@@ -167,9 +167,8 @@ async function submitLogin() {
     await nextTick()
     formRef.value?.clearValidate('password')
     passwordInputRef.value?.focus()
-  } finally {
-    loading.value = false
   }
+  loading.value = false
 }
 
 function handleSubmit() {

@@ -5,6 +5,7 @@ import com.example.backend.config.AiConfig;
 import com.example.backend.config.AiProperties;
 import com.example.backend.dto.AiChatRequestDTO;
 import com.example.backend.dto.AiConfigUpdateDTO;
+import com.example.backend.dto.AiConnectionTestDTO;
 import com.example.backend.dto.AiModelListRequestDTO;
 import com.example.backend.dto.DevicePageQueryDTO;
 import com.example.backend.entity.AiRuntimeConfig;
@@ -33,10 +34,12 @@ import com.example.backend.service.ai.AiToolContext;
 import com.example.backend.service.impl.AiChatServiceImpl;
 import com.example.backend.service.impl.AiKnowledgeServiceImpl;
 import com.example.backend.service.impl.AiProviderServiceImpl;
+import com.example.backend.service.impl.AiConfigTransactionService;
 import com.example.backend.service.impl.RedisAiMemoryServiceImpl;
 import com.example.backend.util.AiSecretCipher;
 import com.example.backend.util.RedisUtils;
 import com.example.backend.vo.AiAdminConfigVO;
+import com.example.backend.vo.AiAuditLogVO;
 import com.example.backend.vo.AiConnectionTestVO;
 import com.example.backend.vo.AiModelListVO;
 import com.example.backend.vo.AiRagRebuildVO;
@@ -204,8 +207,10 @@ class AiAssistantUnitTest {
             context.register(AiConfig.class, AiKnowledgeServiceImpl.class);
             context.refresh();
             var service = context.getBean(AiKnowledgeServiceImpl.class);
-            var openAi = (Optional<?>) ReflectionTestUtils.getField(service, "openAiEmbeddingModel");
-            var ollama = (Optional<?>) ReflectionTestUtils.getField(service, "ollamaEmbeddingModel");
+            var openAi = (Optional<?>) ReflectionTestUtils.getField(
+                    ReflectionTestUtils.getField(service, "onlineSource"), "model");
+            var ollama = (Optional<?>) ReflectionTestUtils.getField(
+                    ReflectionTestUtils.getField(service, "localSource"), "model");
             assertEquals(online, openAi.isPresent());
             assertEquals(local, ollama.isPresent());
             openAi.ifPresent(model -> assertInstanceOf(OpenAiEmbeddingModel.class, model));
@@ -241,7 +246,7 @@ class AiAssistantUnitTest {
     }
 
     @Test
-    void hybridSearchPersistsReloadsIsolatesOllamaAndPreventsStaleConcurrentOverwrite(@TempDir Path temp) {
+    void hybridSearchPersistsReloadsIsolatesOllamaAndPreventsStaleConcurrentOverwrite(@TempDir Path temp) throws java.io.IOException {
         Article oldArt = new Article();
         oldArt.setId(101L);
         oldArt.setTitle("abcxyz");
@@ -313,6 +318,16 @@ class AiAssistantUnitTest {
         assertEquals(List.of("/article/101", "/article/102"),
                 restarted.search("abcxyz", 2, "openai").stream().map(AiKnowledgeService.KnowledgeHit::url).toList());
         verify(reloadEmbedding, never()).embed(any(Document.class));
+
+        // 模型同名但地址不同，重启后必须重新生成文档向量。
+        properties.getOpenai().setBaseUrl("https://another.example.test/v1");
+        EmbeddingModel moved = mock(EmbeddingModel.class);
+        when(moved.embed(any(Document.class))).thenReturn(new float[]{1, 0});
+        when(moved.embed("abcxyz")).thenReturn(new float[]{1, 0});
+        var different = new AiKnowledgeServiceImpl(articleMapper, properties, Optional.of(moved), Optional.empty());
+        different.search("abcxyz", 2, "openai");
+        verify(moved, atLeastOnce()).embed(any(Document.class));
+        assertFalse(Files.readString(temp.resolve("index.json.meta.json")).contains("another.example.test"));
 
         var keywordOnly = new AiKnowledgeServiceImpl(articleMapper, properties, Optional.empty(), Optional.empty());
         assertEquals("keyword_fallback", keywordOnly.rebuildIndex("openai").getRagMode());
@@ -537,7 +552,9 @@ class AiAssistantUnitTest {
                 .thenThrow(new RedisConnectionFailureException("down"))
                 .thenReturn("openai");
         commit.getValue().run();
-        assertEquals("openai", service.getActiveProvider());
+        AiAdminConfigVO recovered = service.getAdminConfig();
+        assertEquals("openai", recovered.getActiveProvider());
+        assertEquals("SYNCED", recovered.getSyncStatus());
         verify(redisUtils, times(2)).execute(any(), eq(List.of("ai:config:provider", "ai:config:provider:ver")),
                 eq("ollama"), eq("openai"), eq(5L));
     }
@@ -875,9 +892,11 @@ class AiAssistantUnitTest {
 
             AiProviderServiceImpl service = new AiProviderServiceImpl(
                     props, redisUtils, knowledgeService, userService, auditLogMapper,
-                    openAiChatModel, ollamaChatModel, null, runtimeMapper, cipher);
+                    openAiChatModel, ollamaChatModel,
+                    new AiConfigTransactionService(runtimeMapper, auditLogMapper, redisUtils), runtimeMapper, cipher);
 
             AiConfigUpdateDTO dto = new AiConfigUpdateDTO();
+            dto.setConfigVersion(0L);
             dto.setOpenaiBaseUrl(baseUrl + "/");
             dto.setOpenaiApiKey("sk-live-secret-123456");
             dto.setOpenaiModel("deepseek-reasoner");
@@ -918,6 +937,7 @@ class AiAssistantUnitTest {
 
             // 留空密钥保存应保留原密钥
             AiConfigUpdateDTO keepKeyDto = new AiConfigUpdateDTO();
+            keepKeyDto.setConfigVersion(saved.getConfigVersion());
             keepKeyDto.setOpenaiBaseUrl(baseUrl);
             keepKeyDto.setOpenaiApiKey("");
             keepKeyDto.setClearOpenaiApiKey(false);
@@ -930,13 +950,35 @@ class AiAssistantUnitTest {
             keepKeyDto.setMemoryMaxMessages(12);
             keepKeyDto.setMemoryTtlMinutes(90L);
             AiAdminConfigVO kept = service.updateConfig(keepKeyDto);
+            keepKeyDto.setConfigVersion(kept.getConfigVersion());
             assertTrue(kept.isOpenaiConfigured());
             assertEquals("sk-****3456", kept.getOpenaiApiKeyMasked());
             assertEquals(30, kept.getRateLimitPerMinute());
 
-            // 勾选清空密钥应真正失效在线 API
+            // 路径、端口和协议都是密钥的使用边界，拒绝时不能更新配置或写审计。
+            AiModelListRequestDTO models = new AiModelListRequestDTO();
+            models.setProvider("openai");
+            observedAuth.set(null);
+            for (String other : List.of(baseUrl + "/tenant", baseUrl.replace("http:", "https:"),
+                    "http://127.0.0.1:1", baseUrl + "?v=2", baseUrl + "#other")) {
+                keepKeyDto.setOpenaiBaseUrl(other);
+                models.setBaseUrl(other);
+                assertEquals(400, assertThrows(BusinessException.class, () -> service.updateConfig(keepKeyDto)).getErrorCode());
+                assertEquals(400, assertThrows(BusinessException.class, () -> service.listAvailableModels(models)).getErrorCode());
+            }
+            assertNull(observedAuth.get());
+            assertEquals(baseUrl, dbRow.get().getOpenaiBaseUrl());
+            verify(runtimeMapper, times(1)).updateById(any(AiRuntimeConfig.class));
+            verify(auditLogMapper, times(2)).insertAiActionLog(eq(1L), eq("UPDATE_CONFIG"), anyString());
+            models.setBaseUrl(baseUrl + "/");
+            service.listAvailableModels(models);
+            assertEquals("Bearer sk-live-secret-123456", observedAuth.get());
+
+            // 换地址可显式清空，后续连通性探测不会再带上旧密钥。
+            keepKeyDto.setOpenaiBaseUrl(baseUrl + "/tenant");
             keepKeyDto.setClearOpenaiApiKey(true);
             AiAdminConfigVO cleared = service.updateConfig(keepKeyDto);
+            assertEquals("", dbRow.get().getOpenaiApiKeyEnc());
             assertFalse(cleared.isOpenaiConfigured());
             assertEquals("", cleared.getOpenaiApiKeyMasked());
             AiConnectionTestVO noKeyTest = service.testConnection("openai");
@@ -954,6 +996,95 @@ class AiAssistantUnitTest {
         } finally {
             mockApi.stop(0);
         }
+    }
+
+    @Test
+    void runtimeConfigIgnoresDelayedCommitAndReadsNewerDatabaseVersions() {
+        AiRuntimeConfigMapper mapper = mock(AiRuntimeConfigMapper.class);
+        AtomicReference<AiRuntimeConfig> row = new AtomicReference<>();
+        when(mapper.selectSingletonForUpdate()).thenAnswer(inv -> row.get());
+        when(mapper.insert(any(AiRuntimeConfig.class))).thenAnswer(inv -> {
+            row.set(inv.getArgument(0));
+            return 1;
+        });
+        when(mapper.updateById(any(AiRuntimeConfig.class))).thenReturn(1);
+        User admin = new User();
+        admin.setId(1L);
+        when(userService.getCurrentUser()).thenReturn(admin);
+        when(knowledgeService.getStatusSnapshot(anyString())).thenReturn(
+                new AiKnowledgeService.KnowledgeStatus("keyword_fallback", 0, null, false));
+        var service = new AiProviderServiceImpl(properties, redisUtils, knowledgeService, userService,
+                auditLogMapper, openAiChatModel, ollamaChatModel,
+                new AiConfigTransactionService(mapper, auditLogMapper, redisUtils), mapper, new AiSecretCipher("test"));
+        var dto = new AiConfigUpdateDTO();
+        dto.setOpenaiBaseUrl("https://api.example.test");
+        dto.setOpenaiModel("cloud");
+        dto.setOllamaBaseUrl("http://localhost:11434");
+        dto.setOllamaModel("local");
+        dto.setMemoryMaxMessages(12);
+        dto.setMemoryTtlMinutes(120L);
+        dto.setConfigVersion(0L);
+        dto.setRateLimitPerMinute(31);
+        service.updateConfig(dto);
+        dto.setConfigVersion(1L);
+        dto.setRateLimitPerMinute(42);
+        service.updateConfig(dto);
+        var commits = ArgumentCaptor.forClass(Runnable.class);
+        verify(redisUtils, times(2)).afterCommit(commits.capture());
+        commits.getAllValues().get(1).run();
+        commits.getAllValues().get(0).run();
+        assertEquals(42, properties.getRateLimitPerMinute());
+        assertEquals(2L, row.get().getVersion());
+
+        // 模拟另一节点提交，先由对话请求拉取，再验证管理页不受对话轮询间隔影响。
+        row.get().setVersion(3L);
+        row.get().setOpenaiModel("other-cloud");
+        when(mapper.selectNewerThan(2L)).thenReturn(row.get());
+        service.resolveModelForProvider("openai");
+        assertEquals("other-cloud", properties.getOpenai().getModel());
+        row.get().setVersion(4L);
+        row.get().setRateLimitPerMinute(53);
+        when(mapper.selectNewerThan(3L)).thenReturn(row.get());
+        assertEquals(53, service.getAdminConfig().getRateLimitPerMinute());
+    }
+
+    @Test
+    void environmentKeyIsBoundToOriginalEndpointAcrossStartupAndFirstSave() {
+        AiProperties props = new AiProperties();
+        props.getOpenai().setBaseUrl("https://api.example.com/gateway");
+        props.getOpenai().setApiKey("unit-environment-key");
+        AiRuntimeConfigMapper mapper = mock(AiRuntimeConfigMapper.class);
+        AiProviderServiceImpl service = new AiProviderServiceImpl(props, redisUtils, knowledgeService,
+                userService, auditLogMapper, openAiChatModel, ollamaChatModel,
+                new AiConfigTransactionService(mapper, auditLogMapper, redisUtils), mapper, new AiSecretCipher("unit-test"));
+        User admin = new User();
+        admin.setId(1L);
+        when(userService.getCurrentUser()).thenReturn(admin);
+        AiConfigUpdateDTO dto = new AiConfigUpdateDTO();
+        dto.setConfigVersion(0L);
+        dto.setOpenaiBaseUrl("https://other.example.com/gateway");
+        dto.setOpenaiModel("mock-chat");
+        dto.setOllamaBaseUrl("http://127.0.0.1:11434");
+        dto.setOllamaModel("mock-local");
+        dto.setRateLimitPerMinute(20);
+        dto.setMemoryMaxMessages(12);
+        dto.setMemoryTtlMinutes(120L);
+        assertThrows(BusinessException.class, () -> service.updateConfig(dto));
+        verify(mapper, never()).insert(any(AiRuntimeConfig.class));
+
+        // 旧数据中 NULL 表示继承环境配置，仅允许原服务地址继承。
+        AiRuntimeConfig row = new AiRuntimeConfig();
+        row.setVersion(1L);
+        row.setOpenaiBaseUrl(dto.getOpenaiBaseUrl());
+        when(mapper.selectSingleton()).thenReturn(row);
+        ReflectionTestUtils.invokeMethod(service, "loadPersistedRuntimeConfig");
+        assertEquals(dto.getOpenaiBaseUrl(), props.getOpenai().getBaseUrl());
+        assertFalse(props.isOpenAiConfigured());
+        assertFalse(service.testConnection("openai").isReachable());
+        row.setVersion(2L);
+        row.setOpenaiBaseUrl("https://API.EXAMPLE.COM:443/gateway/");
+        ReflectionTestUtils.invokeMethod(service, "loadPersistedRuntimeConfig");
+        assertEquals("unit-environment-key", props.getOpenai().getApiKey());
     }
 
     @Test
@@ -1020,6 +1151,88 @@ class AiAssistantUnitTest {
         } finally {
             mockApi.stop(0);
         }
+    }
+
+    @Test
+    void testConnectionSupportsUnsavedDraftAndIsolatesSavedKeyByEndpoint() throws Exception {
+        HttpServer mockApi = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicReference<String> observedAuth = new AtomicReference<>();
+        mockApi.createContext("/v1/models", exchange -> {
+            observedAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = "{\"data\":[{\"id\":\"draft-chat-model\"}]}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        mockApi.createContext("/api/tags", exchange -> {
+            byte[] body = "{\"models\":[{\"name\":\"qwen2.5:14b\"}]}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        mockApi.start();
+        try {
+            String draftUrl = "http://127.0.0.1:" + mockApi.getAddress().getPort();
+            AiProperties props = new AiProperties();
+            props.getOpenai().setBaseUrl("https://saved.example.com");
+            props.getOpenai().setApiKey("sk-saved-secret");
+            props.getOpenai().setModel("saved-model");
+            AiProviderServiceImpl service = new AiProviderServiceImpl(
+                    props, redisUtils, knowledgeService, userService, auditLogMapper,
+                    openAiChatModel, ollamaChatModel);
+
+            // 更换在线地址且未填新密钥时，严禁把已保存密钥发往新主机
+            AiConnectionTestDTO crossHostNoKey = new AiConnectionTestDTO();
+            crossHostNoKey.setProvider("openai");
+            crossHostNoKey.setBaseUrl(draftUrl);
+            crossHostNoKey.setModel("draft-chat-model");
+            assertThrows(BusinessException.class, () -> service.testConnection(crossHostNoKey));
+
+            // 携带临时密钥试测成功且不得污染线上运行时配置
+            AiConnectionTestDTO draftCloud = new AiConnectionTestDTO();
+            draftCloud.setProvider("openai");
+            draftCloud.setBaseUrl(draftUrl);
+            draftCloud.setApiKey("sk-draft-probe");
+            draftCloud.setModel("draft-chat-model");
+            AiConnectionTestVO cloudRes = service.testConnection(draftCloud);
+            assertTrue(cloudRes.isReachable());
+            assertTrue(cloudRes.isModelReady());
+            assertEquals("Bearer sk-draft-probe", observedAuth.get());
+            assertEquals("https://saved.example.com", props.getOpenai().getBaseUrl());
+            assertEquals("sk-saved-secret", props.getOpenai().getApiKey());
+
+            // 本地 Ollama 草稿直测
+            AiConnectionTestDTO draftOllama = new AiConnectionTestDTO();
+            draftOllama.setProvider("ollama");
+            draftOllama.setBaseUrl(draftUrl);
+            draftOllama.setModel("qwen2.5:14b");
+            AiConnectionTestVO ollamaRes = service.testConnection(draftOllama);
+            assertTrue(ollamaRes.isReachable());
+            assertTrue(ollamaRes.isModelReady());
+        } finally {
+            mockApi.stop(0);
+        }
+    }
+
+    @Test
+    void listAuditLogsClampsLimitAndReturnsMappedRecords() {
+        AiProperties props = new AiProperties();
+        AiProviderServiceImpl service = new AiProviderServiceImpl(
+                props, redisUtils, knowledgeService, userService, auditLogMapper,
+                openAiChatModel, ollamaChatModel);
+        List<AiAuditLogVO> sample = List.of(
+                new AiAuditLogVO(10L, 1L, "系统管理员", "UPDATE_CONFIG", "更新 AI 运行参数", LocalDateTime.now())
+        );
+        when(auditLogMapper.selectRecentAiActionLogs(50)).thenReturn(sample);
+        when(auditLogMapper.selectRecentAiActionLogs(10)).thenReturn(sample);
+
+        assertEquals(1, service.listAuditLogs(999).size());
+        verify(auditLogMapper).selectRecentAiActionLogs(50);
+
+        assertEquals(1, service.listAuditLogs(0).size());
+        verify(auditLogMapper).selectRecentAiActionLogs(10);
     }
 
     private Device makeDevice(Long id, String slug, String name, String brand, String category, String price) {

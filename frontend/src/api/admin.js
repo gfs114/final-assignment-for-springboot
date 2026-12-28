@@ -122,3 +122,63 @@ export function getCacheStats() {
 export function flushCache() {
   return http.delete('/admin/cache/flush')
 }
+
+export function listAdminLogs(params) {
+  return http.get('/admin/logs', { params })
+}
+
+export function getAdminLogSummary() {
+  return http.get('/admin/logs/summary')
+}
+
+export function cleanupAdminLogs(keepDays) {
+  return http.delete('/admin/logs/cleanup', { params: { keepDays } })
+}
+
+export function getKnowledgeSummary() {
+  return http.get('/admin/knowledge/summary')
+}
+
+export function listKnowledgeDocs(params) {
+  return http.get('/admin/knowledge/docs', { params })
+}
+
+export function getKnowledgeDoc(id) {
+  return http.get(`/admin/knowledge/docs/${id}`)
+}
+
+export function createKnowledgeDoc(data) {
+  return http.post('/admin/knowledge/docs', data)
+}
+
+export function updateKnowledgeDoc(id, data) {
+  return http.put(`/admin/knowledge/docs/${id}`, data)
+}
+
+export function importKnowledgeDoc({ file, category, title, tags, enabled }) {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (category) formData.append('category', category)
+  if (title) formData.append('title', title)
+  if (tags) formData.append('tags', tags)
+  formData.append('enabled', String(enabled !== false))
+  return http.post('/admin/knowledge/docs/import', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
+export function toggleKnowledgeDocStatus(id, enabled) {
+  return http.put(`/admin/knowledge/docs/${id}/status`, { enabled })
+}
+
+export function deleteKnowledgeDoc(id) {
+  return http.delete(`/admin/knowledge/docs/${id}`)
+}
+
+export function testKnowledgeSearch(data) {
+  return http.post('/admin/knowledge/search-test', data)
+}
+
+export function rebuildKnowledgeIndex() {
+  return http.post('/admin/knowledge/rebuild', {}, { timeout: 120000 })
+}

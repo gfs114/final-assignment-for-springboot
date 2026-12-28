@@ -286,7 +286,7 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     public CacheStatsVO getCacheStats() {
         long deviceKeys = redisUtils.countByPattern("device:slug:*") + redisUtils.countByPattern("device:id:*");
         long brandKeys = redisUtils.countByPattern("brand:tree:*");
-        long statsKeys = redisUtils.countByPattern("device:stats:*");
+        long statsKeys = redisUtils.countByPattern("device:stats:*") + redisUtils.countByPattern("chip:graph:*");
         long hotKeys = redisUtils.countByPattern("device:hot:*");
         long totalKeys = deviceKeys + brandKeys + statsKeys + hotKeys;
         return new CacheStatsVO(totalKeys, deviceKeys, brandKeys, statsKeys, hotKeys);
@@ -301,6 +301,7 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         deleted += redisUtils.deleteByPattern("device:slug:*");
         deleted += redisUtils.deleteByPattern("device:id:*");
         deleted += redisUtils.deleteByPattern("device:stats:*");
+        deleted += redisUtils.deleteByPattern("chip:graph:*");
         deleted += redisUtils.deleteByPattern("brand:tree:*");
         return deleted;
     }

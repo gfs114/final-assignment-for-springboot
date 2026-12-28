@@ -2,16 +2,32 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession } from '../api/auth.js'
 import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/auth.js'
 
-const whitePass = ['/', '/devices', '/category', '/device', '/compare', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
+const whitePass = ['/', '/home_test', '/home_test1', '/devices', '/category', '/device', '/compare', '/chip-map', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 
 function isWhitePass(path) {
   return whitePass.some((item) => (item === '/' ? path === '/' : path === item || path.startsWith(`${item}/`)))
 }
 
+const homeView = () => import('../views/showcase/HomeView.vue')
+
 const routes = [
   {
     path: '/',
-    component: () => import('../views/showcase/HomeView.vue'),
+    component: homeView,
+    meta: { title: '首页' }
+  },
+  {
+    path: '/home_test',
+    name: 'home_test',
+    component: homeView,
+    props: { withJourney: true },
+    meta: { title: '首页' }
+  },
+  {
+    path: '/home_test1',
+    name: 'home_test1',
+    component: homeView,
+    props: { seamlessJourney: true },
     meta: { title: '首页' }
   },
   {
@@ -33,6 +49,11 @@ const routes = [
     path: '/compare',
     component: () => import('../views/showcase/CompareView.vue'),
     meta: { title: '参数对比' }
+  },
+  {
+    path: '/chip-map',
+    component: () => import('../views/showcase/ChipMapView.vue'),
+    meta: { title: '芯片图谱' }
   },
   {
     path: '/annual-2026',
@@ -125,6 +146,15 @@ const routes = [
         path: 'ai',
         component: () => import('../views/admin/AdminAiView.vue'),
         meta: { title: 'AI 管理' }
+      },
+      {
+        path: 'knowledge',
+        redirect: { path: '/admin/ai', query: { tab: 'knowledge' } }
+      },
+      {
+        path: 'logs',
+        component: () => import('../views/admin/AdminLogsView.vue'),
+        meta: { title: '日志管理' }
       }
     ]
   },

@@ -1,5 +1,6 @@
 package com.example.backend.service;
 
+import com.example.backend.vo.AdminKnowledgeSearchVO;
 import com.example.backend.vo.AiRagRebuildVO;
 import org.springframework.ai.embedding.EmbeddingModel;
 
@@ -28,11 +29,17 @@ public interface AiKnowledgeService {
 
     List<KnowledgeHit> search(String query, int topK, String activeProvider);
 
+    /** 后台召回调试接口：返回检索模式、耗时、命中方式（双路/向量/关键词）与相关性分值。 */
+    AdminKnowledgeSearchVO debugSearch(String query, int topK, String activeProvider);
+
     PreparedIndex prepareRebuild(String activeProvider);
 
     AiRagRebuildVO rebuildIndex();
 
     AiRagRebuildVO rebuildIndex(String activeProvider);
+
+    /** 和文章、知识文档一起提交共享版本，回滚时其他实例不会观察到本次修改。 */
+    void advanceContentVersion();
 
     void invalidateIndex();
 

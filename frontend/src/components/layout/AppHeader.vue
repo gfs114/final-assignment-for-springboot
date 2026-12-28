@@ -1,13 +1,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import gsap from 'gsap'
 import {
-  ArrowDown, Cellphone, Check, EditPen, House, Menu, Moon, Reading, Search as SearchIcon,
+  ArrowDown, Cellphone, Check, Cpu, EditPen, House, Menu, Moon, Reading, Search as SearchIcon,
   Setting, Sunny, Switch, SwitchButton, Trophy, User
 } from '@element-plus/icons-vue'
 import { authState, isAdmin, isLoggedIn } from '../../utils/auth.js'
-import { theme, toggleTheme } from '../../utils/theme.js'
+import { headerJourneyTone, theme, toggleTheme } from '../../utils/theme.js'
 import { signOut as signOutSession } from '../../api/auth.js'
 import { pageDevices } from '../../api/device.js'
 import { DEVICE_KEYWORD_LIMIT, normalizeAssetUrl, normalizeDeviceKeyword } from '../../utils/format.js'
@@ -42,7 +41,9 @@ let suppressShortcutSlash = false
 let justSelectedOnEnter = false
 let suggestSeq = 0
 
-const isHeroRoute = computed(() => route.path === '/')
+const isHeroRoute = computed(() => route.path === '/' || route.name === 'home_test' || route.name === 'home_test1')
+const isJourneyDark = computed(() => route.name === 'home_test1' && headerJourneyTone.value === 'dark')
+const isHeaderDark = computed(() => theme.value === 'dark' || isJourneyDark.value)
 const isOverlay = computed(() => isHeroRoute.value && !scrolled.value)
 const trimmedKeyword = computed(() => normalizeDeviceKeyword(keyword.value))
 const isRecentMode = computed(() => !trimmedKeyword.value)
@@ -352,7 +353,7 @@ onBeforeUnmount(() => {
 
 const links = computed(() => {
   const items = [
-    { path: '/', label: '首页', icon: House, match: (path) => path === '/' },
+    { path: '/', label: '首页', icon: House, match: () => isHeroRoute.value },
     {
       path: '/devices',
       label: '全部机型',
@@ -369,6 +370,7 @@ const links = computed(() => {
       match: (path) => path === '/annual-2026'
     },
     { path: '/compare', label: '参数对比', icon: Switch, match: (path) => path === '/compare' },
+    { path: '/chip-map', label: '芯片图谱', icon: Cpu, match: (path) => path.startsWith('/chip-map') },
     { path: '/articles', label: '评测资讯', icon: Reading, match: (path) => path.startsWith('/articles') || path.startsWith('/article/') }
   ]
   // 创作中心仅在用户已登录时展示，未登录访客不显示入口
@@ -387,6 +389,8 @@ const displayNavPath = computed(() => (
 ))
 
 let navIndicatorTween = null
+let gsap = null
+let navMotionLoading = false
 let navResizeObserver = null
 let navIndicatorFrame = null
 
@@ -395,13 +399,15 @@ function syncNavIndicator(animate = true) {
   const indicator = navIndicatorRef.value
   const path = displayNavPath.value
   if (!nav || !indicator || !path) {
-    if (indicator) gsap.set(indicator, { autoAlpha: 0 })
+    navIndicatorTween?.kill()
+    if (indicator) indicator.style.visibility = 'hidden'
     return
   }
   const target = Array.from(nav.querySelectorAll('[data-nav-path]'))
     .find((item) => item.dataset.navPath === path)
   if (!target) {
-    gsap.set(indicator, { autoAlpha: 0 })
+    navIndicatorTween?.kill()
+    indicator.style.visibility = 'hidden'
     return
   }
 
@@ -409,6 +415,17 @@ function syncNavIndicator(animate = true) {
   const x = target.offsetLeft
   const width = target.offsetWidth
 
+  // 首帧直接定位指示条，窄屏隐藏导航和减少动态效果时无需下载动画库。
+  if (!gsap) {
+    Object.assign(indicator.style, {
+      transform: `translateX(${x}px)`, width: `${width}px`, opacity: '1', visibility: 'visible'
+    })
+    if (!reduceMotion && width && !navMotionLoading) {
+      navMotionLoading = true
+      import('gsap').then(core => { gsap = core.default }).catch(() => { navMotionLoading = false })
+    }
+    return
+  }
   if (!animate || reduceMotion) {
     if (navIndicatorTween) navIndicatorTween.kill()
     gsap.set(indicator, { x, width, autoAlpha: 1 })
@@ -490,7 +507,7 @@ function signOut() {
 <template>
   <header
     class="app-header"
-    :class="{ overlay: isOverlay, 'is-lab-home': isHeroRoute, 'is-dark': theme === 'dark' }"
+    :class="{ overlay: isOverlay, 'is-lab-home': isHeroRoute, 'is-dark': isHeaderDark, 'is-journey-dark': isJourneyDark }"
   >
     <a href="#main-content" class="skip-link visually-hidden">跳至主内容</a>
     <div class="header-inner">
@@ -706,6 +723,40 @@ function signOut() {
 
 .app-header.overlay {
   --glass-tint: light-dark(rgb(255 255 255 / 24%), rgb(24 26 32 / 28%));
+}
+
+/* 3D 暗影棚漫游期间原生切为深色通透玻璃顶栏，通过 color-scheme: dark 同步翻转 GlassSurface 的 light-dark() 光学层。 */
+.app-header.is-journey-dark {
+  color-scheme: dark;
+  --header-ink: #f5f7fb;
+  --glass-tint: rgb(14 18 28 / 62%);
+  --color-selection: #60a5fa;
+  --color-selection-ring: rgb(147 197 253 / 36%);
+  color: #f5f7fb;
+}
+
+.app-header.is-journey-dark :deep(.glass-surface.liquid-glass) {
+  --glass-core: rgb(14 18 28 / 68%);
+}
+
+.app-header.is-journey-dark .desktop-nav a {
+  color: rgb(245 247 251 / 86%);
+}
+
+.app-header.is-journey-dark .desktop-nav a.active,
+.app-header.is-journey-dark .desktop-nav a:hover {
+  color: #ffffff;
+}
+
+.app-header.is-journey-dark .search-input,
+.app-header.is-journey-dark .login-link,
+.app-header.is-journey-dark .icon-button,
+.app-header.is-journey-dark .user-trigger {
+  color: #f5f7fb;
+}
+
+.app-header.is-journey-dark .search-input::placeholder {
+  color: rgb(226 232 240 / 62%);
 }
 
 /* 首页工业精密实验室主题作用域同步，避免与全站其余页面互相干扰 */

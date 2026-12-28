@@ -6,6 +6,7 @@ spring:
       database: 1
 app:
   ai:
+    config-secret: ${random.uuid}
     # 测试不读写运行中的引擎配置与磁盘向量索引，也不使用本机的在线密钥或向量服务。
     provider-redis-key: ai:it:provider:${random.uuid}
     vector-store-path: target/test-ai/vector-store-${random.uuid}.json

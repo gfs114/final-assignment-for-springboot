@@ -6,8 +6,9 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import './style.css'
 import router from './router/index.js'
 import App from './App.vue'
+import { httpErrorGuard } from './utils/http.js'
 import { initTheme } from './utils/theme.js'
 
 initTheme()
 
-createApp(App).use(ElementPlus, { locale: zhCn }).use(router).mount('#app')
+createApp(App).use(ElementPlus, { locale: zhCn }).use(router).use(httpErrorGuard).mount('#app')

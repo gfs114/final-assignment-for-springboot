@@ -2,7 +2,7 @@ package com.example.backend.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
 import com.example.backend.entity.Device;
 import com.example.backend.entity.User;
@@ -32,8 +32,6 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFavorite> implements FavoriteService {
-
-    private static final double FAVORITE_HEAT_DELTA = 3.0;
 
     private final UserService userService;
     private final DeviceMapper deviceMapper;
@@ -142,7 +140,7 @@ public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFav
         baseMapper.incrementVersion(current.getId(), deviceId);
         long newVer = currentVer + 1L;
         // 仅在数据库事务提交成功后增加收藏热度，回滚或重复收藏不计分。
-        deviceService.adjustHeatAfterCommit(device.getId(), device.getCategory(), FAVORITE_HEAT_DELTA);
+        deviceService.syncFavoriteHeatAfterCommit(deviceId, device.getCategory(), current.getId(), newVer, true);
         return new FavoriteStateResult(true, favorite.getId(), newVer, true, false);
     }
 
@@ -162,6 +160,10 @@ public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFav
         User current = userService.getCurrentUser();
         Device lockedDevice = deviceMapper.lockAnyById(deviceId);
         long currentVer = lockAndReadVersion(current.getId(), deviceId);
+        if (lockedDevice == null) {
+            boolean conflict = expectedFavoriteId != null || (expectedVersion != null && expectedVersion != currentVer);
+            return new FavoriteStateResult(false, null, currentVer, false, conflict);
+        }
         UserFavorite existing = baseMapper.lockExistingForUpdate(current.getId(), deviceId);
 
         if (expectedVersion != null && !expectedVersion.equals(currentVer)) {
@@ -187,14 +189,13 @@ public class FavoriteServiceImpl extends ServiceImpl<UserFavoriteMapper, UserFav
         long newVer = currentVer + 1L;
 
         // 仅实际删除一条收藏记录且设备仍存在时在提交后扣减热度，防止反复取消刷负分。
-        if (lockedDevice != null && (lockedDevice.getDeleted() == null || lockedDevice.getDeleted() == 0)) {
-            deviceService.adjustHeatAfterCommit(lockedDevice.getId(), lockedDevice.getCategory(), -FAVORITE_HEAT_DELTA);
+        if (lockedDevice.getDeleted() == null || lockedDevice.getDeleted() == 0) {
+            deviceService.syncFavoriteHeatAfterCommit(deviceId, lockedDevice.getCategory(), current.getId(), newVer, false);
         }
         return new FavoriteStateResult(false, null, newVer, true, false);
     }
 
     private long lockAndReadVersion(Long userId, Long deviceId) {
-        baseMapper.ensureVersionRow(userId, deviceId);
         Long locked = baseMapper.lockVersionForUpdate(userId, deviceId);
         return locked != null ? locked : 0L;
     }

@@ -5,6 +5,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -14,6 +15,10 @@ import java.util.Map;
 
 @Data
 public class DeviceSaveDTO {
+
+    /** 新增时由服务器初始化，更新时必须提交打开编辑页时的版本。 */
+    @PositiveOrZero(message = "设备版本无效")
+    private Long editVersion;
 
     @NotBlank(message = "设备 slug 不能为空")
     @Size(max = 120, message = "设备 slug 长度不能超过 120")

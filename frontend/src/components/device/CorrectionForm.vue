@@ -82,9 +82,8 @@ async function submit() {
     ElMessage.success('已提交，可在“我的纠错”查看进度')
   } catch (error) {
     if (error.response?.status === 409) open.value = false
-  } finally {
-    saving.value = false
   }
+  saving.value = false
 }
 </script>
 

@@ -1,6 +1,6 @@
 package com.example.backend.service;
 
-import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.spring.service.IService;
 import com.example.backend.common.PageVO;
 import com.example.backend.dto.DevicePageQueryDTO;
 import com.example.backend.dto.DeviceSaveDTO;
@@ -12,6 +12,7 @@ import com.example.backend.vo.DeviceDetailVO;
 
 import java.util.List;
 
+/** 设备目录查询、热门榜、多机对比、后台维护及关联缓存刷新服务接口。 */
 public interface DeviceService extends IService<Device> {
 
     List<CategoryStatVO> getCategoryStats();
@@ -42,6 +43,9 @@ public interface DeviceService extends IService<Device> {
     /** 按首次出现的顺序对比两至四台同品类设备，全部校验通过后才计入热度。 */
     CompareVO compareDevices(String idsParam);
 
+    /** 支持按需携带完整官方/参考 detailSpecs 的多机对比接口。 */
+    CompareVO compareDevices(String idsParam, boolean includeDetail);
+
     DeviceDetailVO createDevice(DeviceSaveDTO dto);
 
     /** 配置列表未传时保留现有报价配置，传入空列表时删除全部配置。 */
@@ -58,7 +62,7 @@ public interface DeviceService extends IService<Device> {
     /** 关联推荐也包含设备信息，纠错后须一并刷新。 */
     void evictDeviceCachesAfterCommit();
 
-    /** 事务提交后调整设备全站及所属品类热度分，扣减时保持非负并在归零后移出榜单。 */
-    void adjustHeatAfterCommit(Long deviceId, String category, double delta);
+    /** 只撤销当前用户在本轮榜单中实际贡献的收藏分，版本来自已提交的收藏变更。 */
+    void syncFavoriteHeatAfterCommit(Long deviceId, String category, Long userId, long version, boolean added);
 
 }

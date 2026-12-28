@@ -9,7 +9,43 @@ const http = axios.create({
   timeout: 10000
 })
 
+const HANDLED_HTTP_ERROR = Symbol('handledHttpError')
 let lastUnauthorizedMessage = 0
+
+function markHandled(error) {
+  const target = error && typeof error === 'object'
+    ? error
+    : new Error(typeof error === 'string' && error ? error : '操作失败')
+  target[HANDLED_HTTP_ERROR] = true
+  return target
+}
+
+export function isHandledHttpError(error) {
+  return Boolean(error && typeof error === 'object' && error[HANDLED_HTTP_ERROR])
+}
+
+// 吸收已由响应拦截器统一处理并提示的接口异常，避免业务页面书写空 catch
+export const httpErrorGuard = {
+  install(app) {
+    const prevHandler = app.config.errorHandler
+    app.config.errorHandler = (err, instance, info) => {
+      if (isHandledHttpError(err)) return
+      if (prevHandler) {
+        prevHandler(err, instance, info)
+      } else {
+        throw err
+      }
+    }
+    if (typeof window !== 'undefined' && !window.__HTTP_REJECTION_GUARD__) {
+      window.__HTTP_REJECTION_GUARD__ = true
+      window.addEventListener('unhandledrejection', (event) => {
+        if (isHandledHttpError(event.reason)) {
+          event.preventDefault()
+        }
+      })
+    }
+  }
+}
 
 // 请求拦截器：统一附加 Bearer Token，由 auth.js 按 sessionStorage / localStorage 优先级读取
 http.interceptors.request.use(
@@ -28,17 +64,17 @@ http.interceptors.request.use(
 http.interceptors.response.use(
   (res) => {
     // 切换账号后丢弃旧请求的结果，避免回填新账号的资料或收藏。
-    if (res.config.sessionToken !== getToken()) return Promise.reject(new axios.CanceledError())
+    if (res.config.sessionToken !== getToken()) return Promise.reject(markHandled(new axios.CanceledError()))
     if (res.data && res.data.code === 200) {
       return res.data.data
     }
     if (!res.config?.silentError) {
       ElMessage.error(res.data?.message || '操作失败')
     }
-    return Promise.reject(res.data)
+    return Promise.reject(markHandled(res.data))
   },
   (error) => {
-    if (error.config && error.config.sessionToken !== getToken()) return Promise.reject(error)
+    if (error.config && error.config.sessionToken !== getToken()) return Promise.reject(markHandled(error))
     const silent = Boolean(error.config?.silentError)
     const status = error.response?.status
     const data = error.response?.data
@@ -61,7 +97,7 @@ http.interceptors.response.use(
           ElMessage.error(message || '未登录或 Token 已过期，请先登录')
           lastUnauthorizedMessage = now
         }
-        if (!clearAuth(error.config.sessionToken)) return Promise.reject(error)
+        if (!clearAuth(error.config.sessionToken)) return Promise.reject(markHandled(error))
         if (router.currentRoute.value.path !== '/login') {
           const redirect = encodeURIComponent(router.currentRoute.value.fullPath)
           router.push(`/login?redirect=${redirect}`)
@@ -82,7 +118,7 @@ http.interceptors.response.use(
     } else if (!silent) {
       ElMessage.error(message || '系统异常，请稍后重试')
     }
-    return Promise.reject(error)
+    return Promise.reject(markHandled(error))
   }
 )
 

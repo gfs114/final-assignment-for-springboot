@@ -25,6 +25,8 @@ public class Device {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    private Long editVersion;
+
     private String slug;
 
     private String category;

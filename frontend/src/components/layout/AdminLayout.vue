@@ -14,6 +14,7 @@ import {
   Moon,
   Sunny,
   SwitchButton,
+  Tickets,
   User
 } from '@element-plus/icons-vue'
 import { signOut } from '../../api/auth.js'
@@ -26,11 +27,7 @@ const route = useRoute()
 const router = useRouter()
 
 function readSidebarCollapsed() {
-  try {
-    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
+  return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
 }
 
 const sidebarCollapsed = ref(readSidebarCollapsed())
@@ -42,7 +39,8 @@ const links = [
   { path: '/admin/brands', label: '品牌管理', icon: CollectionTag },
   { path: '/admin/articles', label: '资讯管理', icon: Document },
   { path: '/admin/users', label: '用户管理', icon: User },
-  { path: '/admin/ai', label: 'AI 管理', icon: Cpu }
+  { path: '/admin/ai', label: 'AI 管理', icon: Cpu },
+  { path: '/admin/logs', label: '日志管理', icon: Tickets }
 ]
 
 const currentTitle = computed(() => {
@@ -60,10 +58,7 @@ function isActive(link) {
 // 持久化桌面端侧边栏伸缩状态，切页与刷新后保持用户的空间偏好。
 function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
-  try {
-    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed.value ? '1' : '0')
-  } catch {
-  }
+  window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed.value ? '1' : '0')
 }
 
 function handleSignOut() {

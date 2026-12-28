@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Data
 @TableName("articles")
@@ -22,6 +23,8 @@ public class Article {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+
+    private Long submissionVersion;
 
     private String title;
 
@@ -41,6 +44,9 @@ public class Article {
 
     private Integer status;
 
+    /** 稿件进入创作中心后始终走审校流程，撤回和作者角色变化不改变来源。 */
+    private Boolean creatorManaged;
+
     private String reviewReason;
 
     private LocalDateTime submittedAt;
@@ -58,4 +64,10 @@ public class Article {
     @TableLogic
     private Integer deleted;
 
+    /** 同时检查旧审核记录，防止迁移前的投稿因来源标记缺失而被直接上架。 */
+    public boolean requiresReview() {
+        return Boolean.TRUE.equals(creatorManaged) || submittedAt != null || reviewedBy != null
+                || reviewedAt != null || reviewReason != null
+                || Objects.equals(status, STATUS_PENDING) || Objects.equals(status, STATUS_REJECTED);
+    }
 }

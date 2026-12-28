@@ -3,9 +3,11 @@ package com.example.backend.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+/** 后台文章分页检索参数。 */
 @Getter
 @Setter
 public class AdminArticlePageQueryDTO extends PageQueryDTO {
@@ -17,5 +19,6 @@ public class AdminArticlePageQueryDTO extends PageQueryDTO {
     @Max(value = 3, message = "状态仅允许 0、1、2 或 3")
     private Integer status;
 
+    @Size(max = 50, message = "搜索关键词不能超过 50 个字符")
     private String keyword;
 }

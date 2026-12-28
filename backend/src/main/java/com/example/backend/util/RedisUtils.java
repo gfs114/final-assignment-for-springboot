@@ -20,13 +20,63 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+/** Redis 缓存、目录版本标记、事务提交后回调与 ZSet 热度榜操作工具类。 */
 @Component
+@lombok.extern.slf4j.Slf4j
 @RequiredArgsConstructor
 public class RedisUtils {
 
     private final RedisTemplate<String, Object> redisTemplate;
+
+    private static final String CATALOG_REVISION = "catalog:cache:revision";
+    // 校验与写入同一条脚本执行，避免清缓存刚好发生在校验之后、两个详情键写完之前。
+    private static final RedisScript<Long> FILL_CATALOG = RedisScript.of("""
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+            for i = 2, #KEYS do
+                redis.call('SET', KEYS[i], ARGV[2], 'EX', ARGV[3])
+            end
+            return 1
+            """, Long.class);
+
+    /** 在查询 MySQL 之前取得共享标记。Redis 重启或标记被淘汰时使用新值，旧请求不能写回。 */
+    public String catalogRevision() {
+        try {
+            Object revision = get(CATALOG_REVISION);
+            if (revision instanceof String current) {
+                return current;
+            }
+            String initial = UUID.randomUUID().toString();
+            if (Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(CATALOG_REVISION, initial))) {
+                return initial;
+            }
+            return (String) get(CATALOG_REVISION);
+        } catch (RuntimeException ex) {
+            log.warn("获取设备缓存标记失败，跳过回填: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /** 在提交后的首个删除操作之前更换标记，阻止其他实例把旧查询结果重新写入。 */
+    public void invalidateCatalogRevision() {
+        try {
+            set(CATALOG_REVISION, UUID.randomUUID().toString());
+        } catch (RuntimeException ex) {
+            log.warn("更新设备缓存标记失败，仍尝试清理缓存: {}", ex.getMessage());
+        }
+    }
+
+    public boolean fillCatalog(String revision, Object value, int ttlSeconds, String... keys) {
+        if (revision == null || keys.length == 0) {
+            return false;
+        }
+        List<String> scriptKeys = new ArrayList<>();
+        scriptKeys.add(CATALOG_REVISION);
+        Collections.addAll(scriptKeys, keys);
+        return Long.valueOf(1L).equals(execute(FILL_CATALOG, scriptKeys, revision, value, ttlSeconds));
+    }
 
     // 写事务提交后再清理缓存，避免回滚或并发读请求提前填入旧值。
     public void afterCommit(Runnable action) {

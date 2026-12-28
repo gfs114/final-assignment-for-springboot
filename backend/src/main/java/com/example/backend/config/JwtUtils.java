@@ -55,16 +55,11 @@ public class JwtUtils {
     }
 
     public Claims extractAllClaims(String token) {
-        try {
-            return Jwts.parser()
-                    .verifyWith(signingKey)
-                    .build()
-                    .parseSignedClaims(token)
-                    .getPayload();
-        } catch (Exception e) {
-            log.error("解析 JWT 失败: {}", e.getMessage());
-            throw new RuntimeException("JWT 解析失败");
-        }
+        return Jwts.parser()
+                .verifyWith(signingKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
     }
 
     private Boolean isTokenExpired(String token) {
@@ -79,7 +74,7 @@ public class JwtUtils {
      * 签发令牌时按登录选项选择有效期，与返回给前端的过期时长一致。
      */
     public String generateToken(UserDetails userDetails, boolean rememberMe) {
-        log.info("开始生成 Token，用户: {}, 记住登录: {}", userDetails.getUsername(), rememberMe);
+        log.debug("开始生成 Token，用户: {}, 记住登录: {}", userDetails.getUsername(), rememberMe);
 
         Map<String, Object> claims = new HashMap<>();
         String authorities = userDetails.getAuthorities().stream()
@@ -98,34 +93,29 @@ public class JwtUtils {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + ttlMillis);
 
-        log.info("创建 Token - 主题: {}, 签发时间: {}, 过期时间: {}", subject, now, expiryDate);
+        log.debug("创建 Token - 主题: {}, 签发时间: {}, 过期时间: {}", subject, now, expiryDate);
 
-        try {
-            String token = Jwts.builder()
-                    .claims(claims)
-                    .id(UUID.randomUUID().toString())
-                    .subject(subject)
-                    .issuedAt(now)
-                    .expiration(expiryDate)
-                    .signWith(signingKey)
-                    .compact();
+        String token = Jwts.builder()
+                .claims(claims)
+                .id(UUID.randomUUID().toString())
+                .subject(subject)
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(signingKey)
+                .compact();
 
-            log.info("Token 生成成功，长度: {}", token.length());
-            return token;
-        } catch (Exception e) {
-            log.error("Token 生成失败: {}", e.getMessage(), e);
-            throw new RuntimeException("JWT 生成失败", e);
-        }
+        log.debug("Token 生成成功，长度: {}", token.length());
+        return token;
     }
 
     public Boolean validateToken(String token, UserDetails userDetails) {
         try {
             final String username = extractUsername(token);
             boolean isValid = (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
-            log.info("Token 验证结果: {}, 用户: {}", isValid, username);
+            log.debug("Token 验证结果: {}, 用户: {}", isValid, username);
             return isValid;
         } catch (Exception e) {
-            log.error("Token 验证失败: {}", e.getMessage());
+            log.debug("Token 验证失败: {}", e.getMessage());
             return false;
         }
     }

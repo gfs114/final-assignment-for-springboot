@@ -1,6 +1,8 @@
 package com.example.backend.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -19,7 +21,10 @@ public class AiRuntimeConfig {
 
     private String openaiBaseUrl;
 
-    /** AES-GCM 密文；NULL 表示沿用环境变量，空串表示显式清空。 */
+    /** 在线接口协议：chat / responses / anthropic。 */
+    private String openaiApiProtocol;
+
+    /** AES-GCM 密文。NULL 仅在地址与环境配置一致时继承环境密钥，空串表示显式清空。 */
     private String openaiApiKeyEnc;
 
     private String openaiModel;
@@ -42,6 +47,7 @@ public class AiRuntimeConfig {
 
     private Long updatedBy;
 
+    @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updatedAt;
 
 }

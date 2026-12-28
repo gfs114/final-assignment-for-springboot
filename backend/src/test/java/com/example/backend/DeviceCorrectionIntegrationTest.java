@@ -62,6 +62,7 @@ class DeviceCorrectionIntegrationTest extends SessionIntegrationSupport {
         db.update("DELETE a FROM admin_action_logs a JOIN device_corrections c ON a.target_id=c.id "
                 + "WHERE a.target_type='DEVICE_CORRECTION' AND c.device_id=?", deviceId);
         db.update("DELETE FROM device_corrections WHERE device_id=?", deviceId);
+        db.update("DELETE FROM device_detail_specs WHERE device_id=?", deviceId);
         db.update("DELETE FROM device_skus WHERE device_id=?", deviceId);
         db.update("DELETE FROM devices WHERE id=? AND slug=?", deviceId, slug);
         redis.delete("device:id:" + deviceId);
@@ -113,6 +114,26 @@ class DeviceCorrectionIntegrationTest extends SessionIntegrationSupport {
         assertEquals("大屏", log.path("newValue").asString());
         assertTrue(log.path("operatorId").asLong() > 0);
         assertEquals("APPROVED", state(id));
+    }
+
+    @Test
+    void approvedCorrectionHidesConflictingDetailWithoutChangingSource() throws Exception {
+        db.update("UPDATE devices SET specs=JSON_SET(specs,'$.\"电池容量\"','4000mAh') WHERE id=?", deviceId);
+        db.update("""
+                INSERT INTO device_detail_specs(device_id,source_type,sections) VALUES (?, 'official',
+                '[{"title":"电池与续航","items":[{"label":"电池容量 3","value":"4000 mAh"}]},
+                  {"title":"存储","items":[{"label":"容量","value":"128GB"}]}]')
+                """, deviceId);
+        long id = request(submit("specs.电池容量", "4000mAh", "4200mAh"), user, 200).asLong();
+        assertEquals(2, request(get("/api/devices/" + slug), user, 200).path("detailSpecs").path("sections").size());
+        request(review(id, true, "核实容量"), admin, 200);
+        JsonNode detail = request(get("/api/devices/" + slug), user, 200);
+        assertEquals("4200mAh", detail.path("specs").path("电池容量").asString());
+        JsonNode sections = detail.path("detailSpecs").path("sections");
+        assertEquals(1, sections.size());
+        assertEquals("128GB", sections.get(0).path("items").get(0).path("value").asString());
+        assertEquals("4000 mAh", db.queryForObject(
+                "SELECT sections->>'$[0].items[0].value' FROM device_detail_specs WHERE device_id=?", String.class, deviceId));
     }
 
     @Test
@@ -197,6 +218,30 @@ class DeviceCorrectionIntegrationTest extends SessionIntegrationSupport {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void staleDeviceFormCannotUndoCorrectionsOrNewerEdits() throws Exception {
+        String path = "/api/admin/devices/" + deviceId;
+        JsonNode preview = request(get(path), admin, 200);
+        assertEquals(0L, preview.get("editVersion").asLong());
+        String fields = json.writeValueAsString(Map.of("slug", slug, "name", slug, "category", "phones",
+                "brand", "Apple", "summary", "原简介", "skus", java.util.List.of()));
+        request(put(path).contentType(MediaType.APPLICATION_JSON).content(fields), admin, 400);
+        request(review(ticket(), true, ""), admin, 200);
+        String old = "{\"editVersion\":0," + fields.substring(1);
+        request(put(path).contentType(MediaType.APPLICATION_JSON).content(old), admin, 409);
+        assertEquals("新简介", summary());
+        long id = request(submit("specs.屏幕", "小屏", "大屏"), user, 200).asLong();
+        request(review(id, true, ""), admin, 200);
+        JsonNode current = request(get(path), admin, 200);
+        assertEquals(2L, current.get("editVersion").asLong());
+        String latest = json.writeValueAsString(Map.of("slug", slug, "name", slug, "category", "phones",
+                "brand", "Apple", "summary", "新简介", "specs", current.get("specs"), "editVersion", 2));
+        assertEquals(3L, request(put(path).contentType(MediaType.APPLICATION_JSON).content(latest), admin, 200)
+                .get("editVersion").asLong());
+        request(put(path).contentType(MediaType.APPLICATION_JSON).content(latest), admin, 409);
+        assertEquals("大屏", request(get(path), admin, 200).path("specs").path("屏幕").asString());
     }
 
     private String login(String username, String password) throws Exception {

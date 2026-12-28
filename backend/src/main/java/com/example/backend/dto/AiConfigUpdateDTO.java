@@ -4,16 +4,24 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
-/** 管理后台更新 AI 运行时参数请求体，所有字段均经双端校验，密钥留空时保持原有配置不变。 */
+/** 更新 AI 运行参数。更换已配置密钥的在线接口时须重新填写密钥或显式清空。 */
 @Data
 public class AiConfigUpdateDTO {
+
+    @NotNull(message = "缺少配置版本，请重新加载")
+    @Min(value = 0, message = "配置版本无效")
+    private Long configVersion;
 
     @NotBlank(message = "在线接口地址不能为空")
     @Size(max = 255, message = "在线接口地址长度不能超过 255 个字符")
     private String openaiBaseUrl;
+
+    @Pattern(regexp = "^(|chat|responses|anthropic)$", message = "在线接口协议仅支持 chat、responses 或 anthropic")
+    private String openaiApiProtocol = "chat";
 
     @Size(max = 256, message = "API Key 长度不能超过 256 个字符")
     private String openaiApiKey;

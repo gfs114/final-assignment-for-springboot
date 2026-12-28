@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import { addFavorite, removeFavorite } from '../../api/favorite.js'
 import { getToken, isLoggedIn } from '../../utils/auth.js'
-import { addToCompare, isInCompare, removeFromCompare } from '../../utils/compare.js'
+import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
 import { resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
 import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
 import { theme } from '../../utils/theme.js'
@@ -34,6 +34,12 @@ const favoriteBusy = ref(false)
 const imageUrl = computed(() => normalizeAssetUrl(props.device.image))
 const priceText = computed(() => formatPrice(props.device.price, props.device.priceValue))
 const inCompare = computed(() => isInCompare(props.device.id))
+const categoryLockedOut = computed(() => !inCompare.value && isCompareCategoryLocked(props.device.category))
+const compareLockTitle = computed(() => (
+  categoryLockedOut.value
+    ? `当前对比栏已锁定【${compareCategoryLabel.value}】，参数对比仅支持同品类设备`
+    : undefined
+))
 const detailPath = computed(() => `/device/${encodeURIComponent(props.device.slug || '')}`)
 const isList = computed(() => props.layout === 'list')
 const isCatalog = computed(() => props.variant === 'catalog')
@@ -77,9 +83,8 @@ async function toggleFavorite() {
     ElMessage.success(nextState ? '已收藏' : '已取消收藏')
   } catch {
     if (token === getToken()) setCachedFavorite(deviceId, previous)
-  } finally {
-    favoriteBusy.value = false
   }
+  favoriteBusy.value = false
 }
 </script>
 
@@ -150,8 +155,9 @@ async function toggleFavorite() {
               <button
                 type="button"
                 class="compare-toggle"
-                :class="{ active: inCompare }"
+                :class="{ active: inCompare, 'is-category-locked': categoryLockedOut }"
                 :aria-pressed="inCompare"
+                :title="compareLockTitle"
                 @click="toggleCompare"
               >
                 <span class="compare-labels">
@@ -169,8 +175,9 @@ async function toggleFavorite() {
             <button
               type="button"
               class="compare-toggle"
-              :class="{ active: inCompare }"
+              :class="{ active: inCompare, 'is-category-locked': categoryLockedOut }"
               :aria-pressed="inCompare"
+              :title="compareLockTitle"
               @click="toggleCompare"
             >
               <span v-if="isCatalog" class="compare-labels">
@@ -438,6 +445,11 @@ async function toggleFavorite() {
   background: var(--color-selection-surface);
   box-shadow: 0 0 0 3px var(--color-selection-ring);
   color: var(--color-selection-strong);
+}
+
+.compare-toggle.is-category-locked {
+  border-style: dashed;
+  opacity: 0.56;
 }
 
 .compare-toggle:active {

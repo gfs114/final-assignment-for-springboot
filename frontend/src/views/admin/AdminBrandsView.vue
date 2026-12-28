@@ -193,9 +193,8 @@ async function loadBrands() {
       records.value = []
       total.value = 0
     }
-  } finally {
-    if (request === listRequest) loading.value = false
   }
+  if (request === listRequest) loading.value = false
 }
 
 function search() {
@@ -243,8 +242,6 @@ async function ensureAllBrands() {
   try {
     const brands = await listAllBrands()
     if (session === dialogSession) allBrands.value = brands
-  } catch {
-    // 请求失败由拦截器提示，保留草稿，点击保存时重试。
   } finally {
     if (session === dialogSession) loadingBrands.value = false
   }
@@ -286,7 +283,6 @@ async function handleLogoUpload(event) {
     if (session !== dialogSession) return
     form.logo = result.url
     ElMessage.success('Logo 上传成功')
-  } catch {
   } finally {
     if (session === dialogSession) uploading.value = false
   }
@@ -320,29 +316,24 @@ async function saveBrand() {
     // 慢请求只能关闭发起保存的弹窗，保留后来打开的草稿。
     if (session === dialogSession) dialogVisible.value = false
     await loadBrands()
-  } catch {
   } finally {
     saving.value = false
   }
 }
 
 async function removeBrand(row) {
-  try {
-    await ElMessageBox.confirm(`确定删除品牌“${row.name}”吗？`, '删除品牌', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定删除品牌“${row.name}”吗？`, '删除品牌', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   deletingId.value = row.id
   try {
     await deleteBrand(row.id)
     ElMessage.success('品牌已删除')
     if (records.value.length === 1 && query.pageNum > 1) query.pageNum -= 1
     await loadBrands()
-  } catch {
   } finally {
     deletingId.value = null
   }

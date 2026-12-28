@@ -108,19 +108,12 @@ const SPRITE_SOURCES = {
 }
 
 function readHighScore() {
-  try {
-    const val = Number.parseInt(localStorage.getItem(HIGH_SCORE_KEY) || '0', 10)
-    return Number.isFinite(val) && val > 0 ? val : 0
-  } catch {
-    return 0
-  }
+  const val = Number.parseInt(localStorage.getItem(HIGH_SCORE_KEY) || '0', 10)
+  return Number.isFinite(val) && val > 0 ? val : 0
 }
 
 function writeHighScore(value) {
-  try {
-    localStorage.setItem(HIGH_SCORE_KEY, String(Math.floor(value)))
-  } catch {
-  }
+  localStorage.setItem(HIGH_SCORE_KEY, String(Math.floor(value)))
 }
 
 function positiveMod(value, mod) {

@@ -2,13 +2,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, Link, Plus, Remove, Star, StarFilled } from '@element-plus/icons-vue'
+import { ArrowRight, Cpu, Link, Plus, Remove, Star, StarFilled, Switch } from '@element-plus/icons-vue'
 import GlassSurface from '../../components/layout/GlassSurface.vue'
 import { theme } from '../../utils/theme.js'
 import { getDeviceBySlug } from '../../api/device.js'
 import { addFavorite, checkFavorite, removeFavorite } from '../../api/favorite.js'
 import { isLoggedIn } from '../../utils/auth.js'
-import { addToCompare, isInCompare, removeFromCompare } from '../../utils/compare.js'
+import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
 import { favoriteMutationSeq, resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
 import { addRecentView, clearRecentViews, recentViews } from '../../utils/recentViews.js'
 import {
@@ -61,6 +61,17 @@ const brandPath = computed(() => {
 })
 const brandNote = computed(() => device.value?.brandInfo?.relationNote?.trim() || '')
 const relatedChips = computed(() => device.value?.relatedChips || [])
+const isChipDevice = computed(() => ['mobile-socs', 'cpus', 'gpus'].includes(device.value?.category))
+
+function openUpgradeCheck() {
+  if (!device.value?.slug) return
+  router.push({ path: '/compare', query: { mode: 'upgrade', to: device.value.slug } })
+}
+
+function chipMapRouteFor(chip) {
+  if (!chip?.slug) return '/chip-map'
+  return { path: '/chip-map', query: { category: chip.category || 'mobile-socs', focus: chip.slug } }
+}
 const relatedDevices = computed(() => device.value?.relatedDevices || [])
 const relatedArticles = computed(() => device.value?.relatedArticles || [])
 const similarDevices = computed(() => device.value?.similarDevices || [])
@@ -167,6 +178,15 @@ onBeforeUnmount(() => {
   requestSeq += 1
   favoriteSeq += 1
 })
+
+const categoryLockedOut = computed(() => (
+  Boolean(device.value && !inCompare.value && isCompareCategoryLocked(device.value.category))
+))
+const compareButtonTitle = computed(() => (
+  categoryLockedOut.value
+    ? `当前对比栏已锁定【${compareCategoryLabel.value}】，参数对比仅支持同品类设备`
+    : undefined
+))
 
 function toggleCompare() {
   if (!device.value) return
@@ -308,12 +328,30 @@ function onChipImageError(id) {
                 <button
                   type="button"
                   class="primary-action"
+                  :class="{ 'is-category-locked': categoryLockedOut }"
                   :aria-pressed="inCompare"
+                  :title="compareButtonTitle"
                   @click="toggleCompare"
                 >
                   <el-icon aria-hidden="true"><Remove v-if="inCompare" /><Plus v-else /></el-icon>
                   {{ inCompare ? '移出对比' : '加入对比' }}
                 </button>
+                <button
+                  type="button"
+                  class="secondary-action"
+                  @click="openUpgradeCheck"
+                >
+                  <el-icon aria-hidden="true"><Switch /></el-icon>
+                  <span>测换机提升</span>
+                </button>
+                <router-link
+                  v-if="isChipDevice"
+                  class="secondary-action chip-map-action"
+                  :to="chipMapRouteFor(device)"
+                >
+                  <el-icon aria-hidden="true"><Cpu /></el-icon>
+                  <span>芯片图谱</span>
+                </router-link>
                 <button
                   type="button"
                   class="secondary-action copy-link-action"
@@ -356,7 +394,13 @@ function onChipImageError(id) {
         </section>
 
         <section v-if="relatedChips.length" class="detail-section" aria-labelledby="detail-chips">
-          <h2 id="detail-chips">关联芯片</h2>
+          <div class="section-head-with-link">
+            <h2 id="detail-chips">关联芯片</h2>
+            <router-link class="chip-map-link" :to="chipMapRouteFor(relatedChips[0])">
+              <span>在芯片图谱中查看</span>
+              <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+            </router-link>
+          </div>
           <ul class="chip-grid">
             <li v-for="chip in relatedChips" :key="chip.id">
               <router-link class="chip-card" :to="`/device/${encodeURIComponent(chip.slug)}`">
@@ -648,8 +692,36 @@ function onChipImageError(id) {
   max-width: 18rem;
 }
 
-.hero-actions button {
+.hero-actions button,
+.hero-actions .chip-map-action {
   min-height: 3rem;
+  text-decoration: none;
+}
+
+.section-head-with-link {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+.section-head-with-link h2 {
+  margin: 0;
+}
+
+.chip-map-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--alg-accent-ink, #c8102e);
+  text-decoration: none;
+}
+
+.chip-map-link:hover {
+  text-decoration: underline;
 }
 
 .clear-recent-btn {
@@ -920,6 +992,10 @@ function onChipImageError(id) {
   .clear-recent-btn:hover {
     color: var(--color-primary-ink);
   }
+}
+
+.primary-action.is-category-locked {
+  opacity: 0.72;
 }
 
 @media (prefers-reduced-motion: reduce) {

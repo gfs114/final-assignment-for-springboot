@@ -1,8 +1,6 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import '@fontsource-variable/jetbrains-mono'
-import gsap from 'gsap'
-import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,7 +9,9 @@ import {
   Headset,
   Iphone,
   Monitor,
-  Platform
+  Platform,
+  VideoPause,
+  VideoPlay
 } from '@element-plus/icons-vue'
 import { getCategoryStats, getHotDevices, pageDevices } from '../../api/device.js'
 import { getBrandTree } from '../../api/brand.js'
@@ -19,9 +19,8 @@ import { pageArticles } from '../../api/article.js'
 import ContentRail from '../../components/layout/ContentRail.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import HeroLabCanvas from '../../components/home/HeroLabCanvas.vue'
-import QuickCompareStrip from '../../components/home/QuickCompareStrip.vue'
-import { addToCompare, isInCompare, removeFromCompare } from '../../utils/compare.js'
-import { theme } from '../../utils/theme.js'
+import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
+import { headerJourneyTone, theme } from '../../utils/theme.js'
 import {
   ARTICLE_CATEGORY_MAP,
   CATEGORY_LIST,
@@ -31,8 +30,10 @@ import {
   normalizeAssetUrl
 } from '../../utils/format.js'
 
-gsap.registerPlugin(ScrollTrigger)
-
+const props = defineProps({ withJourney: Boolean, seamlessJourney: Boolean })
+const DeviceJourney = defineAsyncComponent(() => import('../../components/home/DeviceJourney.vue'))
+const DeviceJourneySeamless = defineAsyncComponent(() => import('../../components/home/DeviceJourneySeamless.vue'))
+const seamlessJourneyRef = ref(null)
 const HERO_INTERVAL_MS = 6000
 const CATEGORY_ICON_MAP = {
   phones: Iphone,
@@ -45,16 +46,29 @@ const CATEGORY_ICON_MAP = {
 }
 
 const pageRef = ref(null)
+const billboardRef = ref(null)
+const heroVisible = ref(false)
+const journeyAvailable = ref(false)
+const heroFocused = ref(false)
+const heroPaused = ref(false)
+const keepLatestHero = ref(false)
+let heroObserver = null
 const heroCopyRef = ref(null)
 const heroStageRef = ref(null)
 const heroStageFrameRef = ref(null)
 
 const stats = ref([])
 const brandTree = ref([])
-const hotDevices = ref([])
-const latestDevices = ref([])
+const categoryHotMap = ref({})
+const hotDevices = computed(() => categoryHotMap.value.all || [])
+const latestPool = ref([])
 const featuredArticles = ref([])
-const loading = ref(true)
+const pending = reactive({ stats: true, brands: true, latest: true, articles: true })
+const latestDevices = computed(() => {
+  const hotIds = new Set(hotDevices.value.map(item => item.id))
+  const distinct = latestPool.value.filter(item => !hotIds.has(item.id))
+  return (distinct.length >= 4 ? distinct : latestPool.value).slice(0, 8)
+})
 
 const heroIndex = ref(0)
 const slideDirection = ref(1)
@@ -67,27 +81,35 @@ const failedRankImages = ref(new Set())
 const isCopyHovered = ref(false)
 const isStageHovered = ref(false)
 const isDocHidden = ref(typeof document !== 'undefined' && document.visibilityState === 'hidden')
-const reducedMotion = ref(false)
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+const desktopQuery = window.matchMedia('(min-width: 768px)')
+const reducedMotion = ref(reducedMotionQuery.matches)
+const desktop = ref(desktopQuery.matches)
+const desktopMotion = computed(() => desktop.value && !reducedMotion.value)
+// 无缝融合模式启用时由 3D 一镜到底接管首屏，隐藏旧版轮播避免双 WebGL 并存。
+const seamlessActive = computed(() => props.seamlessJourney && journeyAvailable.value)
+// 原首页独立启用轮播背景，测试页复用漫游的 WebGL 检测结果。
+const heroMotion = computed(() => desktopMotion.value && !seamlessActive.value && (!props.withJourney || journeyAvailable.value))
+const heroActive = computed(() => heroVisible.value && !isDocHidden.value)
 const cycleKey = ref(0)
 
 // 热门榜单按品类筛选状态与前端缓存（复用后端 /api/devices/hot?category=...）
 const activeHotCategory = ref('all')
-const hotLoading = ref(false)
-const hotFailed = ref(false)
-const allHotLoaded = ref(false)
-const categoryHotMap = ref({})
-let hotRequestSeq = 0
-
+const hotPending = reactive(new Set())
+const hotErrors = reactive(new Set())
+const hotLoading = computed(() => hotPending.has(activeHotCategory.value))
+const hotFailed = computed(() => hotErrors.has(activeHotCategory.value))
 const brandPaused = ref(false)
 
-const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 const finePointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)')
 
 let heroTimer = null
 let slideStartedAt = 0
 let remainingMs = HERO_INTERVAL_MS
 let gsapCtx = null
-let gsapMm = null
+let gsap = null
+let slideMotion = null
+let motionRequest = 0
 let heroIntroPlayed = false
 let quickTiltX = null
 let quickTiltY = null
@@ -108,18 +130,18 @@ const totalDeviceCount = computed(() => orderedStats.value.reduce(
 ))
 
 const heroSlides = computed(() => {
-  const source = hotDevices.value.length ? hotDevices.value : latestDevices.value
+  const source = !keepLatestHero.value && hotDevices.value.length ? hotDevices.value : latestPool.value
   const withImage = source.filter((item) => Boolean(item.image))
   const list = withImage.length ? withImage : source
   return list.slice(0, 4)
 })
 
-// 鼠标悬停在左侧标题/参数区或右侧产品展示卡时暂停，移开后继续；标签页隐藏或系统要求减少动效时也不轮播。
+const heroLoading = computed(() => !heroSlides.value.length && (pending.latest || hotPending.has('all')))
+
+// 聚焦时锁定当前机型，避免按下回车前目标已切换。离开首屏后保留剩余轮播时间。
 const autoPaused = computed(() => (
-  isCopyHovered.value
-  || isStageHovered.value
-  || isDocHidden.value
-  || reducedMotion.value
+  isCopyHovered.value || isStageHovered.value || heroFocused.value || heroPaused.value
+  || !heroActive.value || reducedMotion.value
 ))
 
 const canAutoPlay = computed(() => heroSlides.value.length > 1 && !autoPaused.value)
@@ -150,20 +172,28 @@ const displayedHotItems = computed(() => {
     const heroIds = new Set(heroSlides.value.map((item) => item.id))
     const rankedAll = hotDevices.value.map((device, index) => ({
       device,
-      rank: index + 1
+      rank: device.realHeat === true ? index + 1 : null
     }))
     const nonHero = rankedAll.filter((entry) => !heroIds.has(entry.device.id))
-    const selected = nonHero.length >= 4 ? nonHero : rankedAll
+    // 热度仅覆盖轮播机型时保留这些机型，避免整个榜单只剩补位项。
+    const hideAllRanks = rankedAll[0]?.rank && !nonHero[0]?.rank
+    const selected = nonHero.length >= 4 && !hideAllRanks ? nonHero : rankedAll
     return selected.slice(0, 7)
   }
 
   const list = categoryHotMap.value[activeHotCategory.value] || []
   return list.slice(0, 7).map((device, index) => ({
     device,
-    rank: index + 1
+    rank: device.realHeat === true ? index + 1 : null
   }))
 })
 
+// 仅真实热度项保留接口中的名次，去除轮播重复项后也不重新编号。
+const hotTitle = computed(() => {
+  const entries = displayedHotItems.value
+  if (!entries.length || entries.every(entry => entry.rank)) return '热门榜单'
+  return entries.some(entry => entry.rank) ? '热门与近期发布' : '近期发布'
+})
 const hotLeadEntry = computed(() => displayedHotItems.value[0] || null)
 const hotRestEntries = computed(() => displayedHotItems.value.slice(1, 7))
 const hotLeadSpecs = computed(() => {
@@ -180,9 +210,6 @@ const hotMorePath = computed(() => (
     ? '/devices'
     : `/category/${encodeURIComponent(activeHotCategory.value)}`
 ))
-
-// 合并热榜和最新机型，为同品类对比提供候选设备。
-const comparePool = computed(() => [...hotDevices.value, ...latestDevices.value])
 
 const logoBrands = computed(() => {
   const list = []
@@ -231,6 +258,7 @@ function scheduleHeroTimer(delay = remainingMs) {
   remainingMs = ms
   heroTimer = window.setTimeout(() => {
     heroTimer = null
+    if (!canAutoPlay.value) return
     remainingMs = HERO_INTERVAL_MS
     selectHero(heroIndex.value + 1, false)
     cycleKey.value += 1
@@ -248,12 +276,60 @@ function selectHero(index, announce = true) {
     heroIndex.value = next
   }
   if (announce) {
+    preserveHeroSource()
     const item = heroSlides.value[next]
     heroStatus.value = `第 ${next + 1} 项，共 ${total} 项：${item.name}`
     remainingMs = HERO_INTERVAL_MS
     cycleKey.value += 1
     scheduleHeroTimer(HERO_INTERVAL_MS)
   }
+}
+
+// 最新机型先返回时，一旦用户开始操作，就不让迟到的全站榜替换当前展台。
+function preserveHeroSource() {
+  if (!hotDevices.value.length && activeHero.value) keepLatestHero.value = true
+}
+
+function onHeroFocus() {
+  heroFocused.value = true
+  preserveHeroSource()
+}
+
+function toggleHeroPause() {
+  heroPaused.value = !heroPaused.value
+  // 用户明确选择继续时无需先移走焦点，下次移入其他控件仍会自动暂停。
+  if (!heroPaused.value) heroFocused.value = false
+}
+
+function onHeroBlur(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) heroFocused.value = false
+}
+
+function moveSelection(event, selector, select) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  const buttons = Array.from(event.currentTarget.querySelectorAll(selector))
+  const current = buttons.indexOf(event.target)
+  if (current < 0) return
+  const last = buttons.length - 1
+  const targets = {
+    ArrowLeft: current === 0 ? last : current - 1,
+    ArrowRight: current === last ? 0 : current + 1,
+    Home: 0,
+    End: last
+  }
+  if (!Object.hasOwn(targets, event.key)) return
+  event.preventDefault()
+  const index = targets[event.key]
+  buttons[index].focus()
+  select(index)
+}
+
+function moveHotTab(index) {
+  selectHotCategory(hotCategoryTabs.value[index].value)
+}
+
+function onDesktopChange(event) {
+  desktop.value = event.matches
 }
 
 function onVisibilityChange() {
@@ -266,7 +342,7 @@ function onReducedMotionChange(event) {
 
 // 仅在支持精细指针且允许动效时启用跟随指针的倾斜效果。
 function onStagePointerMove(event) {
-  if (reducedMotion.value || !finePointerQuery.matches || !heroStageRef.value) return
+  if (!quickTiltX || !quickTiltY || !finePointerQuery.matches || !heroStageRef.value) return
   const rect = heroStageRef.value.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return
   const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1
@@ -280,30 +356,19 @@ function onStagePointerLeave() {
   quickTiltY?.(0)
 }
 
+// 每个品类只允许一个在途请求，迟到的响应只能更新自己的列表与加载状态。
 async function selectHotCategory(category) {
-  if (activeHotCategory.value === category && !hotFailed.value) return
-  const seq = ++hotRequestSeq
-  hotLoading.value = false
-  hotFailed.value = false
   activeHotCategory.value = category
-  if (category === 'all' ? allHotLoaded.value : categoryHotMap.value[category]) return
-
-  hotLoading.value = true
+  if (hotPending.has(category) || categoryHotMap.value[category]) return
+  hotPending.add(category)
+  hotErrors.delete(category)
   try {
     const list = await getHotDevices(category === 'all' ? { limit: 12 } : { category, limit: 7 })
-    if (seq !== hotRequestSeq) return
-    if (category === 'all') {
-      hotDevices.value = list || []
-      allHotLoaded.value = true
-    } else {
-      categoryHotMap.value = { ...categoryHotMap.value, [category]: list || [] }
-    }
+    categoryHotMap.value[category] = list || []
   } catch {
-    // 只缓存成功响应。失败时允许原地重试，切走后也不会留下空榜缓存。
-    if (seq === hotRequestSeq) hotFailed.value = true
-  } finally {
-    if (seq === hotRequestSeq) hotLoading.value = false
+    hotErrors.add(category)
   }
+  hotPending.delete(category)
 }
 
 function toggleHeroCompare() {
@@ -312,16 +377,24 @@ function toggleHeroCompare() {
   else addToCompare(activeHero.value)
 }
 
+function compareButtonTitle(device) {
+  if (!device || isInCompare(device.id)) return undefined
+  return isCompareCategoryLocked(device.category)
+    ? `当前对比栏已锁定【${compareCategoryLabel.value}】，参数对比仅支持同品类设备`
+    : undefined
+}
+
 function toggleDeviceCompare(device) {
   if (!device?.id) return
   if (isInCompare(device.id)) removeFromCompare(device.id)
   else addToCompare(device)
 }
 
-function onHeroImageError(id) {
-  const next = new Set(heroImageFailed.value)
-  next.add(id)
-  heroImageFailed.value = next
+function onHeroImageError(event) {
+  // 快速切换时，旧图片的失败事件不能把新机型标成加载失败。
+  const image = event.currentTarget
+  if (!image.isConnected || image.dataset.deviceId !== String(activeHero.value?.id)) return
+  heroImageFailed.value.add(activeHero.value.id)
 }
 
 function onRankImageError(id) {
@@ -342,70 +415,90 @@ function onCoverError(id) {
   failedCovers.value = next
 }
 
-function setupGsapMotion() {
-  if (!pageRef.value) return
+function clearMotion() {
+  motionRequest++
+  slideMotion?.revert()
+  slideMotion = null
   gsapCtx?.revert()
-  gsapMm?.revert()
+  gsapCtx = null
+  quickTiltX = null
+  quickTiltY = null
+}
 
-  gsapMm = gsap.matchMedia()
-  gsapMm.add('(prefers-reduced-motion: no-preference)', () => {
-    gsapCtx = gsap.context(() => {
-      if (heroStageFrameRef.value) {
-        quickTiltX = gsap.quickTo(heroStageFrameRef.value, 'rotateX', {
-          duration: 0.35,
-          ease: 'power2.out'
-        })
-        quickTiltY = gsap.quickTo(heroStageFrameRef.value, 'rotateY', {
-          duration: 0.35,
-          ease: 'power2.out'
-        })
-      }
-
-      if (!heroIntroPlayed) {
-        heroIntroPlayed = true
-        const heroEls = pageRef.value.querySelectorAll('[data-hero-stagger]')
-        if (heroEls.length) {
-          gsap.from(heroEls, {
-            opacity: 0,
-            y: 18,
-            duration: 0.68,
-            stagger: 0.075,
-            ease: 'expo.out',
-            clearProps: 'transform,opacity'
-          })
-        }
-      }
-
-      const revealSections = pageRef.value.querySelectorAll('[data-lab-reveal]')
-      revealSections.forEach((section) => {
-        gsap.fromTo(
-          section,
-          { opacity: 0.72, y: 18 },
-          {
-            opacity: 1,
-            y: 0,
-            duration: 0.48,
-            ease: 'power2.out',
-            immediateRender: false,
-            clearProps: 'transform,opacity',
-            scrollTrigger: {
-              trigger: section,
-              start: 'top 92%',
-              once: true
-            }
-          }
-        )
+// 先呈现可操作的内容，再按需加载桌面动效。过期的模块回调不得操作离开的页面。
+async function setupGsapMotion() {
+  clearMotion()
+  if (!desktopMotion.value || !heroActive.value || !activeHero.value) return
+  const request = motionRequest
+  const started = performance.now()
+  try {
+    const [core, plugin] = await Promise.all([import('gsap'), import('gsap/ScrollTrigger')])
+    if (request !== motionRequest || !pageRef.value) return
+    gsap = core.default
+    gsap.registerPlugin(plugin.ScrollTrigger)
+  } catch {
+    return
+  }
+  gsapCtx = gsap.context(() => {
+    if (heroStageFrameRef.value) {
+      quickTiltX = gsap.quickTo(heroStageFrameRef.value, 'rotateX', {
+        duration: 0.35,
+        ease: 'power2.out'
       })
-    }, pageRef.value)
-  })
+      quickTiltY = gsap.quickTo(heroStageFrameRef.value, 'rotateY', {
+        duration: 0.35,
+        ease: 'power2.out'
+      })
+    }
+
+    if (!heroIntroPlayed && performance.now() - started < 150 && !heroFocused.value) {
+      const heroEls = pageRef.value.querySelectorAll('[data-hero-stagger]')
+      if (heroEls.length) {
+        gsap.from(heroEls, {
+          opacity: 0,
+          y: 18,
+          duration: 0.68,
+          stagger: 0.075,
+          ease: 'expo.out',
+          clearProps: 'transform,opacity'
+        })
+      }
+    }
+
+    const revealSections = pageRef.value.querySelectorAll('[data-lab-reveal]')
+    revealSections.forEach((section) => {
+      gsap.fromTo(
+        section,
+        { opacity: 0.72, y: 18 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.48,
+          ease: 'power2.out',
+          immediateRender: false,
+          clearProps: 'transform,opacity',
+          scrollTrigger: {
+            trigger: section,
+            start: 'top 92%',
+            once: true
+          }
+        }
+      )
+    })
+  }, pageRef.value)
+  heroIntroPlayed = true
 }
 
 // 快速切换时先取消上一段动画，避免多次写入同一元素的位移。
 function animateHeroSlideTransition() {
-  if (reducedMotion.value || !heroIntroPlayed) return
+  if (!gsapCtx || !heroActive.value || !desktopMotion.value) return
+  slideMotion?.revert()
+  slideMotion = gsap.context(animateCurrentSlide, pageRef.value)
+}
+
+function animateCurrentSlide() {
   const dir = slideDirection.value >= 0 ? 1 : -1
   if (heroCopyRef.value) {
-    gsap.killTweensOf(heroCopyRef.value)
     gsap.fromTo(
       heroCopyRef.value,
       { opacity: 0.15, x: dir * 18 },
@@ -419,7 +512,6 @@ function animateHeroSlideTransition() {
     )
   }
   if (heroStageFrameRef.value) {
-    gsap.killTweensOf(heroStageFrameRef.value)
     gsap.fromTo(
       heroStageFrameRef.value,
       { opacity: 0.2, x: dir * 24, scale: 0.97 },
@@ -445,83 +537,106 @@ watch(canAutoPlay, (playing) => {
   }
 })
 
-watch(() => heroSlides.value.length, (length) => {
+watch(() => heroSlides.value.map(item => item.id).join(','), () => {
+  const length = heroSlides.value.length
+  if (heroIndex.value >= length) heroIndex.value = 0
+  heroStatus.value = ''
   if (length <= 1) {
     clearHeroTimer()
     remainingMs = HERO_INTERVAL_MS
     return
   }
-  if (heroIndex.value >= length) heroIndex.value = 0
   remainingMs = HERO_INTERVAL_MS
   cycleKey.value += 1
   if (canAutoPlay.value) scheduleHeroTimer(HERO_INTERVAL_MS)
 })
 
-watch(heroIndex, async () => {
-  await nextTick()
-  animateHeroSlideTransition()
-})
+watch(heroIndex, animateHeroSlideTransition, { flush: 'post' })
+watch([desktopMotion, heroActive, () => Boolean(activeHero.value)], () => {
+  if (!desktopMotion.value || !activeHero.value) clearMotion()
+  else if (heroActive.value && !gsapCtx) setupGsapMotion()
+  else if (!heroActive.value && !gsapCtx) motionRequest++
+}, { flush: 'post' })
 
-onMounted(async () => {
-  reducedMotion.value = reducedMotionQuery.matches
+// 分区独立结束加载，一个慢接口不阻塞其他区域。请求失败由统一拦截器提示。
+async function loadSection(key, request, target) {
+  try {
+    const data = await request
+    target.value = Array.isArray(data) ? data : data?.records || []
+  } catch {
+    target.value = []
+  }
+  pending[key] = false
+}
+
+onMounted(() => {
   reducedMotionQuery.addEventListener('change', onReducedMotionChange)
+  desktopQuery.addEventListener('change', onDesktopChange)
   document.addEventListener('visibilitychange', onVisibilityChange)
-
-  const [statsResult, brandsResult, hotResult, latestResult, articlesResult] = await Promise.allSettled([
-    getCategoryStats(),
-    getBrandTree(),
-    getHotDevices({ limit: 12 }),
-    pageDevices({ pageNum: 1, pageSize: 16, orderBy: 'released', isAsc: false }),
-    pageArticles({ pageNum: 1, pageSize: 3 })
-  ])
-
-  if (statsResult.status === 'fulfilled') stats.value = statsResult.value || []
-  if (brandsResult.status === 'fulfilled') brandTree.value = brandsResult.value || []
-  if (hotResult.status === 'fulfilled') {
-    hotDevices.value = hotResult.value || []
-    allHotLoaded.value = true
-  } else if (activeHotCategory.value === 'all' && !hotLoading.value && !allHotLoaded.value) {
-    hotFailed.value = true
-  }
-  if (latestResult.status === 'fulfilled') {
-    const pool = latestResult.value?.records || []
-    const hotIds = new Set(hotDevices.value.map((item) => item.id))
-    const distinct = pool.filter((item) => !hotIds.has(item.id))
-    latestDevices.value = (distinct.length >= 4 ? distinct : pool).slice(0, 8)
-  }
-  if (articlesResult.status === 'fulfilled') {
-    featuredArticles.value = articlesResult.value?.records || []
+  heroObserver = new IntersectionObserver(([entry]) => {
+    heroVisible.value = entry.isIntersecting
+  })
+  if (billboardRef.value) {
+    heroObserver.observe(billboardRef.value)
   }
 
-  loading.value = false
-  await nextTick()
-  setupGsapMotion()
+  selectHotCategory('all')
+  loadSection('stats', getCategoryStats(), stats)
+  loadSection('brands', getBrandTree(), brandTree)
+  loadSection('latest', pageDevices({ pageNum: 1, pageSize: 16, orderBy: 'released', isAsc: false }), latestPool)
+  loadSection('articles', pageArticles({ pageNum: 1, pageSize: 3 }), featuredArticles)
 })
+
+function onSeamlessStageTone({ active, dark }) {
+  headerJourneyTone.value = active ? (dark ? 'dark' : 'light') : ''
+}
+
+function replaySeamlessJourney() {
+  seamlessJourneyRef.value?.replay?.()
+}
 
 onBeforeUnmount(() => {
+  headerJourneyTone.value = ''
   clearHeroTimer()
+  heroObserver?.disconnect()
   reducedMotionQuery.removeEventListener('change', onReducedMotionChange)
+  desktopQuery.removeEventListener('change', onDesktopChange)
   document.removeEventListener('visibilitychange', onVisibilityChange)
-  gsapCtx?.revert()
-  gsapMm?.revert()
-  quickTiltX = null
-  quickTiltY = null
+  clearMotion()
 })
 </script>
 
 <template>
   <div ref="pageRef" class="home-page home-lab-theme" :class="{ 'is-dark': theme === 'dark' }">
+    <DeviceJourney v-if="withJourney" :motion="!reducedMotion" :desktop="desktop" @available="journeyAvailable = $event" />
+    <DeviceJourneySeamless
+      v-if="seamlessJourney"
+      ref="seamlessJourneyRef"
+      :motion="!reducedMotion"
+      :desktop="desktop"
+      :dark-mode="theme === 'dark'"
+      :stats="orderedStats"
+      :total-count="totalDeviceCount"
+      @available="journeyAvailable = $event"
+      @stage-tone="onSeamlessStageTone"
+    />
     <section
+      v-if="!seamlessActive"
+      ref="billboardRef"
+      tabindex="-1"
       class="billboard"
-      aria-roledescription="carousel"
+      @focusin="onHeroFocus"
+      @focusout="onHeroBlur"
+      @pointerdown="preserveHeroSource"
+      aria-roledescription="轮播"
       aria-label="主推旗舰机型"
     >
-      <HeroLabCanvas :active-index="heroIndex" />
+      <HeroLabCanvas :active-index="heroIndex" :enabled="heroMotion" :active="heroActive && !!activeHero" />
       <div class="billboard-grain" aria-hidden="true"></div>
       <div class="billboard-guides" aria-hidden="true"></div>
 
       <div class="billboard-inner">
-        <div v-if="loading" class="billboard-skeleton" aria-hidden="true"></div>
+        <div v-if="heroLoading" class="billboard-skeleton" aria-hidden="true"></div>
 
         <template v-else-if="activeHero">
           <div class="billboard-grid">
@@ -585,8 +700,7 @@ onBeforeUnmount(() => {
                 <router-link
                   class="billboard-stage"
                   :to="heroDetailPath"
-                  tabindex="-1"
-                  aria-hidden="true"
+                  :aria-label="activeHero.name + '完整参数'"
                 >
                   <span class="stage-corner corner-tl" aria-hidden="true"></span>
                   <span class="stage-corner corner-tr" aria-hidden="true"></span>
@@ -601,10 +715,11 @@ onBeforeUnmount(() => {
                     <img
                       v-if="heroImageUrl && !heroImageFailed.has(activeHero.id)"
                       :key="activeHero.id"
+                      :data-device-id="activeHero.id"
                       class="lab-specimen-img hero-specimen-img"
                       :src="heroImageUrl"
                       :alt="activeHero.name"
-                      @error="onHeroImageError(activeHero.id)"
+                      @error="onHeroImageError"
                     >
                     <span v-else class="stage-fallback">{{ activeHero.name }}</span>
                   </div>
@@ -619,7 +734,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="heroSlides.length > 1" class="billboard-dock" data-hero-stagger>
-            <nav class="dock-tabs" aria-label="切换主推机型">
+            <nav class="dock-tabs" aria-label="切换主推机型" @keydown="moveSelection($event, '.dock-tab', selectHero)">
               <button
                 v-for="(slide, index) in heroSlides"
                 :key="slide.id"
@@ -642,6 +757,15 @@ onBeforeUnmount(() => {
             </nav>
 
             <div class="billboard-arrows">
+              <button
+                v-if="!reducedMotion"
+                type="button"
+                class="hero-arrow"
+                :aria-label="heroPaused ? '继续轮播' : '暂停轮播'"
+                @click="toggleHeroPause"
+              >
+                <el-icon aria-hidden="true"><VideoPlay v-if="heroPaused" /><VideoPause v-else /></el-icon>
+              </button>
               <button
                 type="button"
                 class="hero-arrow"
@@ -672,8 +796,14 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="page-container home-shelves">
-      <section class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
+    <div class="page-container home-shelves" :class="{ 'is-seamless-follow': seamlessActive }">
+      <div v-if="seamlessActive" class="seamless-replay-bar">
+        <button type="button" class="seamless-replay-btn" @click="replaySeamlessJourney">
+          重播 3D 一镜到底漫游 ▷
+        </button>
+      </div>
+
+      <section v-if="!seamlessActive" class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
         <div class="section-header">
           <div class="section-heading-group">
             <h2 id="home-categories">按品类探索</h2>
@@ -682,7 +812,7 @@ onBeforeUnmount(() => {
           <router-link to="/devices">全部机型</router-link>
         </div>
 
-        <div v-if="loading" class="category-ruler" aria-hidden="true">
+        <div v-if="pending.stats" class="category-ruler" aria-hidden="true">
           <div v-for="n in 7" :key="n" class="skeleton-block skeleton-ruler"></div>
         </div>
 
@@ -704,16 +834,19 @@ onBeforeUnmount(() => {
       <section class="home-section hot-board-section" aria-labelledby="home-hot" data-lab-reveal>
         <div class="section-header hot-board-header">
           <div class="section-heading-group">
-            <h2 id="home-hot">热门榜单</h2>
+            <h2 id="home-hot">{{ hotTitle }}</h2>
           </div>
 
           <div class="hot-header-right">
-            <div class="hot-tabs" role="tablist" aria-label="按品类筛选热门榜单">
+            <div class="hot-tabs" role="tablist" aria-label="按品类筛选设备" @keydown="moveSelection($event, '.hot-tab', moveHotTab)">
               <button
                 v-for="tab in hotCategoryTabs"
                 :key="tab.value"
                 type="button"
                 role="tab"
+                :id="'hot-tab-' + tab.value"
+                :tabindex="activeHotCategory === tab.value ? 0 : -1"
+                aria-controls="hot-results"
                 class="hot-tab"
                 :aria-selected="activeHotCategory === tab.value"
                 :class="{ active: activeHotCategory === tab.value }"
@@ -726,128 +859,128 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="loading || hotLoading" class="hot-board-grid" aria-hidden="true">
-          <div class="skeleton-block skeleton-hot-lead"></div>
-          <div class="hot-sub-grid">
-            <div v-for="n in 6" :key="n" class="skeleton-block skeleton-hot-item"></div>
+        <div id="hot-results" role="tabpanel" :aria-labelledby="'hot-tab-' + activeHotCategory" :aria-busy="hotLoading">
+          <div v-if="hotLoading" class="hot-board-grid" aria-hidden="true">
+            <div class="skeleton-block skeleton-hot-lead"></div>
+            <div class="hot-sub-grid">
+              <div v-for="n in 6" :key="n" class="skeleton-block skeleton-hot-item"></div>
+            </div>
           </div>
-        </div>
 
-        <p v-else-if="hotFailed" class="empty-text">
-          热门设备加载失败
-          <button type="button" @click="selectHotCategory(activeHotCategory)">重新加载</button>
-        </p>
-        <div v-else-if="hotLeadEntry" class="hot-board-grid">
-          <article class="hot-lead-card">
-            <div class="hot-lead-head">
-              <span class="rank-pill">NO.{{ padTwo(hotLeadEntry.rank) }}</span>
-              <span class="hot-lead-cat">{{ CATEGORY_MAP[hotLeadEntry.device.category] || '热门设备' }}</span>
-            </div>
-
-            <router-link class="hot-lead-media" :to="deviceDetailPath(hotLeadEntry.device)">
-              <img
-                v-if="hotLeadEntry.device.image && !failedRankImages.has(hotLeadEntry.device.id)"
-                class="lab-specimen-img"
-                :src="normalizeAssetUrl(hotLeadEntry.device.image)"
-                :alt="hotLeadEntry.device.name"
-                loading="lazy"
-                @error="onRankImageError(hotLeadEntry.device.id)"
-              >
-              <span v-else class="media-fallback">暂无图片</span>
-            </router-link>
-
-            <div class="hot-lead-body">
-              <div class="hot-lead-meta">
-                <span>{{ hotLeadEntry.device.brand }}</span>
-                <span v-if="hotLeadEntry.device.released">{{ hotLeadEntry.device.released }}</span>
+          <p v-else-if="hotFailed" class="empty-text">
+            热门设备加载失败
+            <button type="button" @click="selectHotCategory(activeHotCategory)">重新加载</button>
+          </p>
+          <div v-else-if="hotLeadEntry" class="hot-board-grid">
+            <article class="hot-lead-card">
+              <div class="hot-lead-head">
+                <span class="rank-pill">{{ hotLeadEntry.rank ? 'NO.' + padTwo(hotLeadEntry.rank) : '近期发布' }}</span>
+                <span class="hot-lead-cat">{{ CATEGORY_MAP[hotLeadEntry.device.category] || '设备' }}</span>
               </div>
-              <h3 class="hot-lead-title">
-                <router-link :to="deviceDetailPath(hotLeadEntry.device)">
-                  {{ hotLeadEntry.device.name }}
-                </router-link>
-              </h3>
-              <p v-if="hotLeadEntry.device.summary" class="hot-lead-summary">
-                {{ hotLeadEntry.device.summary }}
-              </p>
 
-              <dl v-if="hotLeadSpecs.length" class="hot-lead-specs">
-                <div v-for="spec in hotLeadSpecs" :key="spec.key">
-                  <dt>{{ spec.key }}</dt>
-                  <dd :title="spec.value">{{ spec.value }}</dd>
-                </div>
-              </dl>
-
-              <div class="hot-lead-foot">
-                <strong class="hot-lead-price">
-                  {{ formatPrice(hotLeadEntry.device.price, hotLeadEntry.device.priceValue) }}
-                </strong>
-                <div class="hot-lead-actions">
-                  <button
-                    type="button"
-                    class="rank-compare-btn"
-                    :class="{ active: isInCompare(hotLeadEntry.device.id) }"
-                    :aria-pressed="isInCompare(hotLeadEntry.device.id)"
-                    @click="toggleDeviceCompare(hotLeadEntry.device)"
-                  >
-                    {{ isInCompare(hotLeadEntry.device.id) ? '已加对比' : '加入对比' }}
-                  </button>
-                  <router-link class="rank-detail-link" :to="deviceDetailPath(hotLeadEntry.device)">
-                    详情
-                  </router-link>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <ol v-if="hotRestEntries.length" class="hot-sub-grid">
-            <li v-for="entry in hotRestEntries" :key="entry.device.id" class="hot-sub-card">
-              <span class="sub-rank-num" aria-hidden="true">{{ padTwo(entry.rank) }}</span>
-
-              <router-link
-                class="sub-thumb"
-                :to="deviceDetailPath(entry.device)"
-                tabindex="-1"
-                aria-hidden="true"
-              >
+              <router-link class="hot-lead-media" :to="deviceDetailPath(hotLeadEntry.device)">
                 <img
-                  v-if="entry.device.image && !failedRankImages.has(entry.device.id)"
+                  v-if="hotLeadEntry.device.image && !failedRankImages.has(hotLeadEntry.device.id)"
                   class="lab-specimen-img"
-                  :src="normalizeAssetUrl(entry.device.image)"
-                  :alt="entry.device.name"
+                  :src="normalizeAssetUrl(hotLeadEntry.device.image)"
+                  :alt="hotLeadEntry.device.name"
                   loading="lazy"
-                  @error="onRankImageError(entry.device.id)"
+                  @error="onRankImageError(hotLeadEntry.device.id)"
                 >
-                <span v-else class="media-fallback">暂无</span>
+                <span v-else class="media-fallback">暂无图片</span>
               </router-link>
 
-              <div class="sub-info">
-                <span class="sub-brand">{{ entry.device.brand }}</span>
-                <h3 class="sub-name">
-                  <router-link :to="deviceDetailPath(entry.device)">{{ entry.device.name }}</router-link>
+              <div class="hot-lead-body">
+                <div class="hot-lead-meta">
+                  <span>{{ hotLeadEntry.device.brand }}</span>
+                  <span v-if="hotLeadEntry.device.released">{{ hotLeadEntry.device.released }}</span>
+                </div>
+                <h3 class="hot-lead-title">
+                  <router-link :to="deviceDetailPath(hotLeadEntry.device)">
+                    {{ hotLeadEntry.device.name }}
+                  </router-link>
                 </h3>
-                <div class="sub-bottom">
-                  <span class="sub-price">{{ formatPrice(entry.device.price, entry.device.priceValue) }}</span>
-                  <button
-                    type="button"
-                    class="sub-compare-btn"
-                    :class="{ active: isInCompare(entry.device.id) }"
-                    :aria-pressed="isInCompare(entry.device.id)"
-                    @click="toggleDeviceCompare(entry.device)"
-                  >
-                    {{ isInCompare(entry.device.id) ? '已选' : '对比' }}
-                  </button>
+                <p v-if="hotLeadEntry.device.summary" class="hot-lead-summary">
+                  {{ hotLeadEntry.device.summary }}
+                </p>
+
+                <dl v-if="hotLeadSpecs.length" class="hot-lead-specs">
+                  <div v-for="spec in hotLeadSpecs" :key="spec.key">
+                    <dt>{{ spec.key }}</dt>
+                    <dd :title="spec.value">{{ spec.value }}</dd>
+                  </div>
+                </dl>
+
+                <div class="hot-lead-foot">
+                  <strong class="hot-lead-price">
+                    {{ formatPrice(hotLeadEntry.device.price, hotLeadEntry.device.priceValue) }}
+                  </strong>
+                  <div class="hot-lead-actions">
+                    <button
+                      type="button"
+                      class="rank-compare-btn"
+                      :class="{ active: isInCompare(hotLeadEntry.device.id), 'is-category-locked': !isInCompare(hotLeadEntry.device.id) && isCompareCategoryLocked(hotLeadEntry.device.category) }"
+                      :aria-pressed="isInCompare(hotLeadEntry.device.id)"
+                      :title="compareButtonTitle(hotLeadEntry.device)"
+                      @click="toggleDeviceCompare(hotLeadEntry.device)"
+                    >
+                      {{ isInCompare(hotLeadEntry.device.id) ? '已加对比' : '加入对比' }}
+                    </button>
+                    <router-link class="rank-detail-link" :to="deviceDetailPath(hotLeadEntry.device)">
+                      详情
+                    </router-link>
+                  </div>
                 </div>
               </div>
-            </li>
-          </ol>
+            </article>
+
+            <ol v-if="hotRestEntries.length" class="hot-sub-grid">
+              <li v-for="entry in hotRestEntries" :key="entry.device.id" class="hot-sub-card">
+                <span class="sub-rank-num">{{ entry.rank ? padTwo(entry.rank) : '近期' }}</span>
+
+                <router-link
+                  class="sub-thumb"
+                  :to="deviceDetailPath(entry.device)"
+                  tabindex="-1"
+                  aria-hidden="true"
+                >
+                  <img
+                    v-if="entry.device.image && !failedRankImages.has(entry.device.id)"
+                    class="lab-specimen-img"
+                    :src="normalizeAssetUrl(entry.device.image)"
+                    :alt="entry.device.name"
+                    loading="lazy"
+                    @error="onRankImageError(entry.device.id)"
+                  >
+                  <span v-else class="media-fallback">暂无</span>
+                </router-link>
+
+                <div class="sub-info">
+                  <span class="sub-brand">{{ entry.device.brand }}</span>
+                  <h3 class="sub-name">
+                    <router-link :to="deviceDetailPath(entry.device)">{{ entry.device.name }}</router-link>
+                  </h3>
+                  <div class="sub-bottom">
+                    <span class="sub-price">{{ formatPrice(entry.device.price, entry.device.priceValue) }}</span>
+                    <button
+                      type="button"
+                      class="sub-compare-btn"
+                      :class="{ active: isInCompare(entry.device.id), 'is-category-locked': !isInCompare(entry.device.id) && isCompareCategoryLocked(entry.device.category) }"
+                      :aria-pressed="isInCompare(entry.device.id)"
+                      :title="compareButtonTitle(entry.device)"
+                      @click="toggleDeviceCompare(entry.device)"
+                    >
+                      {{ isInCompare(entry.device.id) ? '已选' : '对比' }}
+                    </button>
+                  </div>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <p v-else class="empty-text">当前品类暂无热门设备</p>
         </div>
-
-        <p v-else class="empty-text">当前品类暂无热门设备</p>
       </section>
-
-      <div data-lab-reveal>
-        <QuickCompareStrip :devices="comparePool" :loading="loading" />
-      </div>
 
       <div class="latest-rail-wrap" data-lab-reveal>
         <ContentRail
@@ -857,11 +990,14 @@ onBeforeUnmount(() => {
           more-label="查看全部"
           aria-label="最新机型横向列表"
         >
-          <div v-if="loading" class="rail-list device-rail" aria-hidden="true">
-            <div v-for="n in 5" :key="n" class="skeleton-block skeleton-device"></div>
-          </div>
-          <ul v-else-if="latestDevices.length" class="rail-list device-rail">
-            <DeviceCard v-for="device in latestDevices" :key="device.id" :device="device" />
+          <!-- 保留横向列表节点，让 ContentRail 能持续观察骨架和真实卡片的数量变化。 -->
+          <ul v-if="pending.latest || latestDevices.length" class="rail-list device-rail" :aria-busy="pending.latest">
+            <template v-if="pending.latest">
+              <li v-for="n in 5" :key="n" class="skeleton-block skeleton-device" aria-hidden="true"></li>
+            </template>
+            <template v-else>
+              <DeviceCard v-for="device in latestDevices" :key="device.id" :device="device" />
+            </template>
           </ul>
           <p v-else class="empty-text">暂无设备数据</p>
         </ContentRail>
@@ -887,7 +1023,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="loading" class="brand-fallback-grid" aria-hidden="true">
+        <div v-if="pending.brands" class="brand-fallback-grid" aria-hidden="true">
           <div v-for="n in 8" :key="n" class="skeleton-block skeleton-brand"></div>
         </div>
 
@@ -1002,7 +1138,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section
-        v-if="loading || featuredArticles.length"
+        v-if="pending.articles || featuredArticles.length"
         class="home-section editorial-section"
         aria-labelledby="home-articles"
         data-lab-reveal
@@ -1014,7 +1150,7 @@ onBeforeUnmount(() => {
           <router-link to="/articles">查看全部</router-link>
         </div>
 
-        <div v-if="loading" class="editorial-grid" aria-hidden="true">
+        <div v-if="pending.articles" class="editorial-grid" aria-hidden="true">
           <div class="skeleton-block skeleton-editorial-lead"></div>
           <div class="editorial-side-list">
             <div v-for="n in 2" :key="n" class="skeleton-block skeleton-editorial-side"></div>
@@ -1161,6 +1297,38 @@ onBeforeUnmount(() => {
   filter: contrast(1.03);
 }
 
+.home-shelves.is-seamless-follow {
+  padding-block-start: 1.75rem;
+  scroll-margin-top: calc(var(--header-height) + 1.5rem);
+}
+
+.seamless-replay-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: 0.875rem;
+}
+
+.seamless-replay-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.seamless-replay-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
 /* 首屏轮播 */
 .billboard {
   position: relative;
@@ -1172,6 +1340,11 @@ onBeforeUnmount(() => {
   border-block-end: 1px solid var(--border-subtle);
   background: var(--bg-page);
   overflow: clip;
+}
+
+.journey + .billboard {
+  margin-block-start: 0;
+  padding-block-start: 2rem;
 }
 
 .billboard-grain {
@@ -1311,6 +1484,19 @@ onBeforeUnmount(() => {
 .price-label {
   color: var(--text-muted);
   font-size: var(--text-xs);
+}
+
+/* 价格可能带“起”或显示“暂无报价”，中文沿用正常字距。 */
+.billboard-price,
+.stage-footer-meta,
+.hot-lead-price,
+.sub-price {
+  letter-spacing: normal;
+}
+
+.home-page :is(a, button):focus-visible {
+  outline: 2px solid var(--color-primary-ink);
+  outline-offset: 2px;
 }
 
 .billboard-price {
@@ -1529,7 +1715,7 @@ onBeforeUnmount(() => {
 
 .dock-progress {
   display: block;
-  inline-size: 0;
+  transform-origin: left;
   block-size: 100%;
   background: var(--color-selection);
   animation: hero-dock-fill 6s linear forwards;
@@ -1540,13 +1726,8 @@ onBeforeUnmount(() => {
 }
 
 @keyframes hero-dock-fill {
-  from {
-    inline-size: 0;
-  }
-
-  to {
-    inline-size: 100%;
-  }
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
 .billboard-arrows {
@@ -1932,7 +2113,7 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   font-size: 0.85rem;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: normal;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2097,6 +2278,32 @@ onBeforeUnmount(() => {
 .brand-marquee-wall:focus-within .marquee-track,
 .brand-marquee-wall.is-paused .marquee-track {
   animation-play-state: paused;
+}
+
+/* 键盘进入时把真实品牌链接展开，避免焦点落在被裁切的滚动区或重复副本上。 */
+.brand-marquee-wall:has(:focus-visible) {
+  mask-image: none;
+  overflow: visible;
+}
+
+.brand-marquee-wall:has(:focus-visible) .marquee-row {
+  overflow: visible;
+}
+
+.brand-marquee-wall:has(:focus-visible) .marquee-row .marquee-track {
+  animation: none;
+  inline-size: auto;
+}
+
+.brand-marquee-wall:has(:focus-visible) .marquee-row .marquee-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  inline-size: 100%;
+  padding-inline-end: 0;
+}
+
+.brand-marquee-wall:has(:focus-visible) .marquee-row .marquee-group[aria-hidden] {
+  display: none;
 }
 
 @keyframes lab-marquee {
@@ -2540,6 +2747,12 @@ onBeforeUnmount(() => {
     flex: 1 1 auto;
     justify-content: center;
   }
+}
+
+.rank-compare-btn.is-category-locked,
+.sub-compare-btn.is-category-locked {
+  border-style: dashed;
+  opacity: 0.56;
 }
 
 @media (prefers-reduced-motion: reduce) {

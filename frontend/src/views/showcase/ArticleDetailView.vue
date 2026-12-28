@@ -103,9 +103,8 @@ async function load(id) {
     } else {
       loadFailed.value = true
     }
-  } finally {
-    if (seq === requestSeq) loading.value = false
   }
+  if (seq === requestSeq) loading.value = false
 }
 
 function retry() {

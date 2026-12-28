@@ -1,5 +1,7 @@
 package com.example.backend.config;
 
+import com.example.backend.service.ai.AnthropicMessagesChatModel;
+import com.example.backend.service.ai.OpenAiResponsesChatModel;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -31,14 +33,54 @@ import java.util.concurrent.Executor;
 @Configuration
 public class AiConfig {
 
+    public static final String PROTOCOL_CHAT = "chat";
+    public static final String PROTOCOL_RESPONSES = "responses";
+    public static final String PROTOCOL_ANTHROPIC = "anthropic";
+
     public static final Duration CHAT_TIMEOUT = Duration.ofSeconds(90);
     public static final Duration EMBEDDING_TIMEOUT = Duration.ofSeconds(12);
     public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
+    public static String normalizeProtocol(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return PROTOCOL_CHAT;
+        }
+        String lower = raw.trim().toLowerCase();
+        if (PROTOCOL_RESPONSES.equals(lower) || PROTOCOL_ANTHROPIC.equals(lower)) {
+            return lower;
+        }
+        return PROTOCOL_CHAT;
+    }
+
     @Bean("openAiChatModel")
     public ChatModel openAiChatModel(AiProperties properties) {
         AiProperties.OpenAiConfig cfg = properties.getOpenai();
-        return createOpenAiChatModel(cfg.getBaseUrl(), cfg.getApiKey(), cfg.getModel(), CHAT_TIMEOUT);
+        return createOnlineChatModel(cfg.getApiProtocol(), cfg.getBaseUrl(), cfg.getApiKey(), cfg.getModel(), CHAT_TIMEOUT);
+    }
+
+    /** 按协议类型构造在线对话模型，统一兼容 OpenAI Chat、OpenAI Responses 与 Anthropic Messages。 */
+    public static ChatModel createOnlineChatModel(
+            String protocol, String baseUrl, String apiKey, String model, Duration timeout) {
+        String normalized = normalizeProtocol(protocol);
+        if (PROTOCOL_RESPONSES.equals(normalized)) {
+            return new OpenAiResponsesChatModel(baseUrl, apiKey, model, CONNECT_TIMEOUT, timeout);
+        }
+        if (PROTOCOL_ANTHROPIC.equals(normalized)) {
+            return new AnthropicMessagesChatModel(baseUrl, apiKey, model, CONNECT_TIMEOUT, timeout);
+        }
+        String chatBase = stripChatCompletionsSuffix(baseUrl);
+        return createOpenAiChatModel(chatBase, apiKey, model, timeout);
+    }
+
+    private static String stripChatCompletionsSuffix(String baseUrl) {
+        if (baseUrl == null) {
+            return "";
+        }
+        String trimmed = baseUrl.trim().replaceAll("/+$", "");
+        if (trimmed.endsWith("/chat/completions")) {
+            return trimmed.substring(0, trimmed.length() - "/chat/completions".length());
+        }
+        return trimmed;
     }
 
     /** 构造带超时配置的 OpenAI 兼容对话模型，供启动装配与管理后台热更新复用。 */

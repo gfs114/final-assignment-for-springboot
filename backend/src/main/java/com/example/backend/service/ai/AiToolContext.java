@@ -2,6 +2,7 @@ package com.example.backend.service.ai;
 
 import com.example.backend.vo.AiDeviceCardVO;
 import com.example.backend.vo.AiPendingActionVO;
+import com.example.backend.vo.AiWebSourceVO;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -21,19 +22,29 @@ public class AiToolContext {
 
     private static final int MAX_CARDS = 6;
     private static final int MAX_ACTIONS = 3;
+    private static final int MAX_WEB_SOURCES = 6;
+    private static final int MAX_WEB_SEARCH_CALLS = 2;
 
     private final Long currentUserId;
     private final String activeProvider;
+    private final boolean webSearchEnabled;
+    private int webSearchCalls = 0;
     private final Map<Long, AiDeviceCardVO> cardsById = new LinkedHashMap<>();
     private final Map<String, AiPendingActionVO> actionsByDedupKey = new LinkedHashMap<>();
+    private final Map<String, AiWebSourceVO> webSourcesByUrl = new LinkedHashMap<>();
 
     public AiToolContext(Long currentUserId) {
-        this(currentUserId, null);
+        this(currentUserId, null, false);
     }
 
     public AiToolContext(Long currentUserId, String activeProvider) {
+        this(currentUserId, activeProvider, false);
+    }
+
+    public AiToolContext(Long currentUserId, String activeProvider, boolean webSearchEnabled) {
         this.currentUserId = currentUserId;
         this.activeProvider = activeProvider;
+        this.webSearchEnabled = webSearchEnabled;
     }
 
     public Long currentUserId() {
@@ -42,6 +53,37 @@ public class AiToolContext {
 
     public String activeProvider() {
         return activeProvider;
+    }
+
+    public boolean isWebSearchEnabled() {
+        return webSearchEnabled;
+    }
+
+    public synchronized boolean tryAcquireWebSearchQuota() {
+        if (!webSearchEnabled || webSearchCalls >= MAX_WEB_SEARCH_CALLS) {
+            return false;
+        }
+        webSearchCalls++;
+        return true;
+    }
+
+    public synchronized void recordWebSources(List<AiWebSourceVO> sources) {
+        if (sources == null || sources.isEmpty()) {
+            return;
+        }
+        for (AiWebSourceVO src : sources) {
+            if (src == null || src.getUrl() == null || src.getUrl().isBlank()) {
+                continue;
+            }
+            if (webSourcesByUrl.size() >= MAX_WEB_SOURCES && !webSourcesByUrl.containsKey(src.getUrl())) {
+                break;
+            }
+            webSourcesByUrl.putIfAbsent(src.getUrl(), src);
+        }
+    }
+
+    public synchronized List<AiWebSourceVO> getWebSources() {
+        return new ArrayList<>(webSourcesByUrl.values());
     }
 
     public boolean isAuthenticated() {

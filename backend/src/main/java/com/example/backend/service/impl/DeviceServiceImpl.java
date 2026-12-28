@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
 import com.example.backend.common.SlugValidator;
 import com.example.backend.common.StorageUrlNormalizer;
@@ -29,6 +29,7 @@ import com.example.backend.mapper.UserFavoriteMapper;
 import com.example.backend.mapper.UserMapper;
 import com.example.backend.service.BrandService;
 import com.example.backend.service.DeviceService;
+import com.example.backend.util.ChipSpecMatcher;
 import com.example.backend.util.RedisUtils;
 import com.example.backend.vo.ArticleBriefVO;
 import com.example.backend.vo.CategoryStatVO;
@@ -176,11 +177,12 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                         .or().like("brand", kw)
                         .or().like("slug", kw)
                         .or().like("summary", kw);
+                // 允许用户省略空格输入（如 "小米13"、"iPhone13"）匹配库内带空格的标准机型名。
+                if (!compactKw.isEmpty()) {
+                    q.or().apply("REPLACE(REPLACE(name, ' ', ''), '　', '') LIKE CONCAT('%', {0}, '%')", compactKw);
+                }
                 if (includeSpecs) {
                     q.or().apply("CAST(specs AS CHAR) LIKE CONCAT('%', {0}, '%')", kw);
-                    if (!compactKw.isEmpty()) {
-                        q.or().apply("REPLACE(REPLACE(name, ' ', ''), '　', '') LIKE CONCAT('%', {0}, '%')", compactKw);
-                    }
                 }
             });
         }
@@ -205,7 +207,10 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                     .orderBy(true, asc, "price_value")
                     .orderByDesc("id");
             case "id" -> wrapper.orderBy(true, asc, "id");
-            default -> wrapper.orderBy(true, asc, "released").orderByDesc("id");
+            // 缺少发布时间的记录在升序/降序下统一置底，避免“最早优先”首屏被空日期占位。
+            default -> wrapper.orderBy(true, true, "(released IS NULL OR released = '')")
+                    .orderBy(true, asc, "released")
+                    .orderByDesc("id");
         }
 
         Page<Device> page = page(new Page<>(safePage, safeSize), wrapper);
@@ -343,6 +348,11 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
 
     @Override
     public CompareVO compareDevices(String idsParam) {
+        return compareDevices(idsParam, false);
+    }
+
+    @Override
+    public CompareVO compareDevices(String idsParam, boolean includeDetail) {
         if (idsParam == null || idsParam.isBlank()) {
             throw new BusinessException(400, "请选择 2 至 4 台设备进行对比");
         }
@@ -375,8 +385,8 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             if (detail.getSpecs() != null) {
                 specKeys.addAll(detail.getSpecs().keySet());
             }
-            // 对比页只需要核心摘要，使用浅拷贝剔除扩展规格，绝不修改缓存中的共享详情对象。
-            devices.add(copyWithoutDetailSpecs(detail));
+            // 默认对比仅返回核心摘要；按需开启 includeDetail 时返回含 detailSpecs 的浅拷贝，均不修改缓存共享对象。
+            devices.add(copyForCompare(detail, includeDetail));
         }
         for (DeviceDetailVO detail : devices) {
             recordHeat(detail.getId(), detail.getCategory());
@@ -384,10 +394,12 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         return new CompareVO(category, devices, new ArrayList<>(specKeys));
     }
 
-    private DeviceDetailVO copyWithoutDetailSpecs(DeviceDetailVO source) {
+    private DeviceDetailVO copyForCompare(DeviceDetailVO source, boolean includeDetail) {
         DeviceDetailVO copy = new DeviceDetailVO();
         BeanUtils.copyProperties(source, copy);
-        copy.setDetailSpecs(null);
+        if (!includeDetail) {
+            copy.setDetailSpecs(null);
+        }
         return copy;
     }
 
@@ -531,6 +543,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                 device.getSummary(),
                 StorageUrlNormalizer.normalize(device.getImage()),
                 extractBriefSpecs(device.getSpecs()),
+                null,
                 null
         );
     }
@@ -924,111 +937,15 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     }
 
     private String extractChipSpecText(Map<String, String> specs) {
-        if (specs == null || specs.isEmpty()) {
-            return "";
-        }
-        StringBuilder chipTextBuilder = new StringBuilder();
-        for (Map.Entry<String, String> entry : specs.entrySet()) {
-            String key = entry.getKey();
-            String val = entry.getValue();
-            if (key == null || val == null || val.isBlank()) {
-                continue;
-            }
-            String lowerKey = key.toLowerCase(Locale.ROOT);
-            if (lowerKey.contains("处理器") || lowerKey.contains("芯片") || lowerKey.contains("cpu")
-                    || lowerKey.contains("soc") || lowerKey.contains("显卡") || lowerKey.contains("gpu")) {
-                chipTextBuilder.append(' ').append(val);
-            }
-        }
-        return normalizeMatchText(chipTextBuilder.toString());
+        return ChipSpecMatcher.extractChipSpecText(specs);
     }
 
     private List<Device> matchChipsInSpecText(String normalizedSpecText, List<Device> candidates) {
-        record ChipSpan(Device chip, int start, int end, int nameLen) {}
-
-        List<ChipSpan> hits = new ArrayList<>();
-        for (Device chip : candidates) {
-            if (chip.getName() == null || chip.getName().isBlank()) {
-                continue;
-            }
-            String fullName = normalizeMatchText(chip.getName());
-            int[] span = findTokenBoundarySpan(normalizedSpecText, fullName);
-            if (span == null) {
-                String shortName = normalizeMatchText(stripBrandPrefix(chip.getName(), chip.getBrand()));
-                if (shortName.length() >= 4) {
-                    span = findTokenBoundarySpan(normalizedSpecText, shortName);
-                }
-            }
-            if (span != null) {
-                hits.add(new ChipSpan(chip, span[0], span[1], fullName.length()));
-            }
-        }
-        hits.sort(Comparator.comparingInt((ChipSpan s) -> s.end() - s.start()).reversed()
-                .thenComparing(Comparator.comparingInt(ChipSpan::nameLen).reversed()));
-
-        List<int[]> acceptedSpans = new ArrayList<>();
-        List<Device> selected = new ArrayList<>();
-        for (ChipSpan hit : hits) {
-            boolean overlaps = false;
-            for (int[] used : acceptedSpans) {
-                if (hit.start() < used[1] && hit.end() > used[0]) {
-                    overlaps = true;
-                    break;
-                }
-            }
-            if (!overlaps) {
-                acceptedSpans.add(new int[]{hit.start(), hit.end()});
-                selected.add(hit.chip());
-            }
-        }
-        return selected;
-    }
-
-    private String normalizeMatchText(String text) {
-        if (text == null) {
-            return "";
-        }
-        return text.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
-    }
-
-    private int[] findTokenBoundarySpan(String haystack, String needle) {
-        // 允许“骁龙8+ Gen1”等不一致的分词，但保留原文坐标用于词界检查与长型号消歧。
-        String compact = needle.replace(" ", "");
-        if (compact.isEmpty()) {
-            return null;
-        }
-        for (int start = haystack.indexOf(compact.charAt(0)); start >= 0;
-             start = haystack.indexOf(compact.charAt(0), start + 1)) {
-            if (start > 0 && isAsciiAlphaNum(haystack.charAt(start - 1)) && isAsciiAlphaNum(compact.charAt(0))) {
-                continue;
-            }
-            int end = start;
-            int matched = 0;
-            while (end < haystack.length() && matched < compact.length()) {
-                char current = haystack.charAt(end);
-                if (current != ' ') {
-                    if (current != compact.charAt(matched)) break;
-                    matched++;
-                }
-                end++;
-            }
-            if (matched == compact.length() && (end == haystack.length()
-                    || !isAsciiAlphaNum(haystack.charAt(end)) || !isAsciiAlphaNum(compact.charAt(matched - 1)))) {
-                return new int[]{start, end};
-            }
-        }
-        return null;
-    }
-
-    private boolean isAsciiAlphaNum(char ch) {
-        return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+        return ChipSpecMatcher.matchChipsInSpecText(normalizedSpecText, candidates);
     }
 
     private String stripBrandPrefix(String name, String brand) {
-        if (brand != null && !brand.isBlank() && name.startsWith(brand)) {
-            return name.substring(brand.length()).trim();
-        }
-        return name.trim();
+        return ChipSpecMatcher.stripBrandPrefix(name, brand);
     }
 
     private List<ArticleBriefVO> findRelatedArticles(Long deviceId) {
@@ -1135,17 +1052,19 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
     private void evictSummaryCaches() {
         try {
             redisUtils.delete(DEVICE_STATS_KEY);
+            redisUtils.deleteByPattern(ChipGraphServiceImpl.CHIP_GRAPH_PREFIX + "*");
         } catch (Exception ex) {
-            log.warn("清理品类统计缓存失败: {}", ex.getMessage());
+            log.warn("清理品类统计与芯片图谱缓存失败: {}", ex.getMessage());
         }
         brandService.evictBrandCache();
     }
 
     @Override
-    public void adjustHeatAfterCommit(Long deviceId, String category, double delta) {
-        if (deviceId == null || delta == 0.0) {
+    public void syncFavoriteHeatAfterCommit(Long deviceId, String category, Long userId, long version, boolean added) {
+        if (deviceId == null) {
             return;
         }
+        double delta = added ? 2.0 : -2.0;
         redisUtils.afterCommit(() -> adjustHeat(deviceId, category, delta));
     }
 

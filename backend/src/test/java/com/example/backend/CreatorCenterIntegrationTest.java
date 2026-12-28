@@ -183,6 +183,7 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
         long userArticleId = objectMapper.readTree(userDraftRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
         createdArticleIds.add(userArticleId);
+        assertDirectPublishBlocked(userArticleId);
 
         // 2. 认证测评人（REVIEWER）创建并直接送审（status=2）
         MvcResult revCreateRes = mockMvc.perform(post("/api/creator/articles")
@@ -203,6 +204,7 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
         long revArticleId = objectMapper.readTree(revCreateRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
         createdArticleIds.add(revArticleId);
+        assertDirectPublishBlocked(revArticleId);
 
         // 3. 待审核稿件前台不可公开访问（404）
         mockMvc.perform(get("/api/articles/" + revArticleId))
@@ -236,7 +238,7 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
         mockMvc.perform(put("/api/admin/articles/" + revArticleId + "/review")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("approved", false, "reason", "  "))))
+                        .content(objectMapper.writeValueAsString(Map.of("submissionVersion", 1, "approved", false, "reason", "  "))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400));
 
@@ -244,12 +246,13 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "approved", false,
+                                "submissionVersion", 1, "approved", false,
                                 "reason", "请补充续航实测数据"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
+        assertDirectPublishBlocked(revArticleId);
         // 7. 测评人看到退回意见，修改并重新送审（3 -> 2），清空旧退回原因
         mockMvc.perform(put("/api/creator/articles/" + revArticleId)
                         .header("Authorization", "Bearer " + reviewerToken)
@@ -266,12 +269,25 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
                 .andExpect(jsonPath("$.data.status").value(2))
                 .andExpect(jsonPath("$.data.reviewReason").isEmpty());
 
+        // 旧窗口的退回和通过都不能处理新一轮送审，也不能产生审核日志。
+        for (boolean decision : List.of(true, false)) {
+            mockMvc.perform(put("/api/admin/articles/" + revArticleId + "/review")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("approved", decision,
+                                    "submissionVersion", 1, "reason", "旧版意见"))))
+                    .andExpect(status().isConflict());
+        }
+        mockMvc.perform(get("/api/admin/articles/" + revArticleId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(jsonPath("$.data.submissionVersion").value(2))
+                .andExpect(jsonPath("$.data.status").value(2));
         // 8. 管理员审核通过（2 -> 1），公开发布并写入审核日志
         mockMvc.perform(put("/api/admin/articles/" + revArticleId + "/review")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "approved", true,
+                                "submissionVersion", 2, "approved", true,
                                 "reason", "数据翔实，同意上架"
                         ))))
                 .andExpect(status().isOk())
@@ -289,6 +305,8 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
                 Integer.class, revArticleId);
         assertEquals(2, logCount);
 
+        // 后台普通编辑同样不能覆盖审核通过的正文。
+        assertDirectPublishBlocked(revArticleId);
         // 9. 防绕过审核规则：已发布稿件不能直接 PUT 编辑（409），也不能撤回（409）
         mockMvc.perform(put("/api/creator/articles/" + revArticleId)
                         .header("Authorization", "Bearer " + reviewerToken)
@@ -332,11 +350,12 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
         long adminArticleId = objectMapper.readTree(adminSelfRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
         createdArticleIds.add(adminArticleId);
+        assertDirectPublishBlocked(adminArticleId);
 
         mockMvc.perform(put("/api/admin/articles/" + adminArticleId + "/review")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("approved", true))))
+                        .content(objectMapper.writeValueAsString(Map.of("submissionVersion", 1, "approved", true))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400));
 
@@ -352,16 +371,85 @@ class CreatorCenterIntegrationTest extends SessionIntegrationSupport {
         mockMvc.perform(put("/api/admin/articles/" + userArticleId + "/review")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("approved", true))))
+                        .content(objectMapper.writeValueAsString(Map.of("submissionVersion", 1, "approved", true))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(409));
 
+        assertDirectPublishBlocked(userArticleId);
+        // 撤回后通过单独送审接口重新提交，旧预览也必须失效。
+        mockMvc.perform(put("/api/creator/articles/" + userArticleId + "/submit")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/admin/articles/" + userArticleId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("submissionVersion", 1, "approved", true))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/admin/articles/" + userArticleId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("approved", true))))
+                .andExpect(status().isBadRequest());
         // 13. 创作者统计接口返回真实计数与角色
         mockMvc.perform(get("/api/creator/stats")
                         .header("Authorization", "Bearer " + reviewerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.authorRole").value("REVIEWER"))
                 .andExpect(jsonPath("$.data.totalCount").isNumber());
+    }
+
+    private void assertDirectPublishBlocked(long id) throws Exception {
+        mockMvc.perform(put("/api/admin/articles/" + id)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "直接编辑", "category", "review", "content", "替换正文", "status", 1))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/admin/articles/batch/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("ids", List.of(id), "status", 1))))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void mixedBatchCannotPublishCreatorDraftOrPartiallyPublishAdminDraft() throws Exception {
+        for (String source : List.of("admin", "creator")) {
+            MvcResult result = mockMvc.perform(post("/api/" + source + "/articles")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "title", source + UUID.randomUUID(), "category", "news", "content", "草稿正文",
+                                    "status", 0, "submit", false))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.creatorManaged").value(source.equals("creator")))
+                    .andReturn();
+            createdArticleIds.add(objectMapper.readTree(result.getResponse().getContentAsString()).path("data").path("id").asLong());
+        }
+        mockMvc.perform(put("/api/admin/articles/batch/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("ids", createdArticleIds, "status", 1))))
+                .andExpect(status().isConflict());
+        for (long id : createdArticleIds) {
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT status FROM articles WHERE id=?", Integer.class, id));
+        }
+        mockMvc.perform(put("/api/admin/articles/batch/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("ids", List.of(createdArticleIds.get(0)), "status", 1))))
+                .andExpect(status().isOk());
+
+        // 已审投稿允许后台下架，但不得把下架后的状态当作后台自建草稿再次上架。
+        long approvedId = createdArticleIds.get(1);
+        jdbcTemplate.update("UPDATE articles SET status=1, submitted_at=NOW(), reviewed_at=NOW() WHERE id=?", approvedId);
+        mockMvc.perform(put("/api/admin/articles/batch/status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("ids", List.of(approvedId), "status", 0))))
+                .andExpect(status().isOk());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT status FROM articles WHERE id=?", Integer.class, approvedId));
+        assertDirectPublishBlocked(approvedId);
     }
 
     @Test

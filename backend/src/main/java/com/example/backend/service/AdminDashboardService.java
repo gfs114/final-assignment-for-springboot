@@ -5,6 +5,7 @@ import com.example.backend.vo.DashboardVO;
 import com.example.backend.vo.HotRankingVO;
 import com.example.backend.vo.PriceDistributionVO;
 
+/** 管理概览统计、真实热度榜、价格区间分布与缓存运维服务接口。 */
 public interface AdminDashboardService {
 
     DashboardVO getDashboard();

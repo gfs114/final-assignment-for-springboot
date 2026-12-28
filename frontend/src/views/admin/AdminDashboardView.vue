@@ -187,9 +187,8 @@ async function loadDashboard() {
     failedHotThumbs.value = new Set()
   } catch {
     loadFailed.value = true
-  } finally {
-    loading.value = false
   }
+  loading.value = false
 }
 
 // 递增请求序号，防止快速切换品类时旧响应覆盖最新选中的统计视图。
@@ -209,9 +208,8 @@ async function loadHotRanking(category = selectedHotCategory.value) {
   } catch {
     if (seq !== hotRequestSeq) return
     hotLoadFailed.value = true
-  } finally {
-    if (seq === hotRequestSeq) hotLoading.value = false
   }
+  if (seq === hotRequestSeq) hotLoading.value = false
 }
 
 async function loadPriceDistribution(category = selectedPriceCategory.value) {
@@ -226,9 +224,8 @@ async function loadPriceDistribution(category = selectedPriceCategory.value) {
   } catch {
     if (seq !== priceRequestSeq) return
     priceLoadFailed.value = true
-  } finally {
-    if (seq === priceRequestSeq) priceLoading.value = false
   }
+  if (seq === priceRequestSeq) priceLoading.value = false
 }
 
 async function refreshCache() {
@@ -238,27 +235,22 @@ async function refreshCache() {
     dashboard.value.cacheStats = cacheStats
   } catch {
     dashboard.value.cacheStats = null
-  } finally {
-    cacheLoading.value = false
   }
+  cacheLoading.value = false
 }
 
 async function clearBusinessCache() {
-  try {
-    await ElMessageBox.confirm('确定清理设备与品牌业务缓存吗？', '清理业务缓存', {
-      confirmButtonText: '清理',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm('确定清理设备与品牌业务缓存吗？', '清理业务缓存', {
+    confirmButtonText: '清理',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   flushing.value = true
   try {
     const result = await flushCache()
     ElMessage.success(`已清理 ${Number(result?.deletedKeys) || 0} 个缓存键`)
     await refreshCache()
-  } catch {
   } finally {
     flushing.value = false
   }
@@ -272,9 +264,8 @@ async function loadAiConfig() {
     if (seq === aiConfigSeq) aiConfig.value = data
   } catch {
     if (seq === aiConfigSeq) aiConfig.value = null
-  } finally {
-    if (seq === aiConfigSeq) aiConfigLoading.value = false
   }
+  if (seq === aiConfigSeq) aiConfigLoading.value = false
 }
 
 async function handleSwitchAiProvider(provider) {
@@ -293,7 +284,6 @@ async function handleSwitchAiProvider(provider) {
         ElMessage.success(updated?.activeProvider === 'ollama' ? '已切换至本地 Ollama 引擎' : '已切换至在线 API 引擎')
       }
     }
-  } catch {
   } finally {
     aiSwitching.value = false
   }
@@ -310,7 +300,6 @@ async function handleRebuildRag() {
       ElMessage.success(`知识库已重建（${result?.documentCount || 0} 条片段）`)
     }
     await loadAiConfig()
-  } catch {
   } finally {
     aiRebuilding.value = false
   }

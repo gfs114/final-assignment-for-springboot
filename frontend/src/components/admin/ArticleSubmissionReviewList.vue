@@ -30,6 +30,7 @@ const previewLoading = ref(false)
 const reviewing = ref(false)
 const activeArticle = ref(null)
 const reviewReason = ref('')
+let previewRequest = 0
 
 const isAudit = computed(() => props.mode === 'audit')
 const currentUserId = computed(() => getUserInfo()?.userId)
@@ -49,22 +50,31 @@ async function loadData() {
   } catch {
     records.value = []
     total.value = 0
-  } finally {
-    loading.value = false
   }
+  loading.value = false
 }
 
 async function openReviewDialog(row) {
+  if (reviewing.value) return
+  const request = ++previewRequest
   previewVisible.value = true
   previewLoading.value = true
   reviewReason.value = ''
   activeArticle.value = null
   try {
-    activeArticle.value = await getAdminArticle(row.id)
+    const article = await getAdminArticle(row.id)
+    if (request !== previewRequest) return
+    if (article?.status !== 2 || !Number.isSafeInteger(article.submissionVersion) || article.submissionVersion < 0) {
+      ElMessage.warning('稿件状态或版本已变化，请重新选择')
+      previewVisible.value = false
+      await loadData()
+      return
+    }
+    activeArticle.value = article
   } catch {
-    previewVisible.value = false
+    if (request === previewRequest) previewVisible.value = false
   } finally {
-    previewLoading.value = false
+    if (request === previewRequest) previewLoading.value = false
   }
 }
 
@@ -77,15 +87,21 @@ async function submitReview(approved) {
   }
   reviewing.value = true
   try {
-    await reviewArticle(activeArticle.value.id, { approved, reason })
+    // 只提交本次审阅时看到的版本，避免重新送审后误发未读正文。
+    const { id, submissionVersion } = activeArticle.value
+    await reviewArticle(id, { approved, reason, submissionVersion })
     ElMessage.success(approved ? '已审核通过并公开上架' : '已退回创作者修改')
     previewVisible.value = false
     if (records.value.length === 1 && query.pageNum > 1) query.pageNum -= 1
     await loadData()
-  } catch {
-  } finally {
-    reviewing.value = false
+  } catch (error) {
+    if (error.response?.status === 409) {
+      previewVisible.value = false
+      activeArticle.value = null
+      await loadData()
+    }
   }
+  reviewing.value = false
 }
 
 function changePage(page) {
@@ -228,13 +244,13 @@ onMounted(loadData)
           <button
             type="button"
             class="secondary-action is-danger-outline"
-            :disabled="reviewing || previewLoading || isOwnSubmission"
+            :disabled="!activeArticle || reviewing || previewLoading || isOwnSubmission"
             @click="submitReview(false)"
           >{{ reviewing ? '提交中' : '退回修改' }}</button>
           <button
             type="button"
             class="primary-action"
-            :disabled="reviewing || previewLoading || isOwnSubmission"
+            :disabled="!activeArticle || reviewing || previewLoading || isOwnSubmission"
             @click="submitReview(true)"
           >{{ reviewing ? '处理中' : '通过并发布' }}</button>
         </div>

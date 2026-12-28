@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Moon, Picture, Sunny, Upload } from '@element-plus/icons-vue'
 import {
@@ -34,6 +34,7 @@ const contentInputRef = ref()
 
 const loading = ref(false)
 const saving = ref(false)
+const submitting = ref(false)
 const busyAction = ref('')
 const uploadingCover = ref(false)
 const uploadingBodyImage = ref(false)
@@ -50,7 +51,8 @@ const authorNickname = ref(authState.value.userInfo?.nickname || authState.value
 const deviceOptions = ref([])
 const deviceSearching = ref(false)
 let deviceSearchSeq = 0
-let lastSavedSnapshot = ''
+let articleRequest = 0
+const lastSavedSnapshot = ref('')
 
 const form = reactive({
   title: '',
@@ -62,6 +64,8 @@ const form = reactive({
 })
 
 const isEditable = computed(() => !articleId.value || articleStatus.value === 0 || articleStatus.value === 3)
+const canWrite = computed(() => isEditable.value && !submitting.value && !loading.value && !loadError.value)
+const writing = computed(() => saving.value || !!busyAction.value || uploadingCover.value || uploadingBodyImage.value)
 
 const statusBadgeText = computed(() => {
   if (!articleId.value) return '新稿件'
@@ -105,7 +109,8 @@ function snapshotForm() {
   })
 }
 
-const isDirty = computed(() => isEditable.value && snapshotForm() !== lastSavedSnapshot)
+const isDirty = computed(() => !loading.value && !loadError.value && isEditable.value
+  && snapshotForm() !== lastSavedSnapshot.value)
 
 function validateTitle(rule, value, callback) {
   if (!value?.trim()) callback(new Error('请输入文章标题'))
@@ -165,14 +170,17 @@ async function searchDevices(keyword = '') {
     deviceOptions.value = current && !list.some((item) => item.id === current.id)
       ? [current, ...list]
       : list
-  } catch {
   } finally {
     if (seq === deviceSearchSeq) deviceSearching.value = false
   }
 }
 
 async function loadArticleIfNeeded() {
+  const request = ++articleRequest
   const rawId = route.params.id
+  loading.value = false
+  loadError.value = ''
+  formRef.value?.clearValidate()
   if (!rawId) {
     articleId.value = null
     articleStatus.value = 0
@@ -183,8 +191,7 @@ async function loadArticleIfNeeded() {
     form.coverImage = ''
     form.summary = ''
     form.content = ''
-    loadError.value = ''
-    lastSavedSnapshot = snapshotForm()
+    lastSavedSnapshot.value = snapshotForm()
     return
   }
   const id = Number(rawId)
@@ -193,9 +200,9 @@ async function loadArticleIfNeeded() {
     return
   }
   loading.value = true
-  loadError.value = ''
   try {
     const detail = await getCreatorArticle(id)
+    if (request !== articleRequest) return
     articleId.value = detail.id
     articleStatus.value = Number(detail.status ?? 0)
     reviewReason.value = detail.reviewReason || ''
@@ -210,33 +217,45 @@ async function loadArticleIfNeeded() {
     if (detail.relatedDevice) {
       mergeDeviceOption(detail.relatedDevice)
     }
-    lastSavedSnapshot = snapshotForm()
+    lastSavedSnapshot.value = snapshotForm()
   } catch {
+    if (request !== articleRequest) return
     loadError.value = '无法加载该稿件，可能不存在或无访问权限'
-  } finally {
-    loading.value = false
   }
+  if (request === articleRequest) loading.value = false
 }
 
 async function saveArticle(submitNow) {
-  if (!isEditable.value || saving.value) return
+  if (!canWrite.value || writing.value) return
+  saving.value = true
+  submitting.value = submitNow
+  let destination
+  try {
+    destination = await persistArticle(submitNow)
+  } finally {
+    saving.value = false
+    submitting.value = false
+  }
+  if (destination) await router.replace(destination)
+}
+
+async function persistArticle(submitNow) {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) {
     mobilePane.value = 'write'
     return
   }
   if (submitNow) {
-    try {
-      await ElMessageBox.confirm('提交审核后将进入管理员审校队列，审核期间不可直接编辑。确认提交吗？', '提交审核', {
-        confirmButtonText: '确认提交',
-        cancelButtonText: '再检查一下',
-        type: 'info'
-      })
-    } catch {
-      return
-    }
+    const confirmed = await ElMessageBox.confirm('提交审核后将进入管理员审校队列，审核期间不可直接编辑。确认提交吗？', '提交审核', {
+      confirmButtonText: '确认提交',
+      cancelButtonText: '再检查一下',
+      type: 'info'
+    }).then(() => true, () => false)
+    if (!confirmed) return
   }
-  saving.value = true
+  // 草稿请求期间允许继续输入，保存基线只对应这次实际发出的内容。
+  const sentSnapshot = snapshotForm()
+  const request = articleRequest
   const payload = {
     title: form.title.trim(),
     category: form.category,
@@ -246,83 +265,77 @@ async function saveArticle(submitNow) {
     relatedDeviceId: form.relatedDeviceId || null,
     submit: submitNow
   }
-  try {
-    const saved = articleId.value
-      ? await updateCreatorArticle(articleId.value, payload)
-      : await createCreatorArticle(payload)
-    articleId.value = saved.id
-    articleStatus.value = Number(saved.status ?? (submitNow ? 2 : 0))
-    reviewReason.value = saved.reviewReason || ''
-    lastSavedSnapshot = snapshotForm()
-    ElMessage.success(submitNow ? '稿件已提交管理员审核' : '草稿已保存')
-    if (submitNow) {
-      router.replace('/creator')
-    } else if (!route.params.id && saved?.id) {
-      router.replace(`/creator/editor/${saved.id}`)
-    }
-  } catch {
-  } finally {
-    saving.value = false
+  const saved = articleId.value
+    ? await updateCreatorArticle(articleId.value, payload)
+    : await createCreatorArticle(payload)
+  if (request !== articleRequest) return
+  articleId.value = saved.id
+  articleStatus.value = Number(saved.status ?? (submitNow ? 2 : 0))
+  reviewReason.value = saved.reviewReason || ''
+  lastSavedSnapshot.value = sentSnapshot
+  if (isDirty.value) {
+    ElMessage.info('已保存提交时的草稿，后续修改尚未保存')
+    return
+  }
+  ElMessage.success(submitNow ? '稿件已提交管理员审核' : '草稿已保存')
+  if (submitNow) {
+    return '/creator'
+  } else if (!route.params.id && saved?.id) {
+    return `/creator/editor/${saved.id}`
   }
 }
 
 async function handleWithdraw() {
-  if (!articleId.value || busyAction.value) return
-  try {
-    await ElMessageBox.confirm('撤回后稿件将恢复为可编辑草稿，确定撤回吗？', '撤回为草稿', {
-      confirmButtonText: '确认撤回',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  if (!articleId.value || writing.value || loading.value || loadError.value) return
+  const request = articleRequest
+  const confirmed = await ElMessageBox.confirm('撤回后稿件将恢复为可编辑草稿，确定撤回吗？', '撤回为草稿', {
+    confirmButtonText: '确认撤回',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed || request !== articleRequest) return
   busyAction.value = 'withdraw'
   try {
     await withdrawCreatorArticle(articleId.value)
     articleStatus.value = 0
     ElMessage.success('已撤回至草稿箱，现在可继续编辑')
-  } catch {
   } finally {
     busyAction.value = ''
   }
 }
 
 async function handleUnpublish() {
-  if (!articleId.value || busyAction.value) return
-  try {
-    await ElMessageBox.confirm(
-      '已发布稿件不可直接覆盖修改。确认下架并退回草稿箱后，修改完成需重新提交审核。',
-      '下架退回草稿',
-      {
-        confirmButtonText: '确认下架',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
-  } catch {
-    return
-  }
+  if (!articleId.value || writing.value || loading.value || loadError.value) return
+  const request = articleRequest
+  const confirmed = await ElMessageBox.confirm(
+    '已发布稿件不可直接覆盖修改。确认下架并退回草稿箱后，修改完成需重新提交审核。',
+    '下架退回草稿',
+    {
+      confirmButtonText: '确认下架',
+      cancelButtonText: '取消',
+      type: 'warning'
+    }
+  ).then(() => true, () => false)
+  if (!confirmed || request !== articleRequest) return
   busyAction.value = 'unpublish'
   try {
     await unpublishCreatorArticle(articleId.value)
     articleStatus.value = 0
     ElMessage.success('已下架并退回草稿箱，现在可重新编辑')
-  } catch {
   } finally {
     busyAction.value = ''
   }
 }
 
 function triggerCoverUpload() {
-  if (!isEditable.value || uploadingCover.value) return
+  if (!canWrite.value || writing.value) return
   coverInputRef.value?.click()
 }
 
 async function onCoverFileChange(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
-  if (!file || !validateCreatorImageFile(file)) return
+  if (!file || !canWrite.value || writing.value || !validateCreatorImageFile(file)) return
   uploadingCover.value = true
   try {
     const res = await uploadCreatorImage(file)
@@ -330,21 +343,20 @@ async function onCoverFileChange(event) {
       form.coverImage = res.url
       ElMessage.success('封面上传成功')
     }
-  } catch {
   } finally {
     uploadingCover.value = false
   }
 }
 
 function triggerBodyImageUpload() {
-  if (!isEditable.value || uploadingBodyImage.value) return
+  if (!canWrite.value || writing.value) return
   bodyImageInputRef.value?.click()
 }
 
 async function onBodyImageChange(event) {
   const file = event.target.files?.[0]
   event.target.value = ''
-  if (!file || !validateCreatorImageFile(file)) return
+  if (!file || !canWrite.value || writing.value || !validateCreatorImageFile(file)) return
   uploadingBodyImage.value = true
   try {
     const res = await uploadCreatorImage(file)
@@ -352,7 +364,6 @@ async function onBodyImageChange(event) {
       insertSnippet(`\n![配图说明](${res.url})\n`)
       ElMessage.success('配图已插入正文')
     }
-  } catch {
   } finally {
     uploadingBodyImage.value = false
   }
@@ -360,7 +371,7 @@ async function onBodyImageChange(event) {
 
 // 在光标位置插入轻量 Markdown 结构标记，提升长篇硬件评测排版效率
 function insertSnippet(snippet) {
-  if (!isEditable.value) return
+  if (!canWrite.value) return
   const el = contentInputRef.value?.textarea || contentInputRef.value?.$el?.querySelector('textarea')
   if (!el) {
     form.content = `${form.content}${form.content ? '\n' : ''}${snippet}`
@@ -376,36 +387,39 @@ function insertSnippet(snippet) {
   })
 }
 
-// 遵守 AGENTS.md：返回上一页检查 window.history.state?.back，无站内上一页时回退 /creator
 function goBack() {
-  if (window.history.state?.back && String(window.history.state.back).startsWith('/creator')) {
+  if (window.history.state?.back) {
     router.back()
   } else {
-    router.push('/creator')
+    router.push('/')
   }
 }
 
 function onBeforeUnload(event) {
-  if (!isDirty.value) return
+  if (!isDirty.value && !writing.value) return
   event.preventDefault()
   event.returnValue = ''
 }
 
-onBeforeRouteLeave(async () => {
-  if (!isDirty.value) return true
-  try {
-    await ElMessageBox.confirm('当前稿件有尚未保存的修改，确定离开编稿室吗？', '离开提示', {
-      confirmButtonText: '放弃修改并离开',
-      cancelButtonText: '留在本页',
-      type: 'warning'
-    })
-    return true
-  } catch {
+async function confirmLeave() {
+  if (writing.value) {
+    ElMessage.warning('请等待当前操作完成')
     return false
   }
-})
+  if (!isDirty.value) return true
+  return ElMessageBox.confirm('当前稿件有尚未保存的修改，确定离开编稿室吗？', '离开提示', {
+    confirmButtonText: '放弃修改并离开',
+    cancelButtonText: '留在本页',
+    type: 'warning'
+  }).then(() => true, () => false)
+}
 
-watch(() => route.params.id, () => {
+onBeforeRouteLeave(confirmLeave)
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmLeave())
+
+watch(() => route.params.id, (id) => {
+  // 新建草稿保存后只补全地址，避免二次回填覆盖刚输入的文字。
+  if (id && String(articleId.value) === String(id) && !loading.value && !loadError.value) return
   loadArticleIfNeeded()
 })
 
@@ -416,6 +430,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  articleRequest++
   window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
@@ -461,22 +476,22 @@ onBeforeUnmount(() => {
           <el-icon aria-hidden="true"><Moon v-if="theme === 'light'" /><Sunny v-else /></el-icon>
         </button>
 
-        <template v-if="isEditable">
+        <template v-if="!loading && !loadError && isEditable">
           <button
             type="button"
             class="studio-secondary-btn"
-            :disabled="saving || loading"
+            :disabled="writing"
             @click="saveArticle(false)"
           >{{ saving ? '保存中' : '保存草稿' }}</button>
           <button
             type="button"
             class="studio-primary-btn"
-            :disabled="saving || loading"
+            :disabled="writing"
             @click="saveArticle(true)"
           >{{ articleStatus === 3 ? '重新提交审核' : '提交审核' }}</button>
         </template>
 
-        <template v-else-if="articleStatus === 2">
+        <template v-else-if="!loading && !loadError && articleStatus === 2">
           <button
             type="button"
             class="studio-primary-btn"
@@ -485,7 +500,7 @@ onBeforeUnmount(() => {
           >{{ busyAction === 'withdraw' ? '撤回中' : '撤回为草稿' }}</button>
         </template>
 
-        <template v-else-if="articleStatus === 1">
+        <template v-else-if="!loading && !loadError && articleStatus === 1">
           <router-link :to="`/article/${articleId}`" class="studio-secondary-btn">查看公开页</router-link>
           <button
             type="button"
@@ -522,7 +537,7 @@ onBeforeUnmount(() => {
           :model="form"
           :rules="rules"
           label-position="top"
-          :disabled="!isEditable"
+          :disabled="!canWrite"
           class="studio-form"
         >
           <el-form-item prop="title" class="title-item">
@@ -583,7 +598,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="studio-secondary-btn"
-                :disabled="!isEditable || uploadingCover"
+                :disabled="!canWrite || writing"
                 @click="triggerCoverUpload"
               >
                 <el-icon aria-hidden="true"><Upload /></el-icon>
@@ -604,7 +619,7 @@ onBeforeUnmount(() => {
           </el-form-item>
 
           <el-form-item label="正文" prop="content" class="content-item">
-            <div v-if="isEditable" class="md-toolbar" role="toolbar" aria-label="快捷排版工具">
+            <div v-if="canWrite" class="md-toolbar" role="toolbar" aria-label="快捷排版工具">
               <button type="button" class="md-btn" @click="insertSnippet('\n## 小节标题\n')">小标题</button>
               <button type="button" class="md-btn" @click="insertSnippet('\n- 核心要点\n')">列表</button>
               <button type="button" class="md-btn" @click="insertSnippet('\n> 实测结论或参数来源\n')">引用</button>
@@ -618,7 +633,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="md-btn"
-                :disabled="uploadingBodyImage"
+                :disabled="writing"
                 @click="triggerBodyImageUpload"
               >
                 <el-icon aria-hidden="true"><Picture /></el-icon>

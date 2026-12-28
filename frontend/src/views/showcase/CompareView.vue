@@ -5,6 +5,10 @@ import { ElMessage } from 'element-plus'
 import { Check, CircleCheck, Close, Download, Link, Picture, Plus, Search } from '@element-plus/icons-vue'
 import { theme } from '../../utils/theme.js'
 import { downloadComparison } from '../../utils/comparisonImage.js'
+import { buildAlignedDetailGroups } from '../../utils/compareDetailSpecs.js'
+import { evaluateBestForSpecRow } from '../../utils/compareBestMetric.js'
+import CompareVerdictPanel from '../../components/compare/CompareVerdictPanel.vue'
+import UpgradeCheckPanel from '../../components/compare/UpgradeCheckPanel.vue'
 import '../../assets/technical-theme.css'
 import { compareDevices, getDeviceById, pageDevices } from '../../api/device.js'
 import {
@@ -16,76 +20,34 @@ import {
   removeFromCompare,
   syncCompareUrl
 } from '../../utils/compare.js'
-import { DEVICE_KEYWORD_LIMIT, formatPrice, formatSkuLabel, normalizeAssetUrl, normalizeDeviceKeyword } from '../../utils/format.js'
+import {
+  CATEGORY_LIST,
+  CATEGORY_MAP,
+  DEVICE_KEYWORD_LIMIT,
+  formatPrice,
+  formatSkuLabel,
+  normalizeAssetUrl,
+  normalizeDeviceKeyword
+} from '../../utils/format.js'
 
 const HIGHLIGHT_BEST_KEY = 'compareHighlightBest'
-const METRIC_KEYWORDS = {
-  lower: ['重量', '厚度', '价格', '功耗', '制程'],
-  higher: ['电池', '容量', '内存', '存储', '显存', '刷新率', '亮度', '像素', '续航', '核心', '频率', '缓存']
-}
-// 只有单位和字段语义一起匹配才比较，插孔、振膜等尺寸不参与厚度评选。
-const METRIC_RULES = [
-  [/重量|重约|机重|净重/, ['g', 'kg', '克'], 'lower'],
-  [/厚度|机厚/, ['mm', '毫米'], 'lower'],
-  [/功耗|耗电/, ['w', '瓦'], 'lower'],
-  [/价格|售价/, ['¥', '￥', '元'], 'lower'],
-  [/制程/, ['nm'], 'lower'],
-  [/电池|电量|容量/, ['mah', 'wh'], 'higher'],
-  [/内存|存储|显存|容量|缓存/, ['gb', 'tb', 'mb'], 'higher'],
-  [/刷新率|频率|主频|采样率/, ['hz', 'khz', 'mhz', 'ghz'], 'higher'],
-  [/亮度/, ['nit', 'nits', '尼特'], 'higher'],
-  [/续航|使用时长/, ['小时', 'h'], 'higher'],
-  [/核心|流处理器/, ['核', '流处理器'], 'higher'],
-  [/算力/, ['tops'], 'higher'],
-  [/像素|主摄|摄像头/, ['像素', '万像素', 'mp'], 'higher']
-]
+const SHOW_DETAIL_SPECS_KEY = 'compareShowDetailSpecs'
 
-function readHighlightBest() {
+function readBooleanPref(storageKey, fallback) {
   try {
-    const raw = localStorage.getItem(HIGHLIGHT_BEST_KEY)
-    if (raw == null) return true
+    const raw = localStorage.getItem(storageKey)
+    if (raw == null) return fallback
     const parsed = JSON.parse(raw)
     if (typeof parsed === 'boolean') return parsed
-    localStorage.removeItem(HIGHLIGHT_BEST_KEY)
-    return true
+    localStorage.removeItem(storageKey)
+    return fallback
   } catch {
     try {
-      localStorage.removeItem(HIGHLIGHT_BEST_KEY)
+      localStorage.removeItem(storageKey)
     } catch {
     }
-    return true
+    return fallback
   }
-}
-
-// 结合提取出的物理单位与规格名称共同判定优劣方向，防止“重量/电池”“频率/功耗”等复合字段把更大重量或更高功耗标为最优。
-function resolveMetricDirection(key, unit) {
-  if (!key) return null
-  if (/型号|特色|类型|架构|连接|说明|描述|基带/.test(key)) return null
-  if (unit) {
-    const rule = METRIC_RULES.find(([field, units]) => field.test(key) && units.includes(unit))
-    return rule?.[2] ?? null
-  }
-  if (/处理器|芯片|显卡/.test(key)) return null
-  if (key.includes('/')) return null
-  if (METRIC_KEYWORDS.lower.some((word) => key.includes(word))) return 'lower'
-  if (METRIC_KEYWORDS.higher.some((word) => key.includes(word))) return 'higher'
-  return null
-}
-
-function parseMetricValue(raw) {
-  if (raw == null) return null
-  const text = String(raw).trim()
-  if (!text || text === '暂无') return null
-  // 多个数值通常是范围或复合规格，不能只按第一个数字评优。
-  if (text.match(/\d[\d,.]*/g)?.length !== 1) return null
-  const match = text.match(/([¥￥])?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([a-zA-Z%℃Ωω\u4e00-\u9fa5]*)/)
-  if (!match) return null
-  const prefixUnit = match[1] || ''
-  const value = Number(match[2].replace(/,/g, ''))
-  if (!Number.isFinite(value)) return null
-  const suffixUnit = (match[3] || '').trim()
-  const unit = (suffixUnit || prefixUnit).toLowerCase()
-  return { value, unit }
 }
 
 const route = useRoute()
@@ -98,18 +60,46 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const errorMessage = ref('')
 const onlyDiff = ref(false)
-const highlightBest = ref(readHighlightBest())
+const highlightBest = ref(readBooleanPref(HIGHLIGHT_BEST_KEY, true))
+const showDetailSpecs = ref(readBooleanPref(SHOW_DETAIL_SPECS_KEY, false))
+const detailLoading = ref(false)
+const detailLoadedKey = ref('')
+const expandedDetailCells = ref(new Set())
 const exporting = ref(false)
+const verdictSnapshot = ref(null)
 const failedImages = ref(new Set())
 const dialogVisible = ref(false)
 const dialogKeyword = ref('')
+const dialogCategory = ref('')
 const dialogList = ref([])
 const dialogLoading = ref(false)
+
+const categoryLabel = computed(() => CATEGORY_MAP[category.value] || category.value)
 
 let requestSeq = 0
 let dialogSeq = 0
 
+const activeMode = computed(() => (route.query.mode === 'upgrade' ? 'upgrade' : 'matrix'))
 const urlIds = computed(() => parseCompareIds(route.query.ids))
+
+function switchMode(mode) {
+  if (mode === activeMode.value) return
+  if (mode === 'upgrade') {
+    const query = { mode: 'upgrade' }
+    if (devices.value.length >= 2) {
+      // 从多机横评切入换机体检时，自动按发布时间将较早一款填入旧机、较新一款填入意向新机。
+      const sorted = [...devices.value].sort((a, b) => String(a.released || '').localeCompare(String(b.released || '')))
+      query.from = sorted[0].slug
+      query.to = sorted[sorted.length - 1].slug
+    } else if (devices.value.length === 1) {
+      query.to = devices.value[0].slug
+    }
+    router.replace({ path: '/compare', query })
+    return
+  }
+  const query = compareIds.value.length ? { ids: compareIds.value.join(',') } : {}
+  router.replace({ path: '/compare', query })
+}
 const canAdd = computed(() => {
   if (loading.value || urlIds.value.length >= 4) return false
   if (urlIds.value.length === 0) return true
@@ -124,41 +114,68 @@ const hasSkuDiff = computed(() => {
   return new Set(devices.value.map((item) => skuSignature(item))).size > 1
 })
 const showSkuRow = computed(() => hasSkuComparison.value && (!onlyDiff.value || hasSkuDiff.value))
-const totalCompareRows = computed(() => (
-  specKeys.value.length + (hasSkuComparison.value ? 1 : 0)
+/** 对任意一行多设备文本计算可评优的胜出设备集合及语义徽章。 */
+function computeBestEvaluation(label, entries) {
+  if (!highlightBest.value || entries.length < 2) return null
+  return evaluateBestForSpecRow(label, entries)
+}
+
+// 跨品牌详细规格对齐结果（仅在用户开启「详细规格」开关且数据已就绪时展开渲染）
+const alignedDetailData = computed(() => (
+  showDetailSpecs.value ? buildAlignedDetailGroups(devices.value) : { hasAnyDetail: false, groups: [] }
 ))
-const diffCount = computed(() => (
-  specKeys.value.filter((key) => hasDiff(key)).length + (hasSkuDiff.value ? 1 : 0)
+
+const detailRowsFlat = computed(() => {
+  if (!showDetailSpecs.value || !alignedDetailData.value.hasAnyDetail) return []
+  const list = []
+  for (const group of alignedDetailData.value.groups) {
+    for (const row of group.rows) {
+      const cellEntries = devices.value.map((item) => ({
+        id: item.id,
+        value: row.values.get(item.id) || '暂无'
+      }))
+      const diff = new Set(cellEntries.map((c) => c.value)).size > 1
+      const bestEval = computeBestEvaluation(row.label, cellEntries)
+      list.push({
+        id: row.id,
+        section: group.title,
+        label: row.label,
+        diff,
+        isDetail: true,
+        cells: cellEntries.map((entry) => ({
+          id: entry.id,
+          value: entry.value,
+          best: Boolean(bestEval?.winners?.has(entry.id)),
+          bestLabel: bestEval?.winners?.has(entry.id) ? bestEval.tag : ''
+        }))
+      })
+    }
+  }
+  return list
+})
+
+const visibleDetailRows = computed(() => (
+  onlyDiff.value ? detailRowsFlat.value.filter((row) => row.diff) : detailRowsFlat.value
+))
+
+const totalCompareRows = computed(() => (
+  specKeys.value.length + (hasSkuComparison.value ? 1 : 0) + detailRowsFlat.value.length
 ))
 const visibleKeys = computed(() => {
   if (!onlyDiff.value) return specKeys.value
   return specKeys.value.filter((key) => hasDiff(key))
 })
 
-// 计算每个数值规格行的最优设备集合：仅当所有对比机型都能解析出数值、单位完全一致、方向明确且存在差异时才标注最优项。
+// 计算每个核心规格行的最优设备集合与语义标签（支持单位自动换算与复合规格提取）。
 const bestCellsMap = computed(() => {
   const map = new Map()
   if (!highlightBest.value || devices.value.length < 2) return map
   for (const key of specKeys.value) {
-    const parsedList = devices.value.map((item) => ({
-      id: item.id,
-      metric: parseMetricValue(specValue(item, key))
-    }))
-    if (parsedList.some((entry) => !entry.metric)) continue
-    const units = new Set(parsedList.map((entry) => entry.metric.unit))
-    if (units.size !== 1) continue
-    const unit = parsedList[0].metric.unit
-    const direction = resolveMetricDirection(key, unit)
-    if (!direction) continue
-    const numbers = parsedList.map((entry) => entry.metric.value)
-    const maxVal = Math.max(...numbers)
-    const minVal = Math.min(...numbers)
-    if (maxVal === minVal) continue
-    const targetVal = direction === 'higher' ? maxVal : minVal
-    const winners = new Set(
-      parsedList.filter((entry) => entry.metric.value === targetVal).map((entry) => entry.id)
+    const bestEval = computeBestEvaluation(
+      key,
+      devices.value.map((item) => ({ id: item.id, value: specValue(item, key) }))
     )
-    if (winners.size) map.set(key, winners)
+    if (bestEval) map.set(key, bestEval)
   }
   return map
 })
@@ -167,18 +184,25 @@ const emptyMessage = computed(() => (
   onlyDiff.value && totalCompareRows.value ? '各设备参数完全一致' : '暂无规格数据'
 ))
 
-// 表格与长图复用同一份已筛选数据，报价、差异行和并列最优项只判定一次。
+// 核心与详细对比数据行（供长图导出与矩阵统计复用）
 const comparisonRows = computed(() => {
-  const rows = visibleKeys.value.map((key) => ({
-    id: 'spec:' + key,
-    label: key,
-    diff: hasDiff(key),
-    cells: devices.value.map((item) => ({
-      id: item.id,
-      value: String(specValue(item, key)),
-      best: Boolean(bestCellsMap.value.get(key)?.has(item.id))
-    }))
-  }))
+  const rows = visibleKeys.value.map((key) => {
+    const evalRes = bestCellsMap.value.get(key)
+    return {
+      id: 'spec:' + key,
+      label: key,
+      diff: hasDiff(key),
+      cells: devices.value.map((item) => {
+        const isWinner = Boolean(evalRes?.winners?.has(item.id))
+        return {
+          id: item.id,
+          value: String(specValue(item, key)),
+          best: isWinner,
+          bestLabel: isWinner ? evalRes.tag : ''
+        }
+      })
+    }
+  })
   if (showSkuRow.value) {
     rows.unshift({
       id: 'sku',
@@ -194,8 +218,35 @@ const comparisonRows = computed(() => {
       }))
     })
   }
-  return rows
+  return [...rows, ...visibleDetailRows.value]
 })
+
+// 矩阵展示条目：在详细规格各分组前插入语义分组标题行，方便长参数表分段扫读
+const matrixEntries = computed(() => {
+  const coreRows = comparisonRows.value.filter((row) => !row.isDetail)
+  const entries = coreRows.map((row) => ({ kind: 'row', row }))
+  let currentSection = ''
+  for (const row of visibleDetailRows.value) {
+    if (row.section !== currentSection) {
+      currentSection = row.section
+      entries.push({ kind: 'section', id: `sec:${currentSection}`, title: currentSection })
+    }
+    entries.push({ kind: 'row', row })
+  }
+  return entries
+})
+
+function isLongDetailText(value) {
+  const text = String(value || '')
+  return text.length > 72 || text.split('\n').length > 3
+}
+
+function toggleExpandCell(cellKey) {
+  const next = new Set(expandedDetailCells.value)
+  if (next.has(cellKey)) next.delete(cellKey)
+  else next.add(cellKey)
+  expandedDetailCells.value = next
+}
 
 async function exportImage() {
   if (exporting.value || loading.value || devices.value.length < 2) return
@@ -211,6 +262,7 @@ async function exportImage() {
       })),
       rows: comparisonRows.value,
       emptyMessage: emptyMessage.value,
+      verdict: verdictSnapshot.value,
       dark: theme.value === 'dark'
     })
   } catch {
@@ -224,6 +276,16 @@ watch(highlightBest, (value) => {
   try {
     localStorage.setItem(HIGHLIGHT_BEST_KEY, JSON.stringify(Boolean(value)))
   } catch {
+  }
+})
+
+watch(showDetailSpecs, (value) => {
+  try {
+    localStorage.setItem(SHOW_DETAIL_SPECS_KEY, JSON.stringify(Boolean(value)))
+  } catch {
+  }
+  if (value) {
+    ensureDetailSpecsLoaded()
   }
 })
 
@@ -251,6 +313,33 @@ function resetResult() {
   devices.value = []
   specKeys.value = []
   category.value = ''
+  detailLoadedKey.value = ''
+  expandedDetailCells.value = new Set()
+}
+
+/** 开启「详细规格」开关时按需补拉含 detailSpecs 的对比数据，同组设备只请求一次避免闪烁。 */
+async function ensureDetailSpecsLoaded() {
+  const ids = urlIds.value
+  if (ids.length < 2 || loading.value || loadFailed.value) return
+  const key = ids.join(',')
+  if (detailLoadedKey.value === key) return
+  const seq = requestSeq
+  detailLoading.value = true
+  try {
+    const data = await compareDevices(ids, { includeDetail: true })
+    if (seq !== requestSeq) return
+    if (Array.isArray(data?.devices) && data.devices.length) {
+      devices.value = data.devices
+      specKeys.value = data.specKeys || specKeys.value
+      detailLoadedKey.value = key
+    }
+  } catch {
+    if (seq === requestSeq) {
+      ElMessage.warning('详细规格加载失败，已保留核心参数对比')
+    }
+  } finally {
+    if (seq === requestSeq) detailLoading.value = false
+  }
 }
 
 function syncLocal() {
@@ -264,6 +353,7 @@ function syncLocal() {
 
 // 使用请求序号保证快速切换对比链接时，只有最新一次加载结果会写入页面。
 async function load() {
+  if (activeMode.value === 'upgrade') return
   const seq = ++requestSeq
   const raw = route.query.ids
   if (raw == null || raw === '') {
@@ -288,17 +378,21 @@ async function load() {
   failedImages.value = new Set()
   try {
     if (ids.length >= 2) {
-      const data = await compareDevices(ids)
+      const wantDetail = showDetailSpecs.value
+      const data = await compareDevices(ids, { includeDetail: wantDetail })
       if (seq !== requestSeq) return
       devices.value = data?.devices || []
       specKeys.value = data?.specKeys || []
       category.value = data?.category || devices.value[0]?.category || ''
+      detailLoadedKey.value = wantDetail ? ids.join(',') : ''
+      expandedDetailCells.value = new Set()
     } else {
       const data = await getDeviceById(ids[0])
       if (seq !== requestSeq) return
       devices.value = data ? [data] : []
       specKeys.value = []
       category.value = data?.category || ''
+      detailLoadedKey.value = ''
     }
     if (seq !== requestSeq) return
     syncLocal()
@@ -312,7 +406,7 @@ async function load() {
   }
 }
 
-watch(() => route.query.ids, load, { immediate: true })
+watch(() => [route.query.mode, route.query.ids], load, { immediate: true })
 
 onBeforeUnmount(() => {
   requestSeq += 1
@@ -358,8 +452,12 @@ function isPicked(id) {
 function addDevice(device) {
   if (!canAdd.value || isPicked(device.id)) return
   if (category.value && device.category !== category.value) {
-    ElMessage.warning('仅支持同品类设备对比')
+    ElMessage.warning(`仅支持同品类设备对比，当前已锁定【${categoryLabel.value}】`)
     return
+  }
+  // 当对比页尚未选中任何机型时先清理残留对比栏，防止其他页面的旧品类干扰首次添加
+  if (!devices.value.length && compareList.value.length) {
+    clearCompare()
   }
   if (!addToCompare(device)) return
   dialogVisible.value = false
@@ -370,10 +468,18 @@ function openDialog() {
   if (!canAdd.value) return
   dialogVisible.value = true
   dialogKeyword.value = ''
+  dialogCategory.value = category.value || ''
   searchDialog()
 }
 
-// 连续搜索时仅允许最后一次请求更新列表和加载状态。
+function selectDialogCategory(value) {
+  if (category.value) return
+  if (dialogCategory.value === value) return
+  dialogCategory.value = value
+  searchDialog()
+}
+
+// 连续搜索时仅允许最后一次请求更新列表和加载状态；已选机型后强制锁定同品类查询。
 async function searchDialog() {
   const seq = ++dialogSeq
   dialogLoading.value = true
@@ -383,13 +489,17 @@ async function searchDialog() {
     orderBy: 'released',
     isAsc: false
   }
-  if (category.value) query.category = category.value
+  const activeCat = category.value || dialogCategory.value
+  if (activeCat) query.category = activeCat
   const keyword = normalizeDeviceKeyword(dialogKeyword.value)
   if (keyword) query.keyword = keyword
   try {
     const data = await pageDevices(query)
     if (seq !== dialogSeq) return
-    dialogList.value = data?.records || []
+    const records = data?.records || []
+    dialogList.value = category.value
+      ? records.filter((item) => item.category === category.value)
+      : records
   } catch {
     if (seq !== dialogSeq) return
     dialogList.value = []
@@ -409,8 +519,32 @@ function onImageError(id) {
   <div class="technical-page compare-shell page-enter" :class="{ 'is-dark': theme === 'dark' }">
     <div class="compare-container">
       <header class="compare-head" data-enter>
-        <h1>参数对比</h1>
-        <div v-if="devices.length >= 2" class="compare-head-actions">
+        <div class="compare-head-main">
+          <h1>{{ activeMode === 'upgrade' ? '换机体检' : '参数对比' }}</h1>
+          <div class="mode-switch" role="tablist" aria-label="切换对比或换机模式">
+            <button
+              type="button"
+              role="tab"
+              class="mode-tab"
+              :class="{ 'is-active': activeMode === 'matrix' }"
+              :aria-selected="activeMode === 'matrix'"
+              @click="switchMode('matrix')"
+            >
+              多机横评
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="mode-tab"
+              :class="{ 'is-active': activeMode === 'upgrade' }"
+              :aria-selected="activeMode === 'upgrade'"
+              @click="switchMode('upgrade')"
+            >
+              换机体检
+            </button>
+          </div>
+        </div>
+        <div v-if="activeMode === 'matrix' && devices.length >= 2" class="compare-head-actions">
           <button
             type="button"
             class="tech-primary export-image"
@@ -424,6 +558,9 @@ function onImageError(id) {
         </div>
       </header>
 
+      <UpgradeCheckPanel v-if="activeMode === 'upgrade'" data-enter />
+
+      <template v-else>
       <section class="compare-toolbar" aria-label="对比工具" data-enter>
         <div v-if="devices.length >= 2" class="diff-switch">
           <label class="switch-item">
@@ -436,7 +573,11 @@ function onImageError(id) {
             <span class="switch-track" aria-hidden="true"></span>
             <span>标出最优项</span>
           </label>
-          <span v-if="totalCompareRows" class="diff-summary">{{ diffCount }} / {{ totalCompareRows }} 项不同</span>
+          <label class="switch-item">
+            <input id="show-detail-specs" v-model="showDetailSpecs" type="checkbox">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span>{{ detailLoading ? '详细规格…' : '详细规格' }}</span>
+          </label>
         </div>
         <span v-else class="slot-count">
           <span class="slot-count-dot" aria-hidden="true"></span>
@@ -504,14 +645,20 @@ function onImageError(id) {
           </button>
         </div>
 
-        <div
-          v-else
-          class="matrix-wrap"
-          tabindex="0"
-          role="region"
-          aria-label="设备参数对比矩阵，可横向滚动"
-          data-enter
-        >
+        <template v-else>
+          <CompareVerdictPanel
+            :devices="devices"
+            :category="category"
+            data-enter
+            @verdict-change="verdictSnapshot = $event"
+          />
+          <div
+            class="matrix-wrap"
+            tabindex="0"
+            role="region"
+            aria-label="设备参数对比矩阵，可横向滚动"
+            data-enter
+          >
           <table class="compare-table" :style="{ '--device-count': devices.length }">
             <caption class="visually-hidden">设备参数对比矩阵</caption>
             <thead>
@@ -541,22 +688,55 @@ function onImageError(id) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in comparisonRows" :key="row.id" :class="{ diff: row.diff }">
-                <th scope="row" class="row-head">{{ row.label }}</th>
-                <td v-for="cell in row.cells" :key="cell.id" :class="{ 'is-best': cell.best }">
-                  <ul v-if="cell.offers?.length" class="compare-sku-list">
-                    <li v-for="(offer, idx) in cell.offers" :key="idx">
-                      <span class="compare-sku-label">{{ offer.label }}</span>
-                      <span class="compare-sku-price">{{ offer.price }}</span>
-                    </li>
-                  </ul>
-                  <span v-else class="spec-cell-value">
-                    <span>{{ cell.value }}</span>
-                    <template v-if="cell.best">
-                      <el-icon class="best-icon" aria-hidden="true"><CircleCheck /></el-icon>
-                      <span class="visually-hidden">（最优）</span>
-                    </template>
-                  </span>
+              <template v-for="entry in matrixEntries" :key="entry.kind === 'section' ? entry.id : entry.row.id">
+                <tr v-if="entry.kind === 'section'" class="detail-section-row">
+                  <th :colspan="devices.length + 1" scope="colgroup">{{ entry.title }}</th>
+                </tr>
+                <tr v-else :class="{ diff: entry.row.diff, 'is-detail-row': entry.row.isDetail }">
+                  <th scope="row" class="row-head">{{ entry.row.label }}</th>
+                  <td v-for="cell in entry.row.cells" :key="cell.id" :class="{ 'is-best': cell.best }">
+                    <ul v-if="cell.offers?.length" class="compare-sku-list">
+                      <li v-for="(offer, idx) in cell.offers" :key="idx">
+                        <span class="compare-sku-label">{{ offer.label }}</span>
+                        <span class="compare-sku-price">{{ offer.price }}</span>
+                      </li>
+                    </ul>
+                    <div v-else-if="entry.row.isDetail" class="detail-cell-wrap">
+                      <span v-if="cell.best" class="best-badge">
+                        <el-icon class="best-icon" aria-hidden="true"><CircleCheck /></el-icon>
+                        <span>{{ cell.bestLabel || '最优' }}</span>
+                      </span>
+                      <span
+                        class="detail-cell-text"
+                        :class="{
+                          'is-clamped': isLongDetailText(cell.value) && !expandedDetailCells.has(`${entry.row.id}:${cell.id}`),
+                          'is-muted': cell.value === '暂无'
+                        }"
+                      >
+                        {{ cell.value }}
+                      </span>
+                      <button
+                        v-if="isLongDetailText(cell.value)"
+                        type="button"
+                        class="detail-expand-btn"
+                        @click="toggleExpandCell(`${entry.row.id}:${cell.id}`)"
+                      >
+                        {{ expandedDetailCells.has(`${entry.row.id}:${cell.id}`) ? '收起' : '展开' }}
+                      </button>
+                    </div>
+                    <div v-else class="spec-cell-value">
+                      <span v-if="cell.best" class="best-badge">
+                        <el-icon class="best-icon" aria-hidden="true"><CircleCheck /></el-icon>
+                        <span>{{ cell.bestLabel || '最优' }}</span>
+                      </span>
+                      <span>{{ cell.value }}</span>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+              <tr v-if="showDetailSpecs && !detailLoading && detailLoadedKey && !alignedDetailData.hasAnyDetail">
+                <td :colspan="devices.length + 1" class="detail-empty-notice">
+                  当前对比机型暂未录入扩展详细规格，已展示全部核心参数
                 </td>
               </tr>
               <tr v-if="!comparisonRows.length">
@@ -565,6 +745,8 @@ function onImageError(id) {
             </tbody>
           </table>
         </div>
+        </template>
+      </template>
       </template>
     </div>
 
@@ -581,6 +763,31 @@ function onImageError(id) {
           <h2 :id="titleId" class="dialog-title">添加对比机型</h2>
         </div>
       </template>
+      <div class="dialog-category-bar" role="group" aria-label="按设备品类筛选">
+        <template v-if="category">
+          <span class="dialog-lock-pill">已锁定同品类：仅可添加【{{ categoryLabel }}】</span>
+        </template>
+        <template v-else>
+          <button
+            type="button"
+            class="dialog-cat-chip"
+            :class="{ 'is-active': dialogCategory === '' }"
+            @click="selectDialogCategory('')"
+          >
+            全部
+          </button>
+          <button
+            v-for="cat in CATEGORY_LIST"
+            :key="cat.value"
+            type="button"
+            class="dialog-cat-chip"
+            :class="{ 'is-active': dialogCategory === cat.value }"
+            @click="selectDialogCategory(cat.value)"
+          >
+            {{ cat.label }}
+          </button>
+        </template>
+      </div>
       <form class="dialog-search" @submit.prevent="searchDialog">
         <label class="visually-hidden" for="compare-keyword">搜索设备</label>
         <el-input
@@ -610,13 +817,16 @@ function onImageError(id) {
           </span>
           <div class="dialog-info">
             <span class="dialog-name">{{ item.name }}</span>
-            <span class="dialog-price">{{ formatPrice(item.price, item.priceValue) }}</span>
+            <span class="dialog-meta-line">
+              <span class="dialog-cat-tag">{{ CATEGORY_MAP[item.category] || item.category }}</span>
+              <span class="dialog-price">{{ formatPrice(item.price, item.priceValue) }}</span>
+            </span>
           </div>
           <button
             type="button"
             class="dialog-add"
             :aria-label="(isPicked(item.id) ? '已添加 ' : '添加 ') + item.name"
-            :disabled="isPicked(item.id) || !canAdd"
+            :disabled="isPicked(item.id) || !canAdd || (Boolean(category) && item.category !== category)"
             @click="addDevice(item)"
           >
             <el-icon aria-hidden="true"><Check v-if="isPicked(item.id)" /><Plus v-else /></el-icon>
@@ -660,6 +870,46 @@ function onImageError(id) {
 
 .compare-head {
   flex-wrap: wrap;
+  margin-block-end: 1.25rem;
+}
+
+.compare-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 999px;
+  background: var(--tech-tile);
+}
+
+.mode-tab {
+  height: 2rem;
+  padding-inline: 0.9375rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tech-ink-2);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.mode-tab:hover:not(.is-active) {
+  color: var(--tech-ink);
+}
+
+.mode-tab.is-active {
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .compare-head h1 {
@@ -754,7 +1004,6 @@ function onImageError(id) {
   flex-wrap: wrap;
 }
 
-.diff-summary,
 .slot-count {
   color: var(--tech-ink-3);
   font-family: var(--tech-font-mono);
@@ -1112,11 +1361,20 @@ function onImageError(id) {
 }
 
 .spec-cell-value {
-  display: inline-flex;
-  align-items: baseline;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 0.35rem;
   max-inline-size: 100%;
   white-space: pre-line;
+}
+
+.compare-table td.is-best {
+  background: rgb(16 185 129 / 7%);
+}
+
+.compare-shell.is-dark .compare-table td.is-best {
+  background: rgb(16 185 129 / 14%);
 }
 
 .is-best .spec-cell-value {
@@ -1124,9 +1382,29 @@ function onImageError(id) {
   font-weight: 600;
 }
 
+.best-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  inline-size: fit-content;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(16 185 129 / 14%);
+  color: #047857;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.compare-shell.is-dark .best-badge {
+  background: rgb(16 185 129 / 22%);
+  color: #34d399;
+}
+
 .best-icon {
   flex: none;
-  align-self: center;
+  font-size: 0.8125rem;
 }
 
 .compare-sku-list {
@@ -1254,6 +1532,133 @@ function onImageError(id) {
   color: var(--picker-ink);
 }
 
+.detail-section-row th {
+  padding: 0.75rem 1.25rem;
+  border-block-start: 1px solid var(--tech-rule);
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: start;
+  letter-spacing: 0.04em;
+}
+
+.detail-cell-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.detail-cell-text {
+  white-space: pre-line;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.detail-cell-text.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.detail-cell-text.is-muted {
+  color: var(--tech-ink-3);
+}
+
+.detail-best-mark {
+  display: inline-flex;
+  align-items: center;
+}
+
+.detail-expand-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary-ink, #0066cc);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.detail-expand-btn:hover {
+  text-decoration: underline;
+}
+
+.detail-empty-notice {
+  padding: 1.15rem 1.25rem;
+  color: var(--tech-ink-3);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.dialog-category-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+  margin-block-end: 0.75rem;
+}
+
+.dialog-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1.85rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--picker-line);
+  border-radius: 999px;
+  background: var(--picker-fill);
+  color: var(--picker-ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.dialog-cat-chip {
+  min-block-size: 1.85rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--picker-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--picker-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.dialog-cat-chip:hover {
+  border-color: var(--picker-ink);
+  color: var(--picker-ink);
+}
+
+.dialog-cat-chip.is-active {
+  border-color: var(--picker-ink);
+  background: var(--picker-ink);
+  color: var(--picker-surface);
+}
+
+.dialog-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block-start: 0.2rem;
+}
+
+.dialog-cat-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--picker-line);
+  border-radius: 4px;
+  background: var(--picker-fill);
+  color: var(--picker-muted);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
 .dialog-search {
   display: flex;
   flex: none;
@@ -1359,8 +1764,6 @@ function onImageError(id) {
 }
 
 .dialog-price {
-  display: block;
-  margin-block-start: 0.125rem;
   color: var(--picker-muted);
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;

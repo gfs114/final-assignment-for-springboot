@@ -2,6 +2,7 @@ package com.example.backend.exception;
 
 import lombok.Getter;
 
+/** 自定义业务异常，携带对应 HTTP/业务错误码，由 GlobalExceptionHandler 统一转为 JsonResult。 */
 @Getter
 public class BusinessException extends RuntimeException {
 

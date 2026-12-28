@@ -1,6 +1,7 @@
 package com.example.backend.dto;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -9,6 +10,10 @@ import lombok.Data;
  */
 @Data
 public class ArticleReviewDTO {
+
+    @NotNull(message = "请重新打开稿件获取送审版本")
+    @PositiveOrZero(message = "送审版本无效")
+    private Long submissionVersion;
 
     @NotNull(message = "请选择审核结果")
     private Boolean approved;

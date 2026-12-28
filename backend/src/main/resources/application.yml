@@ -5,11 +5,14 @@ server:
       # 本项目使用 JWT 无状态认证，关闭 DevTools 默认开启的会话持久化，避免依赖临时目录
       persistent: false
 spring:
+  config:
+    # 个人配置留在仓库外，部署时可直接注入同名环境变量。
+    import: optional:file:${user.home}/.config/device-catalog/local.properties
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:device_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
     username: ${DB_USERNAME:root}
-    password: ${DB_PASSWORD:123456}
+    password: ${DB_PASSWORD}
   servlet:
     multipart:
       max-file-size: 10MB
@@ -50,9 +53,8 @@ mybatis-plus:
       logic-delete-field: deleted
       logic-delete-value: 1
       logic-not-delete-value: 0
-  mapper-locations: classpath*:/mapper/**/*.xml
 jwt:
-  secret: ${JWT_SECRET:DigitalCatalogSpringBoot4JwtSecretKeyForHS256Auth2026!}
+  secret: ${JWT_SECRET:}
   expiration: ${JWT_EXPIRATION:86400000}
   remember-expiration: ${JWT_REMEMBER_EXPIRATION:604800000}
 app:
@@ -67,6 +69,7 @@ app:
     vector-store-path: ${AI_VECTOR_STORE_PATH:storage/ai/vector-store.json}
     openai:
       base-url: ${AI_OPENAI_BASE_URL:https://api.deepseek.com}
+      api-protocol: ${AI_OPENAI_API_PROTOCOL:chat}
       api-key: ${AI_OPENAI_API_KEY:}
       model: ${AI_OPENAI_MODEL:deepseek-chat}
       embedding-model: ${AI_OPENAI_EMBEDDING_MODEL:}

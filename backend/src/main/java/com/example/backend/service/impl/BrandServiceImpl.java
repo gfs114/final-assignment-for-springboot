@@ -3,7 +3,7 @@ package com.example.backend.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.example.backend.common.PageVO;
 import com.example.backend.common.SlugValidator;
 import com.example.backend.common.StorageUrlNormalizer;
@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 品牌管理业务实现，负责品牌树组装、Redis 缓存读写以及品牌改名/层级调整/删除时的关联完整性维护。
@@ -42,7 +41,7 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
     private static final String BRAND_TREE_PREFIX = "brand:tree:";
     private static final String DEVICE_ID_CACHE_PATTERN = "device:id:*";
     private static final String DEVICE_SLUG_CACHE_PATTERN = "device:slug:*";
-    private static final long CACHE_TTL_SECONDS = 3600L;
+    private static final int CACHE_TTL_SECONDS = 3600;
 
     private final DeviceMapper deviceMapper;
     private final RedisUtils redisUtils;
@@ -64,6 +63,7 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
             log.warn("读取品牌树缓存失败: {}", ex.getMessage());
         }
 
+        String revision = redisUtils.catalogRevision();
         List<Brand> allBrands = list(new LambdaQueryWrapper<Brand>()
                 .orderByAsc(Brand::getSortOrder)
                 .orderByAsc(Brand::getId));
@@ -93,7 +93,7 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
 
         List<BrandTreeVO> result = normalizedCategory != null ? pruneEmptyNodes(roots) : roots;
         try {
-            redisUtils.set(cacheKey, result, CACHE_TTL_SECONDS, TimeUnit.SECONDS);
+            redisUtils.fillCatalog(revision, result, CACHE_TTL_SECONDS, cacheKey);
         } catch (Exception ex) {
             log.warn("写入品牌树缓存失败: {}", ex.getMessage());
         }
@@ -187,13 +187,13 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
             update(null, new LambdaUpdateWrapper<Brand>()
                     .eq(Brand::getRootName, oldName)
                     .set(Brand::getRootName, name));
-            deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+            deviceMapper.update(null, deviceChange()
                     .eq(Device::getBrand, oldName)
                     .set(Device::getBrand, name));
-            deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+            deviceMapper.update(null, deviceChange()
                     .eq(Device::getParentBrand, oldName)
                     .set(Device::getParentBrand, name));
-            deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+            deviceMapper.update(null, deviceChange()
                     .eq(Device::getRootBrand, oldName)
                     .set(Device::getRootBrand, name));
         }
@@ -242,6 +242,7 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
 
     @Override
     public void evictBrandCache() {
+        redisUtils.invalidateCatalogRevision();
         try {
             redisUtils.deleteByPattern(BRAND_TREE_PREFIX + "*");
         } catch (Exception ex) {
@@ -281,9 +282,14 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
         updateDeviceHierarchy(independent, null, brand.getName());
     }
 
+    // 品牌级联也会改动设备编辑页的回填字段，使改名前打开的表单失效。
+    private LambdaUpdateWrapper<Device> deviceChange() {
+        return new LambdaUpdateWrapper<Device>().setSql("edit_version = edit_version + 1");
+    }
+
     private void updateDeviceHierarchy(List<Long> ids, String parent, String root) {
         if (!ids.isEmpty()) {
-            deviceMapper.update(null, new LambdaUpdateWrapper<Device>().in(Device::getId, ids)
+            deviceMapper.update(null, deviceChange().in(Device::getId, ids)
                     .set(Device::getParentBrand, parent).set(Device::getRootBrand, root));
         }
     }
@@ -368,7 +374,7 @@ public class BrandServiceImpl extends ServiceImpl<BrandMapper, Brand> implements
                     .set(Brand::getRootName, newRoot)
                     .set(Brand::getLevel, childLevel));
             if (expectedOldRoot != null && !expectedOldRoot.equals(newRoot)) {
-                deviceMapper.update(null, new LambdaUpdateWrapper<Device>()
+                deviceMapper.update(null, deviceChange()
                         .eq(Device::getBrand, child.getName())
                         .eq(Device::getParentBrand, parentName)
                         .eq(Device::getRootBrand, expectedOldRoot)

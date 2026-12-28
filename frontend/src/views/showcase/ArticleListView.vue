@@ -90,9 +90,8 @@ async function fetchArticles() {
     articles.value = []
     total.value = 0
     loadFailed.value = true
-  } finally {
-    if (seq === requestSeq) loading.value = false
   }
+  if (seq === requestSeq) loading.value = false
 }
 
 watch(() => route.fullPath, () => {

@@ -107,19 +107,12 @@ function formatScore(value) {
 }
 
 function readHighScore() {
-  try {
-    const raw = Number.parseInt(localStorage.getItem(HIGH_SCORE_STORAGE_KEY) || '0', 10)
-    return Number.isFinite(raw) && raw > 0 ? Math.min(99999, raw) : 0
-  } catch {
-    return 0
-  }
+  const raw = Number.parseInt(localStorage.getItem(HIGH_SCORE_STORAGE_KEY) || '0', 10)
+  return Number.isFinite(raw) && raw > 0 ? Math.min(99999, raw) : 0
 }
 
 function writeHighScore(value) {
-  try {
-    localStorage.setItem(HIGH_SCORE_STORAGE_KEY, String(Math.min(99999, Math.floor(value))))
-  } catch {
-  }
+  localStorage.setItem(HIGH_SCORE_STORAGE_KEY, String(Math.min(99999, Math.floor(value))))
 }
 
 function buildTerrainPattern(length) {

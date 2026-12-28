@@ -32,9 +32,9 @@ function toRecentItem(device) {
 }
 
 function readRecentViews(key) {
+  const raw = localStorage.getItem(key)
+  if (!raw) return []
   try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) {
       localStorage.removeItem(key)
@@ -45,26 +45,17 @@ function readRecentViews(key) {
       .map(toRecentItem)
       .slice(0, MAX_RECENT_VIEWS)
   } catch {
-    try {
-      localStorage.removeItem(key)
-    } catch {
-    }
+    localStorage.removeItem(key)
     return []
   }
 }
 
 function persistRecentViews(key, list) {
-  try {
-    localStorage.setItem(key, JSON.stringify(list))
-  } catch {
-  }
+  localStorage.setItem(key, JSON.stringify(list))
 }
 
 // 清理旧版未隔离账号的共享键，防止历史遗留数据串号
-try {
-  localStorage.removeItem(LEGACY_RECENT_VIEWS_KEY)
-} catch {
-}
+localStorage.removeItem(LEGACY_RECENT_VIEWS_KEY)
 
 export const recentViews = ref(readRecentViews(storageKey.value))
 
@@ -82,8 +73,5 @@ export function addRecentView(device) {
 
 export function clearRecentViews() {
   recentViews.value = []
-  try {
-    localStorage.removeItem(storageKey.value)
-  } catch {
-  }
+  localStorage.removeItem(storageKey.value)
 }

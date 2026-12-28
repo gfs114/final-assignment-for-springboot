@@ -107,8 +107,6 @@ async function confirmAction() {
       emit('close-drawer')
       router.push(`/device/${first.slug}`)
     }
-  } catch {
-    // 业务接口错误已由全局拦截器提示
   } finally {
     busy.value = false
   }
@@ -175,7 +173,6 @@ async function undoAction() {
       status.value = 'undone'
       router.push(snap.previousPath)
     }
-  } catch {
   } finally {
     busy.value = false
   }

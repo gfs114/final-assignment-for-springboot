@@ -70,7 +70,6 @@ async function submitRegister() {
     })
     ElMessage.success('注册成功，请登录')
     await router.push('/login')
-  } catch {
   } finally {
     loading.value = false
   }

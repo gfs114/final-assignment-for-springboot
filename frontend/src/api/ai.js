@@ -1,18 +1,21 @@
 import { ElMessage } from 'element-plus'
 import router from '../router/index.js'
 import http from '../utils/http.js'
+import { CATEGORY_MAP } from '../utils/format.js'
 import { clearAuth, getToken } from '../utils/auth.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api/').replace(/\/+$/, '')
-const STRUCTURED_EVENTS = new Set(['meta', 'delta', 'cards', 'actions', 'done', 'error'])
+const STRUCTURED_EVENTS = new Set(['meta', 'delta', 'cards', 'actions', 'sources', 'done', 'error'])
 const VALID_PROVIDERS = new Set(['openai', 'ollama'])
-const ALLOWED_ACTION_TYPES = new Set([
-  'FAVORITE_DEVICE',
-  'UNFAVORITE_DEVICE',
-  'ADD_TO_COMPARE',
-  'OPEN_CORRECTION',
-  'NAVIGATE_DEVICE'
-])
+const RESERVED_SLUGS = new Set(['hot', 'compare', 'page', 'stats', 'id'])
+// 与 AiSiteTools 的登录要求和单次操作设备上限一致。
+const ACTION_RULES = {
+  FAVORITE_DEVICE: { requiresLogin: true, limit: 1 },
+  UNFAVORITE_DEVICE: { requiresLogin: true, limit: 1 },
+  ADD_TO_COMPARE: { requiresLogin: false, limit: 4 },
+  OPEN_CORRECTION: { requiresLogin: true, limit: 1 },
+  NAVIGATE_DEVICE: { requiresLogin: false, limit: 1 }
+}
 const CONVERSATION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/
 const RAG_REBUILD_TIMEOUT_MS = 120000
 const MODEL_LIST_TIMEOUT_MS = 12000
@@ -29,22 +32,51 @@ function isPositiveSafeInt(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
+function isNullableString(value) {
+  return value === null || typeof value === 'string'
+}
+
 function isValidDeviceCard(item) {
   return isPlainObject(item)
     && isPositiveSafeInt(item.id)
-    && isNonEmptyString(item.slug)
+    && typeof item.slug === 'string'
+    && /^[a-z0-9-]+$/.test(item.slug)
+    && !RESERVED_SLUGS.has(item.slug)
     && isNonEmptyString(item.name)
+    && isNonEmptyString(item.brand)
+    && typeof item.category === 'string'
+    && Object.hasOwn(CATEGORY_MAP, item.category)
+    && isNullableString(item.price)
+    && isNullableString(item.image)
+}
+
+function isValidDeviceList(items, limit) {
+  return Array.isArray(items) && items.length > 0 && items.length <= limit
+    && items.every(isValidDeviceCard)
+    && new Set(items.map(item => item.id)).size === items.length
+    && new Set(items.map(item => item.slug)).size === items.length
 }
 
 function isValidActionItem(item) {
-  return isPlainObject(item)
-    && isNonEmptyString(item.actionId)
-    && typeof item.actionType === 'string'
-    && ALLOWED_ACTION_TYPES.has(item.actionType)
+  if (!isPlainObject(item) || typeof item.actionType !== 'string'
+    || !Object.hasOwn(ACTION_RULES, item.actionType)) return false
+
+  const rule = ACTION_RULES[item.actionType]
+  return isNonEmptyString(item.actionId)
     && isNonEmptyString(item.title)
-    && Array.isArray(item.devices)
-    && item.devices.length > 0
-    && item.devices.every(isValidDeviceCard)
+    && isNullableString(item.reason)
+    && item.requiresLogin === rule.requiresLogin
+    && isValidDeviceList(item.devices, rule.limit)
+    && item.devices.every(device => device.category === item.devices[0].category)
+}
+
+function isValidWebSource(item) {
+  return isPlainObject(item)
+    && isNonEmptyString(item.title)
+    && typeof item.url === 'string'
+    && /^https?:\/\//i.test(item.url)
+    && isNonEmptyString(item.domain)
+    && isNullableString(item.snippet)
 }
 
 // 严格按 OpenAPI AiStreamEvent 契约校验事件字段、正整数 ID、操作类型白名单、嵌套设备 slug 及会话归属。
@@ -68,10 +100,17 @@ function validateStructuredPayload(eventName, parsed, expectedConversationId) {
     return isPlainObject(parsed) && typeof parsed.content === 'string'
   }
   if (eventName === 'cards') {
-    return Array.isArray(parsed) && parsed.every(isValidDeviceCard)
+    return isValidDeviceList(parsed, 6)
   }
   if (eventName === 'actions') {
-    return Array.isArray(parsed) && parsed.every(isValidActionItem)
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 3
+      && parsed.every(isValidActionItem)
+      && new Set(parsed.map(item => item.actionId)).size === parsed.length
+  }
+  if (eventName === 'sources') {
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 6
+      && parsed.every(isValidWebSource)
+      && new Set(parsed.map(item => item.url)).size === parsed.length
   }
   if (eventName === 'done') {
     return isPlainObject(parsed) && isNonEmptyString(parsed.finishReason)
@@ -100,8 +139,16 @@ export function updateAdminAiConfig(payload) {
   return http.put('/admin/ai/config', payload)
 }
 
-export function testAdminAiConnection(provider) {
-  return http.post('/admin/ai/test', provider ? { provider } : {})
+export function testAdminAiConnection(payloadOrProvider) {
+  if (!payloadOrProvider) return http.post('/admin/ai/test', {})
+  const body = typeof payloadOrProvider === 'string'
+    ? { provider: payloadOrProvider }
+    : payloadOrProvider
+  return http.post('/admin/ai/test', body)
+}
+
+export function getAdminAiLogs(limit = 10) {
+  return http.get('/admin/ai/logs', { params: { limit } })
 }
 
 export function fetchAdminAiModels(payload) {
@@ -214,6 +261,7 @@ export async function streamAiChat(payload, handlers = {}, signal) {
     else if (eventName === 'delta') handlers.onDelta?.(parsed)
     else if (eventName === 'cards') handlers.onCards?.(parsed)
     else if (eventName === 'actions') handlers.onActions?.(parsed)
+    else if (eventName === 'sources') handlers.onSources?.(parsed)
     else if (eventName === 'done') {
       receivedTerminal = true
       const reason = parsed.finishReason.trim().toLowerCase()

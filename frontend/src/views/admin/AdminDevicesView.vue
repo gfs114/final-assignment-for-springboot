@@ -50,6 +50,7 @@ const uploading = ref(false)
 const dialogVisible = ref(false)
 const activeTab = ref('basic')
 const editingId = ref(null)
+const editVersion = ref(null)
 const previewFailed = ref(false)
 const tableRef = ref()
 const formRef = ref()
@@ -215,9 +216,8 @@ async function loadDevices() {
       records.value = []
       total.value = 0
     }
-  } finally {
-    if (request === listRequest) loading.value = false
   }
+  if (request === listRequest) loading.value = false
 }
 
 function onSelectionChange(rows) {
@@ -296,6 +296,7 @@ function focusField(prop) {
 function resetForm() {
   detailRequest += 1
   editingId.value = null
+  editVersion.value = null
   activeTab.value = 'basic'
   detailLoading.value = false
   uploading.value = false
@@ -318,9 +319,8 @@ async function ensureBrands() {
     brandOptions.value = await brandRequest
   } catch {
     brandOptions.value = []
-  } finally {
-    brandRequest = null
   }
+  brandRequest = null
 }
 
 function isWithinBrandWindow(brandItem, released) {
@@ -399,6 +399,7 @@ async function openEdit(row) {
   try {
     const detail = await getAdminDevice(row.id)
     if (request !== detailRequest) return
+    editVersion.value = detail.editVersion
     Object.assign(form, {
       name: detail.name || '',
       slug: detail.slug || '',
@@ -432,9 +433,8 @@ async function openEdit(row) {
     initialSnapshot = buildFormSnapshot()
   } catch {
     if (request === detailRequest) dialogVisible.value = false
-  } finally {
-    if (request === detailRequest) detailLoading.value = false
   }
+  if (request === detailRequest) detailLoading.value = false
 }
 
 function handleDrawerBeforeClose(done) {
@@ -492,7 +492,6 @@ async function handleImageUpload(event) {
     if (session !== detailRequest) return
     form.image = result.url
     ElMessage.success('图片上传成功')
-  } catch {
   } finally {
     if (session === detailRequest) uploading.value = false
   }
@@ -614,10 +613,16 @@ async function saveDevice() {
     return
   }
   const editing = Boolean(editingId.value)
+  // 保存冲突时保留当前输入，重新打开设备才能获取与表单匹配的新版本。
+  if (editing && (!Number.isSafeInteger(editVersion.value) || editVersion.value < 0)) {
+    ElMessage.warning('缺少设备版本，请重新打开编辑页')
+    return
+  }
   // 清空最后一个数值报价后，不能把之前自动推导的起步价当作独立报价再提交。
   const clearBase = initialSkuPrice && !skus.some(item => item.priceValue != null)
     && form.price === initialSkuPrice.price && String(form.priceValue) === String(initialSkuPrice.value)
   const payload = {
+    editVersion: editing ? editVersion.value : undefined,
     slug: form.slug.trim(),
     category: form.category,
     brand: form.brand.trim(),
@@ -641,22 +646,18 @@ async function saveDevice() {
     initialSnapshot = buildFormSnapshot()
     dialogVisible.value = false
     await loadDevices()
-  } catch {
   } finally {
     saving.value = false
   }
 }
 
 async function removeDevice(row) {
-  try {
-    await ElMessageBox.confirm(`确定删除设备“${row.name}”吗？`, '删除设备', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定删除设备“${row.name}”吗？`, '删除设备', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   deletingId.value = row.id
   try {
     await deleteDevice(row.id)
@@ -664,7 +665,6 @@ async function removeDevice(row) {
     clearSelection()
     if (records.value.length === 1 && query.pageNum > 1) query.pageNum -= 1
     await loadDevices()
-  } catch {
   } finally {
     deletingId.value = null
   }
@@ -675,15 +675,12 @@ async function confirmBatchDelete() {
   const count = selectedRows.value.length
   const names = selectedRows.value.slice(0, 5).map((item) => item.name).join('、')
   const summary = count > 5 ? `${names} 等 ${count} 台` : names
-  try {
-    await ElMessageBox.confirm(`确定删除以下设备吗？${summary}`, '批量删除设备', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
-    return
-  }
+  const confirmed = await ElMessageBox.confirm(`确定删除以下设备吗？${summary}`, '批量删除设备', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(() => true, () => false)
+  if (!confirmed) return
   const ids = selectedRows.value.map((item) => item.id)
   batchDeleting.value = true
   try {
@@ -696,7 +693,6 @@ async function confirmBatchDelete() {
       query.pageNum = Math.max(1, Math.min(query.pageNum - 1, Math.ceil(total.value / query.pageSize) || 1))
       await loadDevices()
     }
-  } catch {
   } finally {
     batchDeleting.value = false
   }

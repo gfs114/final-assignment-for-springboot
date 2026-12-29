@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowDown, ArrowRight, Box, Cpu, Headset, Iphone, Monitor, Platform } from '@element-plus/icons-vue'
 import { getDeviceBySlug } from '../../api/device.js'
 import { formatPrice } from '../../utils/format.js'
@@ -78,6 +78,7 @@ const showDown = ref(true)
 const ready = ref(false)
 const linksReady = ref(false)
 const portalInteractive = ref(false)
+const categoryHeading = ref(null)
 const chapter = ref(0)
 const daylight = ref(false)
 const title = ref(baseChapters[0].title)
@@ -99,9 +100,11 @@ let px = 0, py = 0, aimX = 0, aimY = 0
 let visible = false, continuous = false
 let lastToneKey = ''
 let lastDrawerProgress = -1
-// 自动播放：模型就绪且仍停在片头时自动开播；用户滚动/触摸/按键或手动暂停后即交还控制权。
+// 自动播放：进入页面先停在片头，只有向下的鼠标滚轮或点击「向下滚动」才开播；用户接管后交还滚动控制。
 let autoEnabled = true
 let autoStarted = false
+let autoPending = false
+let skipRequested = false
 
 function emitDrawerProgress(val) {
   const clamped = Math.max(0, Math.min(1, Number(val) || 0))
@@ -198,6 +201,7 @@ function setImmersiveScrollbar(on) {
 // 用户主动接管（滚轮、触摸、翻页键、点章节、跳过）后不再自动播放，把漫游控制权交还给滚动。
 function takeover() {
   autoEnabled = false
+  autoPending = false
   autoSuspended.value = false
   stop()
 }
@@ -215,6 +219,23 @@ function resumeAuto() {
   playing.value = true
   last = 0
   schedule()
+}
+
+// 只在明确的向下滚动意图出现后置位，避免进入首页就自动播放。
+function requestAutoPlay() {
+  if (!enabled.value || !autoEnabled || autoStarted || autoPending) return
+  autoPending = true
+  last = 0
+  schedule()
+}
+
+// 初始向下滚轮触发播放；开播后再滚轮则接管为滚动定位，保留原有手势控制。
+function onWheel(event) {
+  if (playing.value) {
+    takeover()
+    return
+  }
+  if (event.deltaY > 0) requestAutoPlay()
 }
 
 function schedule() {
@@ -294,7 +315,17 @@ function scrollBelowStage(category = 'all', targetId = '') {
 }
 
 function skip() {
-  enterCorridor()
+  takeover()
+  skipRequested = true
+  if (world) seekToCategoryScene()
+}
+
+function seekToCategoryScene() {
+  // 同步画面与滚动位置，直接绘制第 8 幕，避免补播沿途镜头。
+  seek(PARTING_SETTLE)
+  scroll()
+  progress = PARTING_SETTLE
+  coverProgress = coverTarget
 }
 
 function replay() {
@@ -308,6 +339,8 @@ function replay() {
   autoSuspended.value = false
   stop()
   window.scrollTo({ top: 0, behavior: 'smooth' })
+  autoPending = true
+  schedule()
 }
 
 defineExpose({ replay, enterCorridor })
@@ -418,6 +451,10 @@ function tick(now) {
   portalInteractive.value = props.drawerCover
     ? (portalEnter > 0.65 && coverProgress < 0.25)
     : (portalEnter > 0.65)
+  if (skipRequested && portalInteractive.value) {
+    skipRequested = false
+    nextTick(() => categoryHeading.value?.focus({ preventScroll: true }))
+  }
 
   const style = stage.value.style
   style.setProperty('--ink', String(copyOpacity))
@@ -484,8 +521,9 @@ function tick(now) {
     return
   }
 
-  // 自动播放：模型就绪且仍停在片头（滚动位置仍在轨道最前 3%）时直接开播一次，之后完全交给用户滚动。
-  if (autoEnabled && !autoStarted && ready.value && window.scrollY - startY() < span * 0.03) {
+  // 只有用户向下滚轮或点击「向下滚动」后才开播；等待模型加载期间保持挂起。
+  if (autoEnabled && autoPending && !autoStarted && ready.value && window.scrollY - startY() < span * 0.03) {
+    autoPending = false
     autoStarted = true
     playing.value = true
     last = 0
@@ -509,6 +547,7 @@ function dispose() {
   cancelAnimationFrame(raf)
   raf = 0
   visible = continuous = ready.value = false
+  skipRequested = false
   observer?.disconnect()
   sizing?.disconnect()
   world?.dispose()
@@ -525,6 +564,7 @@ async function start() {
   // 每次重建 3D 世界都视为一次全新的片头，自动播放重新待命。
   autoEnabled = true
   autoStarted = false
+  autoPending = false
   autoSuspended.value = false
   if (!enabled.value) return
   // 打开/刷新页面时浏览器会恢复上次的滚动位置，可能直接落在动画中段；
@@ -550,6 +590,7 @@ async function start() {
     sizing.observe(track.value)
     resize()
     progress = target
+    if (skipRequested) seekToCategoryScene()
     observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting
       if (!visible) {
@@ -582,7 +623,7 @@ watch(immersiveScrollbar, (on) => setImmersiveScrollbar(on), { immediate: true }
 
 onMounted(() => {
   window.addEventListener('scroll', scroll, { passive: true })
-  window.addEventListener('wheel', takeover, { passive: true })
+  window.addEventListener('wheel', onWheel, { passive: true })
   window.addEventListener('touchmove', takeover, { passive: true })
   window.addEventListener('keydown', interrupt)
   document.addEventListener('visibilitychange', visibility)
@@ -592,7 +633,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   dispose()
   window.removeEventListener('scroll', scroll)
-  window.removeEventListener('wheel', takeover)
+  window.removeEventListener('wheel', onWheel)
   window.removeEventListener('touchmove', takeover)
   window.removeEventListener('keydown', interrupt)
   document.removeEventListener('visibilitychange', visibility)
@@ -674,7 +715,7 @@ onBeforeUnmount(() => {
       <div class="corridor-portal" :class="{ 'is-ready': portalInteractive }" :inert="!portalInteractive">
         <div class="corridor-card">
           <div class="corridor-head">
-            <h2 id="home-categories">按品类探索</h2>
+            <h2 id="home-categories" ref="categoryHeading" tabindex="-1">按品类探索</h2>
             <router-link class="corridor-all-link" to="/devices">
               <span>全部机型</span>
               <el-icon aria-hidden="true"><ArrowRight /></el-icon>
@@ -722,7 +763,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="!ready" class="loading" role="status" aria-label="正在载入模型"></div>
-      <button v-else-if="chapter === 0 && !playing && showDown" type="button" class="down" @click="jump(1)">
+      <button v-else-if="chapter === 0 && !playing && showDown" type="button" class="down" @click="requestAutoPlay">
         向下滚动 <span aria-hidden="true">↓</span>
       </button>
     </div>
@@ -788,6 +829,11 @@ canvas {
   height: 100%;
   display: block;
   opacity: var(--canvas-alpha, 1);
+}
+
+/* 第 8 幕的模型加载期间隐藏上一帧，品类入口仍可使用。 */
+.cinema.parting:has(> .loading) > canvas {
+  opacity: 0;
 }
 
 .corridor-ambient-glow {

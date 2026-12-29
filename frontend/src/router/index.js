@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession } from '../api/auth.js'
 import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/auth.js'
 
-const whitePass = ['/', '/home_backup', '/home_test', '/home_test1', '/devices', '/category', '/device', '/compare', '/chip-map', '/lab-2026', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
+const whitePass = ['/', '/home_backup', '/home_test', '/devices', '/category', '/device', '/compare', '/chip-map', '/lab-2026', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 
 function isWhitePass(path) {
   return whitePass.some((item) => (item === '/' ? path === '/' : path === item || path.startsWith(`${item}/`)))
@@ -29,13 +29,6 @@ const routes = [
     name: 'home_test',
     component: homeView,
     props: { withJourney: true },
-    meta: { title: '首页' }
-  },
-  {
-    path: '/home_test1',
-    name: 'home_test1',
-    component: homeView,
-    props: { seamlessJourney: true },
     meta: { title: '首页' }
   },
   {

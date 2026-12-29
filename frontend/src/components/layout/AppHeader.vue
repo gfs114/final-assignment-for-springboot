@@ -41,8 +41,8 @@ let suppressShortcutSlash = false
 let justSelectedOnEnter = false
 let suggestSeq = 0
 
-const isHeroRoute = computed(() => route.path === '/' || route.name === 'home' || route.name === 'home_backup' || route.name === 'home_test' || route.name === 'home_test1')
-const isJourneyDark = computed(() => (route.name === 'home' || route.name === 'home_test1') && headerJourneyTone.value === 'dark')
+const isHeroRoute = computed(() => ['home', 'home_backup', 'home_test'].includes(route.name))
+const isJourneyDark = computed(() => route.name === 'home' && headerJourneyTone.value === 'dark')
 const isHeaderDark = computed(() => theme.value === 'dark' || isJourneyDark.value)
 const isOverlay = computed(() => isHeroRoute.value && !scrolled.value)
 const trimmedKeyword = computed(() => normalizeDeviceKeyword(keyword.value))

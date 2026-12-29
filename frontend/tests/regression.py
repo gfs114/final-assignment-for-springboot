@@ -228,7 +228,7 @@ def check_home_interaction(page, base):
         return ok(r, [])
 
     page.route("**/*", lambda r: handle(r, base, route_api))
-    page.goto(base + "/", wait_until="domcontentloaded")
+    page.goto(base + "/home_backup", wait_until="domcontentloaded")
     title = page.locator(".hero-title")
     expect(title).to_have_text("最新 1")
     expect(page.locator(".stage-fallback")).to_have_text("最新 1")
@@ -263,6 +263,69 @@ def check_home_interaction(page, base):
     expect(page.locator(".hot-lead-title")).to_have_text("热门 1")
     assert not any("three.js" in url or "gsap" in url or "heroLabThree" in url for url in scripts)
     print("home partial loading, keyboard selection, failed image, reduced motion and price spacing passed")
+
+
+def check_home_entry(page, base):
+    # 两个已撤销的入口不再映射首页。减弱动效只关闭正式首页漫游，保留新版功能矩阵。
+    held_models = []
+
+    def serve_home(r):
+        if r.request.url == base + "/models/home/sony-wh-1000xm6.glb":
+            held_models.append(r)
+            return
+        handle(r, base, lambda req, path:
+               ok(req, dict(records=[], total=0) if path.endswith("/page") else []))
+
+    page.route("**/*", serve_home)
+    page.emulate_media(reduced_motion="reduce")
+    for path in ("/home_test1", "/home_test2"):
+        page.goto(base + path, wait_until="domcontentloaded")
+        expect(page.locator(".not-found-code")).to_contain_text("ERR_404_NOT_FOUND")
+        expect(page).to_have_url(base + path)
+    for path in ("/home_backup", "/"):
+        page.goto(base + path, wait_until="domcontentloaded")
+        expect(page.locator(".billboard")).to_be_visible()
+        expect(page).to_have_url(base + path)
+        expect(page.locator(".app-header.is-lab-home [data-nav-path='/']")).to_have_attribute("aria-current", "page")
+        expect(page.locator("#home-features")).to_have_count(int(path != "/home_backup"))
+        expect(page.locator(".journey-seamless")).to_have_count(0)
+
+    if page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
+        page.emulate_media(reduced_motion="no-preference")
+        expect(page.locator(".journey-seamless.is-drawer-cover")).to_be_visible()
+        down = page.locator(".journey-seamless .down")
+        expect(down).to_be_visible(timeout=30000)
+        expect(page.locator("html.is-journey-playing")).to_have_count(0)
+        page.wait_for_timeout(400)
+        assert page.evaluate("scrollY") == 0
+        # 点击「向下滚动」是启动播放的手势之一。
+        down.click()
+        expect(page.locator("html.is-journey-playing")).to_have_count(1, timeout=30000)
+        page.wait_for_function("scrollY > 30")
+        page.mouse.wheel(0, 120)
+        expect(page.locator("html.is-journey-playing")).to_have_count(0)
+        page.locator(".journey-seamless .skip").click()
+        portal = page.locator(".corridor-portal")
+        expect(portal.get_by_role("heading", name="按品类探索")).to_be_focused()
+        expect(portal.get_by_role("link", name="全部机型")).to_be_in_viewport()
+        expect(page.locator('.journey-seamless nav [aria-current="step"]')).to_have_attribute(
+            "aria-label", "按品类探索")
+        expect(page).to_have_url(base + "/")
+        expect(page.locator(".journey-seamless .loading")).to_have_count(1)
+        expect(page.locator(".journey-seamless canvas")).to_have_css("opacity", "0")
+        assert held_models
+        held_models.pop().continue_()
+        expect(page.locator(".journey-seamless .loading")).to_have_count(0, timeout=30000)
+        portal.get_by_role("link", name="全部机型").click()
+        expect(page).to_have_url(base + "/devices")
+        # 重新打开首页：不应自动播放，向下的鼠标滚轮才启动。
+        page.goto(base + "/", wait_until="domcontentloaded")
+        expect(page.locator(".journey-seamless .down")).to_be_visible(timeout=30000)
+        expect(page.locator("html.is-journey-playing")).to_have_count(0)
+        page.mouse.wheel(0, 120)
+        expect(page.locator("html.is-journey-playing")).to_have_count(1, timeout=30000)
+        page.wait_for_function("scrollY > 30")
+    print("guest homepage, backup, removed routes, reduced motion and playback checks passed")
 
 
 def check_home_journey(page, base):
@@ -353,11 +416,12 @@ def check_home_journey(page, base):
     page.locator('.cinema .skip').click()
     expect(page.locator('.billboard')).to_be_focused()
     expect(page.locator('.billboard')).to_be_in_viewport()
-    # 两个路由复用首页，站内返回时也要卸载漫游，再后退应能恢复。
+    # 从旧漫游切回正式首页时应卸载旧场景，挂载新版漫游，后退仍能恢复。
     page.locator('.app-header [data-nav-path="/"]').click()
     expect(page).to_have_url(base + "/")
     expect(page.locator('.journey, .home-page .enter')).to_have_count(0)
-    expect(page.locator('.billboard')).to_be_in_viewport()
+    expect(page.locator('.journey-seamless.is-drawer-cover')).to_be_visible()
+    expect(page.locator('#home-features')).to_have_count(1)
     page.go_back()
     expect(page).to_have_url(base + "/home_test")
     expect(page.locator('.cinema .play')).to_be_enabled(timeout=15000)
@@ -391,7 +455,7 @@ def check_home_motion(page, base):
         return ok(r, [])
 
     page.route("**/*", lambda r: handle(r, base, route_api))
-    page.goto(base + "/", wait_until="domcontentloaded")
+    page.goto(base + "/home_backup", wait_until="domcontentloaded")
     expect(page.locator(".hero-title")).to_have_text("设备 1")
     expect(page.locator(".dock-progress")).to_be_visible()
     expect(page.locator(".home-page .enter, .journey")).to_have_count(0)
@@ -445,7 +509,7 @@ def check_hot(page, base):
         return ok(r, [])
 
     page.route("**/*", lambda r: handle(r, base, route_api))
-    page.goto(base + "/", wait_until="domcontentloaded")
+    page.goto(base + "/home_backup", wait_until="domcontentloaded")
     expect(page.locator("#home-hot")).to_have_text("近期发布")
     expect(page.locator(".rank-pill")).to_have_text("近期发布")
     expect(page.locator(".sub-rank-num").first).to_have_text("近期")
@@ -568,7 +632,7 @@ def run(base):
         )
         try:
             for check in [check_creator, check_device, check_hot, check_home_interaction,
-                          check_home_motion, check_home_journey, check_ai]:
+                          check_home_motion, check_home_entry, check_home_journey, check_ai]:
                 page = browser.new_page(
                     viewport={"width": 1450, "height": 945}, service_workers="block"
                 )
@@ -576,7 +640,7 @@ def run(base):
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 # 漫游入口需支持访客直接打开，不能依赖测试账号绕过路由守卫。
-                if check is not check_home_journey:
+                if check not in (check_home_entry, check_home_journey):
                     page.add_init_script("""sessionStorage.setItem('Authorization','test-only');
                         sessionStorage.setItem('userInfo',JSON.stringify({userId:1,username:'admin',role:'ADMIN'}))""")
                 check(page, base)

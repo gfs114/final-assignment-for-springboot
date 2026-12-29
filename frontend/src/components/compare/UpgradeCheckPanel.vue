@@ -5,10 +5,10 @@ import { ElMessage } from 'element-plus'
 import {
   ArrowRight, Check, Close, Cpu, Download, Link, MagicStick, Picture, Plus, RefreshRight, Search, Switch, WarningFilled
 } from '@element-plus/icons-vue'
-import { theme } from '../../utils/theme.js'
+import { theme } from '../../utils/core/theme.js'
 import { getDeviceById, getDeviceBySlug, pageDevices } from '../../api/device.js'
 import { evaluateUpgradeCheck, parseStructuredVerdictText, streamUpgradeVerdict } from '../../api/decision.js'
-import { downloadUpgradeReport } from '../../utils/comparisonImage.js'
+import { downloadUpgradeReport } from '../../utils/compare/comparisonImage.js'
 import {
   CATEGORY_LIST,
   CATEGORY_MAP,
@@ -16,7 +16,7 @@ import {
   formatPrice,
   normalizeAssetUrl,
   normalizeDeviceKeyword
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const route = useRoute()
 const router = useRouter()

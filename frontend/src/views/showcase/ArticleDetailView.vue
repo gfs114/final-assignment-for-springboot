@@ -5,8 +5,8 @@ import { getArticleDetail, pageArticles } from '../../api/article.js'
 import ArticleContent from '../../components/article/ArticleContent.vue'
 import ArticleCard from '../../components/article/ArticleCard.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
-import { ARTICLE_CATEGORY_MAP, normalizeAssetUrl } from '../../utils/format.js'
-import { theme } from '../../utils/theme.js'
+import { ARTICLE_CATEGORY_MAP, normalizeAssetUrl } from '../../utils/core/format.js'
+import { theme } from '../../utils/core/theme.js'
 import '../../assets/technical-theme.css'
 
 const route = useRoute()

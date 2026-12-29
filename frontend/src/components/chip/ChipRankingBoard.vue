@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, Check, Plus, Search } from '@element-plus/icons-vue'
 import { getBenchmarkRankings, getDeviceLabProfile } from '../../api/benchmark.js'
-import { parseQualityFlags, resolveSeriesColor } from '../../utils/benchmarkColors.js'
+import { parseQualityFlags, resolveSeriesColor } from '../../utils/benchmark/benchmarkColors.js'
 import BenchmarkQualityTag from '../benchmark/BenchmarkQualityTag.vue'
 import BenchmarkCurveChart from '../benchmark/BenchmarkCurveChart.vue'
 

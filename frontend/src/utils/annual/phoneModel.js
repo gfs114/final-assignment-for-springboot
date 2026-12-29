@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js'
-import { getPhoneDesign } from '../data/phoneDesigns.js'
+import { getPhoneDesign } from '../../data/phoneDesigns.js'
 
 const SCENE_SIZE = 6.35
 const LAYER = 0.03

@@ -18,7 +18,7 @@ import {
   User
 } from '@element-plus/icons-vue'
 import { signOut } from '../../api/auth.js'
-import { theme, toggleTheme } from '../../utils/theme.js'
+import { theme, toggleTheme } from '../../utils/core/theme.js'
 import '../../assets/admin-theme.css'
 
 const SIDEBAR_STORAGE_KEY = 'admin-sidebar-collapsed'

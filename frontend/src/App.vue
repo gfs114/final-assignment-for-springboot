@@ -6,8 +6,8 @@ import AppHeader from './components/layout/AppHeader.vue'
 import BackToTop from './components/layout/BackToTop.vue'
 import CompareBar from './components/layout/CompareBar.vue'
 import AiAssistantWidget from './components/ai/AiAssistantWidget.vue'
-import { authState, isAdmin as hasAdminRole, isLoggedIn } from './utils/auth.js'
-import { ensureFavoritesLoaded } from './utils/favorite.js'
+import { authState, isAdmin as hasAdminRole, isLoggedIn } from './utils/core/auth.js'
+import { ensureFavoritesLoaded } from './utils/user/favorite.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
   transition: padding-inline-end 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 技术风、详情页与芯片图谱画布底色延伸至悬浮液态玻璃顶栏后方，消除顶栏底部的色差接缝空带 */
+/* 技术风与详情页画布底色延伸至悬浮液态玻璃顶栏后方，消除顶栏底部的色差接缝空带 */
 .app-stage:has(.technical-page),
 .app-stage:has(.catalog-shell) {
   background: #ffffff;
@@ -88,14 +88,6 @@ onBeforeUnmount(() => {
 .app-stage:has(.technical-page.is-dark),
 .app-stage:has(.catalog-shell.is-dark) {
   background: #000000;
-}
-
-.app-stage:has(.chipmap-shell) {
-  background: #f2f3f5;
-}
-
-.app-stage:has(.chipmap-shell.is-dark) {
-  background: #0a0b0e;
 }
 
 :global(html.ai-sidebar-resizing) .app-stage {

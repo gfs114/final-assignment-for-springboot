@@ -1,5 +1,5 @@
 import { reactive, ref } from 'vue'
-import { listFavoriteIds } from '../api/favorite.js'
+import { listFavoriteIds } from '../../api/favorite.js'
 
 const favoritedIds = reactive(new Set())
 const unfavoritedIds = reactive(new Set())

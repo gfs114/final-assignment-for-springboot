@@ -1,4 +1,4 @@
-import '../assets/harmonyos-sans/fonts.css'
+import '../../../assets/harmonyos-sans/fonts.css'
 
 export const clockFont = '500 80px "HarmonyOS Sans"'
 export const desktopFont = '"HarmonyOS Sans SC"'

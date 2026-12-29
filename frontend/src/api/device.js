@@ -1,4 +1,4 @@
-import http from '../utils/http.js'
+import http from '../utils/core/http.js'
 
 export function getCategoryStats() {
   return http.get('/devices/stats/categories')

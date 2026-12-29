@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { clearFavoriteCache } from './favorite.js'
+import { clearFavoriteCache } from '../user/favorite.js'
 
 const TOKEN_KEY = 'Authorization'
 const USER_KEY = 'userInfo'

@@ -7,11 +7,11 @@ import { Aim, Camera, Expand, Fold, Minus, Monitor, Plus, RefreshRight, Switch }
 import { useModelZoom } from './useModelZoom.js'
 import GimbalCamera from './GimbalCamera.vue'
 import GlassSurface from '../layout/GlassSurface.vue'
-import { buildPhoneModel, disposePhoneModel } from '../../utils/phoneModel.js'
-import { loadAnnualGlb } from '../../utils/annualGlb.js'
-import { createAwardMotion } from '../../utils/annualMotion.js'
-import { loadHarmonyFont } from '../../utils/harmonyFonts.js'
-import { normalizeAssetUrl } from '../../utils/format.js'
+import { buildPhoneModel, disposePhoneModel } from '../../utils/annual/phoneModel.js'
+import { loadAnnualGlb } from '../../utils/annual/annualGlb.js'
+import { createAwardMotion } from '../../utils/annual/annualMotion.js'
+import { loadHarmonyFont } from '../../utils/annual/display/harmonyFonts.js'
+import { normalizeAssetUrl } from '../../utils/core/format.js'
 
 const BASE_PITCH = 0.12
 const START_YAW = -0.62

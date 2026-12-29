@@ -12,7 +12,7 @@ import {
   previewReadY,
   previewSolveX,
   resolveSeriesColor
-} from '../../utils/benchmarkColors.js'
+} from '../../utils/benchmark/benchmarkColors.js'
 import BenchmarkCurveChart from '../benchmark/BenchmarkCurveChart.vue'
 import BenchmarkQualityTag from '../benchmark/BenchmarkQualityTag.vue'
 

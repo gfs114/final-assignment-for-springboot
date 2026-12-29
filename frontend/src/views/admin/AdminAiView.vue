@@ -12,7 +12,7 @@ import {
   testAdminAiConnection,
   updateAdminAiConfig
 } from '../../api/ai.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime } from '../../utils/core/format.js'
 
 const API_PROTOCOL_OPTIONS = [
   { value: 'chat', label: 'OpenAI Chat（/v1/chat/completions）' },
@@ -55,14 +55,13 @@ const versionConflict = computed(() => config.value && draftVersion.value !== co
 const auditLogs = ref([])
 const testResult = ref(null)
 const lastRebuild = ref(null)
-const ragRebuildSuggested = ref(false)
 const formRef = ref(null)
 let configSeq = 0
 let logsSeq = 0
 
 const remoteModels = reactive({
-  openai: { chat: [], embedding: [], all: [] },
-  ollama: { chat: [], embedding: [], all: [] }
+  openai: { chat: [], all: [] },
+  ollama: { chat: [], all: [] }
 })
 
 const form = reactive({
@@ -71,10 +70,8 @@ const form = reactive({
   openaiApiKey: '',
   clearOpenaiApiKey: false,
   openaiModel: '',
-  openaiEmbeddingModel: '',
   ollamaBaseUrl: '',
   ollamaModel: '',
-  ollamaEmbeddingModel: '',
   rateLimitPerMinute: 20,
   memoryMaxMessages: 12,
   memoryTtlMinutes: 120
@@ -96,10 +93,8 @@ const hasUnsavedChanges = computed(() => {
     || String(form.openaiApiKey || '').trim().length > 0
     || form.clearOpenaiApiKey
     || String(form.openaiModel || '').trim() !== (config.value.openaiModel || '')
-    || String(form.openaiEmbeddingModel || '').trim() !== (config.value.openaiEmbeddingModel || '')
     || String(form.ollamaBaseUrl || '').trim() !== (config.value.ollamaBaseUrl || '')
     || String(form.ollamaModel || '').trim() !== (config.value.ollamaModel || '')
-    || String(form.ollamaEmbeddingModel || '').trim() !== (config.value.ollamaEmbeddingModel || '')
     || Number(form.rateLimitPerMinute) !== Number(config.value.rateLimitPerMinute ?? 20)
     || Number(form.memoryMaxMessages) !== Number(config.value.memoryMaxMessages ?? 12)
     || Number(form.memoryTtlMinutes) !== Number(config.value.memoryTtlMinutes ?? 120)
@@ -281,9 +276,6 @@ const rules = {
     { required: true, message: '在线对话模型不能为空', trigger: ['change', 'blur'] },
     { max: 120, message: '模型名称不能超过 120 个字符', trigger: ['change', 'blur'] }
   ],
-  openaiEmbeddingModel: [
-    { max: 120, message: '向量模型名称不能超过 120 个字符', trigger: ['change', 'blur'] }
-  ],
   ollamaBaseUrl: [
     { required: true, message: '本地 Ollama 地址不能为空', trigger: 'blur' },
     { validator: validateHttpUrl, trigger: 'blur' }
@@ -291,9 +283,6 @@ const rules = {
   ollamaModel: [
     { required: true, message: '本地 Ollama 对话模型不能为空', trigger: ['change', 'blur'] },
     { max: 120, message: '模型名称不能超过 120 个字符', trigger: ['change', 'blur'] }
-  ],
-  ollamaEmbeddingModel: [
-    { max: 120, message: '向量模型名称不能超过 120 个字符', trigger: ['change', 'blur'] }
   ],
   rateLimitPerMinute: [
     { required: true, type: 'number', min: 1, max: 300, message: '范围 1 ~ 300', trigger: 'change' }
@@ -358,10 +347,8 @@ function syncFormFromConfig(data) {
   form.clearOpenaiApiKey = false
   showingSavedMask.value = Boolean(data.openaiConfigured)
   form.openaiModel = data.openaiModel || ''
-  form.openaiEmbeddingModel = data.openaiEmbeddingModel || ''
   form.ollamaBaseUrl = data.ollamaBaseUrl || ''
   form.ollamaModel = data.ollamaModel || ''
-  form.ollamaEmbeddingModel = data.ollamaEmbeddingModel || ''
   form.rateLimitPerMinute = Number(data.rateLimitPerMinute ?? 20)
   form.memoryMaxMessages = Number(data.memoryMaxMessages ?? 12)
   form.memoryTtlMinutes = Number(data.memoryTtlMinutes ?? 120)
@@ -449,15 +436,10 @@ async function handleSaveConfig() {
     if (!confirmed) return
   }
 
-  const prevOpenaiEmbed = String(config.value?.openaiEmbeddingModel || '').trim()
-  const prevOllamaEmbed = String(config.value?.ollamaEmbeddingModel || '').trim()
-  const nextOpenaiEmbed = String(form.openaiEmbeddingModel || '').trim()
-  const nextOllamaEmbed = String(form.ollamaEmbeddingModel || '').trim()
-  const embeddingChanged = prevOpenaiEmbed !== nextOpenaiEmbed || prevOllamaEmbed !== nextOllamaEmbed
-
   const seq = ++configSeq
   saving.value = true
   try {
+    // 后台已隐藏向量模型配置项，保存时统一置空以避免残留对话模型名误触发 /v1/embeddings 报错。
     const updated = await updateAdminAiConfig({
       configVersion: draftVersion.value,
       openaiBaseUrl: String(form.openaiBaseUrl || '').trim(),
@@ -465,10 +447,10 @@ async function handleSaveConfig() {
       openaiApiKey: form.clearOpenaiApiKey ? '' : String(form.openaiApiKey || '').trim(),
       clearOpenaiApiKey: form.clearOpenaiApiKey,
       openaiModel: String(form.openaiModel || '').trim(),
-      openaiEmbeddingModel: nextOpenaiEmbed,
+      openaiEmbeddingModel: '',
       ollamaBaseUrl: String(form.ollamaBaseUrl || '').trim(),
       ollamaModel: String(form.ollamaModel || '').trim(),
-      ollamaEmbeddingModel: nextOllamaEmbed,
+      ollamaEmbeddingModel: '',
       rateLimitPerMinute: Number(form.rateLimitPerMinute),
       memoryMaxMessages: Number(form.memoryMaxMessages),
       memoryTtlMinutes: Number(form.memoryTtlMinutes)
@@ -477,9 +459,6 @@ async function handleSaveConfig() {
     config.value = updated
     syncFormFromConfig(updated)
     testResult.value = null
-    if (embeddingChanged) {
-      ragRebuildSuggested.value = true
-    }
     ElMessage.success('AI 运行参数已保存并实时生效')
     loadAuditLogs()
     knowledgePanelRef.value?.loadSummary()
@@ -565,7 +544,6 @@ async function handleFetchModels(provider) {
     const result = await fetchAdminAiModels(payload)
     remoteModels[provider] = {
       chat: Array.isArray(result?.chatModels) ? result.chatModels : [],
-      embedding: Array.isArray(result?.embeddingModels) ? result.embeddingModels : [],
       all: Array.isArray(result?.allModels) ? result.allModels : []
     }
     const count = remoteModels[provider].all.length
@@ -580,16 +558,15 @@ async function handleFetchModels(provider) {
   }
 }
 
-// 组装分组下拉选项：优先展示匹配类型的云端/本地模型，并保留当前值以便未拉取前也能正常回显。
-function buildSelectGroups(provider, kind, currentValue) {
+// 组装对话模型分组下拉选项：优先展示匹配类型的云端/本地模型，并保留当前值以便未拉取前也能正常回显。
+function buildSelectGroups(provider, currentValue) {
   const bucket = remoteModels[provider]
   const groups = []
   const seen = new Set()
-  const primary = kind === 'embedding' ? (bucket?.embedding || []) : (bucket?.chat || [])
-  const primaryLabel = kind === 'embedding' ? '向量模型' : '对话模型'
+  const primary = bucket?.chat || []
   if (primary.length) {
     primary.forEach((id) => seen.add(id))
-    groups.push({ label: primaryLabel, options: primary })
+    groups.push({ label: '对话模型', options: primary })
   }
   const others = (bucket?.all || []).filter((id) => !seen.has(id))
   if (others.length) {
@@ -603,10 +580,8 @@ function buildSelectGroups(provider, kind, currentValue) {
   return groups
 }
 
-const openaiChatGroups = computed(() => buildSelectGroups('openai', 'chat', form.openaiModel))
-const openaiEmbeddingGroups = computed(() => buildSelectGroups('openai', 'embedding', form.openaiEmbeddingModel))
-const ollamaChatGroups = computed(() => buildSelectGroups('ollama', 'chat', form.ollamaModel))
-const ollamaEmbeddingGroups = computed(() => buildSelectGroups('ollama', 'embedding', form.ollamaEmbeddingModel))
+const openaiChatGroups = computed(() => buildSelectGroups('openai', form.openaiModel))
+const ollamaChatGroups = computed(() => buildSelectGroups('ollama', form.ollamaModel))
 
 async function handleRebuildRag(skipConfirm = false) {
   if (busy.value) return
@@ -625,7 +600,6 @@ async function handleRebuildRag(skipConfirm = false) {
     if (result?.published === false || result?.status === 'SUPERSEDED') {
       ElMessage.warning('已有更新的知识库索引生效，本次旧构建结果已跳过')
     } else {
-      ragRebuildSuggested.value = false
       ElMessage.success(`知识库已重建（${result?.documentCount || 0} 条片段）`)
     }
     await Promise.allSettled([loadConfig(), loadAuditLogs()])
@@ -721,16 +695,6 @@ onBeforeUnmount(() => {
             <dd>{{ item.value }}</dd>
           </div>
         </dl>
-
-        <div v-if="ragRebuildSuggested" class="inline-notice is-warning" role="status">
-          <span>向量模型配置已变更，建议立即重建知识库以匹配新向量空间</span>
-          <button
-            type="button"
-            class="secondary-action compact-action"
-            :disabled="busy"
-            @click="handleRebuildRag(true)"
-          >{{ rebuilding ? '重建中' : '立即重建' }}</button>
-        </div>
 
         <el-alert
           v-if="testResult"
@@ -836,7 +800,7 @@ onBeforeUnmount(() => {
                 </div>
               </el-form-item>
 
-              <el-form-item label="对话模型" prop="openaiModel">
+              <el-form-item label="对话模型" prop="openaiModel" class="span-full">
                 <el-select
                   v-model="form.openaiModel"
                   class="model-select"
@@ -852,27 +816,6 @@ onBeforeUnmount(() => {
                   no-match-text="无匹配项，按回车使用输入名称"
                 >
                   <el-option-group v-for="group in openaiChatGroups" :key="group.label" :label="group.label">
-                    <el-option v-for="modelId in group.options" :key="modelId" :label="modelId" :value="modelId" />
-                  </el-option-group>
-                </el-select>
-              </el-form-item>
-
-              <el-form-item label="向量模型" prop="openaiEmbeddingModel">
-                <el-select
-                  v-model="form.openaiEmbeddingModel"
-                  class="model-select"
-                  filterable
-                  allow-create
-                  default-first-option
-                  clearable
-                  value-on-clear=""
-                  :reserve-keyword="false"
-                  :loading="fetchingProvider === 'openai'"
-                  placeholder="留空则降级关键词检索"
-                  no-data-text="请先点击「获取云端模型」或直接输入"
-                  no-match-text="无匹配项，按回车使用输入名称"
-                >
-                  <el-option-group v-for="group in openaiEmbeddingGroups" :key="group.label" :label="group.label">
                     <el-option v-for="modelId in group.options" :key="modelId" :label="modelId" :value="modelId" />
                   </el-option-group>
                 </el-select>
@@ -930,27 +873,6 @@ onBeforeUnmount(() => {
                   no-match-text="无匹配项，按回车使用输入名称"
                 >
                   <el-option-group v-for="group in ollamaChatGroups" :key="group.label" :label="group.label">
-                    <el-option v-for="modelId in group.options" :key="modelId" :label="modelId" :value="modelId" />
-                  </el-option-group>
-                </el-select>
-              </el-form-item>
-
-              <el-form-item label="向量模型" prop="ollamaEmbeddingModel">
-                <el-select
-                  v-model="form.ollamaEmbeddingModel"
-                  class="model-select"
-                  filterable
-                  allow-create
-                  default-first-option
-                  clearable
-                  value-on-clear=""
-                  :reserve-keyword="false"
-                  :loading="fetchingProvider === 'ollama'"
-                  placeholder="留空则降级关键词检索"
-                  no-data-text="请先点击「获取本地模型」或直接输入"
-                  no-match-text="无匹配项，按回车使用输入名称"
-                >
-                  <el-option-group v-for="group in ollamaEmbeddingGroups" :key="group.label" :label="group.label">
                     <el-option v-for="modelId in group.options" :key="modelId" :label="modelId" :value="modelId" />
                   </el-option-group>
                 </el-select>
@@ -1134,26 +1056,6 @@ onBeforeUnmount(() => {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
-}
-
-.inline-notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-block-start: 0.875rem;
-  padding: 0.65rem 0.875rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
-.inline-notice.is-warning {
-  border-color: color-mix(in srgb, var(--color-warning) 35%, var(--border-subtle));
-  background: var(--adm-warning-soft, rgb(161 92 7 / 10%));
-  color: var(--color-warning);
 }
 
 .status-alert {

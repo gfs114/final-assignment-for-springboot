@@ -1,4 +1,4 @@
-import { normalizeAssetUrl } from './format.js'
+import { normalizeAssetUrl } from '../core/format.js'
 
 const IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)]+)\)$/
 const UNSAFE_SCHEME_RE = /^(javascript|vbscript|data):/i

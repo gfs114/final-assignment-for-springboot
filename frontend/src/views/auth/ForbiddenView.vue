@@ -1,7 +1,7 @@
 <script setup>
 import { useRouter } from 'vue-router'
 import { Lock } from '@element-plus/icons-vue'
-import { isLoggedIn } from '../../utils/auth.js'
+import { isLoggedIn } from '../../utils/core/auth.js'
 
 const router = useRouter()
 

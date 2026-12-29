@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { echarts } from '../../utils/echartsSetup.js'
+import { echarts } from '../../utils/benchmark/echartsSetup.js'
 
 const emit = defineEmits(['select-item'])
 

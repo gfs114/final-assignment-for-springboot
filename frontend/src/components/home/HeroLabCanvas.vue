@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { theme } from '../../utils/theme.js'
+import { theme } from '../../utils/core/theme.js'
 
 const props = defineProps({
   active: Boolean,

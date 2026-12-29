@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Search } from '@element-plus/icons-vue'
 import { pageArticles } from '../../api/article.js'
-import { theme } from '../../utils/theme.js'
+import { theme } from '../../utils/core/theme.js'
 import ArticleCard from '../../components/article/ArticleCard.vue'
 import '../../assets/technical-theme.css'
 
@@ -124,15 +124,12 @@ function onPageChange(value) {
       </header>
 
       <router-link to="/lab-2026" class="lab-feature-banner" data-enter>
-        <div class="lab-banner-main">
-          <span class="lab-banner-kicker">实验室实测专题</span>
-          <strong class="lab-banner-title">2026 手机实测实验室</strong>
-          <div class="lab-banner-chips">
-            <span>四款重载游戏帧率功耗</span>
-            <span>触控与音频延迟</span>
-            <span>27 款国标 0.2C 锁容</span>
-            <span>RAW 解析力与果冻读出</span>
-          </div>
+        <strong class="lab-banner-title">2026 手机实测实验室</strong>
+        <div class="lab-banner-chips">
+          <span>四款重载游戏帧率功耗</span>
+          <span>触控与音频延迟</span>
+          <span>27 款国标 0.2C 锁容</span>
+          <span>RAW 解析力与果冻读出</span>
         </div>
         <span class="lab-banner-cta">
           <span>进入实验室</span>
@@ -225,8 +222,9 @@ function onPageChange(value) {
 }
 
 .lab-feature-banner {
-  margin-bottom: 1.1rem;
-  padding: 1.05rem 1.25rem;
+  container-type: inline-size;
+  margin-block-start: 1.5rem;
+  padding: 1rem 1.5rem;
   border-radius: 1rem;
   border: 1px solid color-mix(in srgb, var(--accent-blue, #2563eb) 28%, var(--tech-rule));
   background: linear-gradient(
@@ -235,11 +233,10 @@ function onPageChange(value) {
     var(--tech-surface) 62%,
     color-mix(in srgb, #10b981 7%, var(--tech-surface)) 100%
   );
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.85rem;
+  gap: 0.75rem 1.5rem;
   text-decoration: none;
   color: inherit;
   transition: transform 160ms ease, border-color 160ms ease;
@@ -250,21 +247,10 @@ function onPageChange(value) {
   border-color: var(--accent-blue, #2563eb);
 }
 
-.lab-banner-main {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.lab-banner-kicker {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--accent-blue, #2563eb);
-}
-
 .lab-banner-title {
   font-size: 1.15rem;
   font-weight: 600;
+  line-height: 1.35;
   letter-spacing: 0;
   color: var(--tech-ink);
 }
@@ -272,12 +258,13 @@ function onPageChange(value) {
 .lab-banner-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
 .lab-banner-chips span {
-  font-size: 0.74rem;
-  padding: 0.16rem 0.56rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  padding: 0.3rem 0.625rem;
   border-radius: 999px;
   border: 1px solid var(--tech-rule);
   background: var(--tech-tile);
@@ -295,6 +282,55 @@ function onPageChange(value) {
   font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+@container (min-width: 66rem) {
+  .lab-banner-chips {
+    gap: 0.75rem;
+  }
+
+  .lab-banner-chips span {
+    padding-inline: 0.875rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@container (max-width: 58rem) {
+  .lab-banner-chips {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
+  .lab-banner-cta {
+    grid-column: 3;
+  }
+}
+
+@container (max-width: 36rem) {
+  .lab-banner-chips {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    text-align: center;
+  }
+
+  .lab-banner-chips span {
+    display: grid;
+    place-items: center;
+    padding-inline: 0.25rem;
+    text-wrap: balance;
+  }
+}
+
+@container (max-width: 18rem) {
+  .lab-banner-title,
+  .lab-banner-cta {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+
+  .lab-banner-chips span {
+    padding-inline: 0.125rem;
+    font-size: 0.7rem;
+  }
 }
 
 .article-head,
@@ -559,6 +595,20 @@ function onPageChange(value) {
 @media (max-width: 40rem) {
   .article-list-page {
     padding: 1.25rem 0.75rem 2.5rem;
+  }
+
+  .lab-feature-banner {
+    margin-block-start: 1rem;
+    padding: 1rem;
+    column-gap: 0.375rem;
+  }
+
+  .lab-banner-title {
+    font-size: 1.05rem;
+  }
+
+  .lab-banner-cta {
+    padding-inline: 0.75rem;
   }
 
   .article-toolbar {

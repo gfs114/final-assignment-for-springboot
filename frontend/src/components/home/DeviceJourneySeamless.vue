@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowDown, ArrowRight, Box, Cpu, Headset, Iphone, Monitor, Platform } from '@element-plus/icons-vue'
 import { getDeviceBySlug } from '../../api/device.js'
-import { formatPrice } from '../../utils/format.js'
+import { formatPrice } from '../../utils/core/format.js'
 import { chapters as baseChapters, ease, passage } from './journeyTimeline.js'
+import PhoneCaseGame from './PhoneCaseGame.vue'
+import JourneyScrollbar from './JourneyScrollbar.vue'
 import { PARTING_END, PARTING_EXIT_START, PARTING_SETTLE } from './journeyParting.js'
 
-const emit = defineEmits(['available', 'stage-tone', 'select-hot-category', 'drawer-progress'])
+const emit = defineEmits(['available', 'failed', 'stage-tone', 'select-hot-category', 'drawer-progress'])
 const props = defineProps({
   desktop: Boolean,
   motion: Boolean,
@@ -72,13 +74,19 @@ const enabled = computed(() => props.motion && !failed.value && (props.desktop |
 const playing = ref(false)
 // 标签页切到后台或舞台离开视口时暂停自动播放，回到前台后继续。
 const autoSuspended = ref(false)
-// 自动播放（含后台挂起）期间彻底隐藏原生滚动条，动画播完或用户接管后再露出。
+// 自动播放（含后台挂起）时淡出浮动滑块，保持舞台宽度不变。
 const immersiveScrollbar = computed(() => playing.value || autoSuspended.value)
 const showDown = ref(true)
 const ready = ref(false)
+const canPlay = ref(false)
+const gameOpen = ref(false)
 const linksReady = ref(false)
 const portalInteractive = ref(false)
 const categoryHeading = ref(null)
+const skipButtonRef = ref(null)
+const skipCurtainCanvas = ref(null)
+const skipRippleActive = ref(false)
+const skipCardReveal = ref(false)
 const chapter = ref(0)
 const daylight = ref(false)
 const title = ref(baseChapters[0].title)
@@ -97,7 +105,7 @@ let last = 0, progress = 0, target = 0, range = 1, top = 0
 let span = 1
 let coverTravel = 0, coverProgress = 0, coverTarget = 0
 let px = 0, py = 0, aimX = 0, aimY = 0
-let visible = false, continuous = false
+let visible = false, observerReady = false, continuous = false
 let lastToneKey = ''
 let lastDrawerProgress = -1
 // 自动播放：进入页面先停在片头，只有向下的鼠标滚轮或点击「向下滚动」才开播；用户接管后交还滚动控制。
@@ -105,6 +113,23 @@ let autoEnabled = true
 let autoStarted = false
 let autoPending = false
 let skipRequested = false
+// Stringers touch-ripple-scene-transition 光学水波纹跳过转场状态
+let skipTransition = null
+let skipRevealTimer = null
+
+function smoothstep(edge0, edge1, value) {
+  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+function clearSkipTransition() {
+  skipTransition = null
+  skipRippleActive.value = false
+  if (skipRevealTimer !== null) {
+    window.clearTimeout(skipRevealTimer)
+    skipRevealTimer = null
+  }
+}
 
 function emitDrawerProgress(val) {
   const clamped = Math.max(0, Math.min(1, Number(val) || 0))
@@ -193,7 +218,7 @@ function stop() {
   playing.value = false
 }
 
-// 自动播放期间彻底隐藏原生滚动条（含滚动槽），动画播完或用户接管后恢复。
+// 同步播放状态，供页面级滚动条样式使用。
 function setImmersiveScrollbar(on) {
   document.documentElement.classList.toggle(IMMERSIVE_ROOT_CLASS, Boolean(on))
 }
@@ -229,6 +254,25 @@ function requestAutoPlay() {
   schedule()
 }
 
+// 显式点击「向下滚动」按钮时始终允许重新启动自动播放（即使此前已播完、跳过或手动滚回顶部）。
+function startAutoPlayFromButton() {
+  if (!enabled.value || !world) return
+  clearSkipTransition()
+  autoEnabled = true
+  autoSuspended.value = false
+  if (ready.value) {
+    autoPending = false
+    autoStarted = true
+    playing.value = true
+    last = 0
+  } else {
+    autoStarted = false
+    autoPending = true
+    last = 0
+  }
+  schedule()
+}
+
 // 初始向下滚轮触发播放；开播后再滚轮则接管为滚动定位，保留原有手势控制。
 function onWheel(event) {
   if (playing.value) {
@@ -256,23 +300,132 @@ function jump(i) {
   seek(navChapters[i].mark, 'smooth')
 }
 
+// 暂停在当前镜头，保留进入游戏前的自动播放或手动滚动状态。
+function playGame() {
+  if (!world || !canPlay.value || !ready.value || gameOpen.value) return
+  seek(progress)
+  target = progress
+  gameOpen.value = true
+  world.setPreloadPaused(true)
+}
+
+function closeGame() {
+  gameOpen.value = false
+  last = 0
+  world?.setPreloadPaused(false)
+  schedule()
+}
+
 function enterCorridor() {
   takeover()
   seek(PARTING_SETTLE, 'smooth')
 }
 
-function skip() {
+function skip(event) {
   takeover()
   skipRequested = true
-  if (world) seekToCategoryScene()
+  if (world) seekToCategoryScene(event)
 }
 
-function seekToCategoryScene() {
-  // 同步画面与滚动位置，直接绘制第 8 幕，避免补播沿途镜头。
-  seek(PARTING_SETTLE)
-  scroll()
-  progress = PARTING_SETTLE
-  coverProgress = coverTarget
+// 捕获当前 3D 画面快照绘制到光学波纹退场幕布，使暗景向第 8 幕过渡具备真实画面折射感。
+function paintSkipCurtainSnapshot() {
+  const panel = stage.value
+  const srcCanvas = canvas.value
+  const dstCanvas = skipCurtainCanvas.value
+  if (!panel || !srcCanvas || !dstCanvas) return false
+  const w = Math.max(1, panel.clientWidth)
+  const h = Math.max(1, panel.clientHeight)
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+  dstCanvas.width = Math.round(w * dpr)
+  dstCanvas.height = Math.round(h * dpr)
+  const ctx = dstCanvas.getContext('2d')
+  if (!ctx) return false
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const cs = getComputedStyle(panel)
+  const bg = cs.backgroundColor || (props.darkMode ? '#0a0b0e' : '#100e10')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, w, h)
+  try {
+    // 同步补绘一帧当前进度，确保 WebGL 后缓冲区在 drawImage 瞬间包含清晰画面。
+    const shot = passage(Math.min(100, progress))
+    world?.draw(progress, shot, px, py, 0, hoverWeights)
+    ctx.drawImage(srcCanvas, 0, 0, w, h)
+  } catch {
+    // WebGL 上下文异常时保留底色渐变幕布即可
+  }
+  return true
+}
+
+function seekToCategoryScene(event = null) {
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const panel = stage.value
+  const alreadyNearEnd = progress >= 108
+
+  if (reducedMotion || !panel || alreadyNearEnd || !ready.value) {
+    clearSkipTransition()
+    seek(PARTING_SETTLE)
+    scroll()
+    progress = PARTING_SETTLE
+    coverProgress = coverTarget
+    schedule()
+    return
+  }
+
+  // 解析点击起波点：鼠标点击取真实落点，键盘/脚本触发取跳过按钮中心。
+  const rect = panel.getBoundingClientRect()
+  const btnRect = skipButtonRef.value?.getBoundingClientRect()
+  const hasPointerCoords = event && typeof event.clientX === 'number' && (event.clientX !== 0 || event.clientY !== 0)
+  const cx = hasPointerCoords
+    ? Math.max(0, Math.min(rect.width, event.clientX - rect.left))
+    : (btnRect ? btnRect.left + btnRect.width / 2 - rect.left : rect.width * 0.9)
+  const cy = hasPointerCoords
+    ? Math.max(0, Math.min(rect.height, event.clientY - rect.top))
+    : (btnRect ? btnRect.top + btnRect.height / 2 - rect.top : rect.height * 0.9)
+  const maxR = Math.hypot(Math.max(cx, rect.width - cx), Math.max(cy, rect.height - cy)) + 140
+
+  skipRippleActive.value = true
+  skipCardReveal.value = true
+  if (skipRevealTimer !== null) window.clearTimeout(skipRevealTimer)
+  skipRevealTimer = window.setTimeout(() => {
+    skipCardReveal.value = false
+    skipRevealTimer = null
+  }, 980)
+
+  // 先冻结当前帧并立绘退场幕布，再将 3D 进度切入第 8 幕散阵起点，由波纹扫开并伴随 9 台真机舒展落位。
+  const fromU = Math.max(progress, 101.8)
+  skipTransition = {
+    startMs: performance.now(),
+    durationMs: 840,
+    fromU,
+    toU: PARTING_SETTLE,
+    cx,
+    cy,
+    maxR
+  }
+  const style = panel.style
+  style.setProperty('--ripple-cx', `${cx.toFixed(1)}px`)
+  style.setProperty('--ripple-cy', `${cy.toFixed(1)}px`)
+  style.setProperty('--ripple-inner', '0px')
+  style.setProperty('--ripple-r', '0px')
+  style.setProperty('--ripple-outer', '42px')
+  style.setProperty('--ripple-echo', '0px')
+  style.setProperty('--ripple-fade', '0')
+  style.setProperty('--ripple-contact', '1')
+  style.setProperty('--ripple-contact-r', '16px')
+  style.setProperty('--ripple-curtain-alpha', '1')
+
+  // 在更新滚动和 progress 之前立刻抓拍旧画面到幕布画布，再以抓拍完成时刻为波纹 t=0 起点。
+  nextTick(() => {
+    if (!skipTransition) return
+    paintSkipCurtainSnapshot()
+    skipTransition.startMs = performance.now()
+    seek(PARTING_SETTLE)
+    scroll()
+    progress = fromU
+    coverProgress = coverTarget
+    last = 0
+    schedule()
+  })
 }
 
 function replay() {
@@ -311,9 +464,22 @@ function onHoverCategory(cat) {
 }
 
 function scroll() {
+  // 3D 舞台尚未完成初始化时（如从其他长页面切回首页触发路由 scrollTo(0, 0)），不提前清空暗影棚顶栏态；
+  // 若用户已直接滚离 3D 轨道底部进入下方货架区，则及时释放顶栏为浅色态。
+  if (!world) {
+    const trackRect = track.value?.getBoundingClientRect()
+    if (trackRect && trackRect.bottom <= window.innerHeight * 0.35) {
+      emitTone(false, false)
+    }
+    return
+  }
   const endMark = journeyEndMark()
   const ratio = (window.scrollY - startY()) / span
   target = Math.max(0, Math.min(endMark, ratio * endMark))
+  // 跳过水波纹期间若用户主动滚离第 8 幕，立刻中止波纹并把控制权交还滚动。
+  if (skipTransition && Math.abs(target - PARTING_SETTLE) > 1.5) {
+    clearSkipTransition()
+  }
   // 自动播放期间若滚动位置明显偏离播放进度（拖动滚动条等），视为用户接管。
   if (playing.value && autoEnabled && Math.abs(target - progress) > 2) {
     takeover()
@@ -324,7 +490,7 @@ function scroll() {
   } else {
     coverTarget = 0
   }
-  if (!visible || ratio >= 0.96 || coverTarget > 0.02) {
+  if ((observerReady && !visible) || ratio >= 0.96 || coverTarget > 0.02) {
     emitTone(false, false)
   }
   schedule()
@@ -348,13 +514,46 @@ function resize() {
 
 function tick(now) {
   raf = 0
-  if (!visible || !world || document.hidden) return
+  if (!visible || !world || document.hidden || gameOpen.value) return
   const dt = last ? Math.min(64, now - last) : 16
   last = now
 
-  if (playing.value && ready.value) {
+  if (skipTransition) {
+    // 沿 Stringers touch-ripple-scene-transition 的 ee = x*(1.55 - 0.55*x) 推进光学波峰，
+    // 并同步用三阶缓出推动 9 台 3D 设备从中心顺势散开至第 8 幕稳态。
+    const elapsed = Math.max(0, now - skipTransition.startMs)
+    const x = Math.min(1, elapsed / skipTransition.durationMs)
+    const ee = x * (1.55 - 0.55 * x)
+    const R = skipTransition.maxR * ee
+    const feather = Math.max(42, skipTransition.maxR * 0.085)
+    const inner = Math.max(0, R - feather)
+    const outer = R + feather * 0.45
+    const fade = (1 - smoothstep(0.76, 1.0, x)) * smoothstep(0.0, 0.06, x)
+    const tr = elapsed / 1000
+    const partT = Math.min(1, elapsed / 760)
+    const partEase = 1 - Math.pow(1 - partT, 3.2)
+    progress = skipTransition.fromU + (skipTransition.toU - skipTransition.fromU) * partEase
+
+    const panelStyle = stage.value.style
+    panelStyle.setProperty('--ripple-inner', `${inner.toFixed(1)}px`)
+    panelStyle.setProperty('--ripple-r', `${R.toFixed(1)}px`)
+    panelStyle.setProperty('--ripple-outer', `${outer.toFixed(1)}px`)
+    panelStyle.setProperty('--ripple-echo', `${Math.max(0, R - 58).toFixed(1)}px`)
+    panelStyle.setProperty('--ripple-fade', fade.toFixed(3))
+    panelStyle.setProperty('--ripple-contact', Math.exp(-tr * 6.5).toFixed(3))
+    panelStyle.setProperty('--ripple-contact-r', `${(16 + tr * 185).toFixed(1)}px`)
+    panelStyle.setProperty('--ripple-curtain-alpha', (1 - smoothstep(0.84, 1.0, x)).toFixed(3))
+
+    if (x >= 1) {
+      progress = skipTransition.toU
+      skipTransition = null
+      skipRippleActive.value = false
+    }
+  } else if (playing.value && ready.value) {
     // 自动播放完成 7 幕后在全家福平滑停驻，保留用户自主向下探索第 8 幕破壁走廊的掌控权。
-    progress = Math.min(100, progress + dt / 400)
+    // 翻到正面后给电脑模式留出展示时间，过渡前后仍沿用原有章节锚点。
+    const desktopHold = ease(progress, 38.9, 40.1) - ease(progress, 42.45, 43.75)
+    progress = Math.min(100, progress + dt / (400 + 1150 * desktopHold))
     seek(progress)
     if (progress >= 100) takeover()
   } else {
@@ -387,6 +586,7 @@ function tick(now) {
   // 第 7 幕标题在 u = 100.5~104.5 随破壁过程柔和上浮淡出，避免与第 8 幕品类矩阵重叠
   const finaleFadeOut = 1 - ease(progress, 100.5, 104.8)
   const copyOpacity = progress > 100 ? shot.opacity * finaleFadeOut : shot.opacity
+  canPlay.value = chapter.value === 1 && copyOpacity > .3
   linksReady.value = progress >= 97.5 && progress < 103.5
   showDown.value = progress < 9
 
@@ -477,6 +677,7 @@ function tick(now) {
   }
 
   continuous = (playing.value && ready.value)
+    || Boolean(skipTransition)
     || progress !== target
     || Math.abs(coverTarget - coverProgress) > 0.002
     || Math.abs(aimX - px) + Math.abs(aimY - py) > .001
@@ -484,16 +685,24 @@ function tick(now) {
   if (continuous) schedule()
 }
 
-function dispose() {
+function dispose(preserveBootTone = false) {
   emit('available', false)
-  emitTone(false, false)
+  if (!preserveBootTone) {
+    emitTone(false, false)
+  } else {
+    // 保留首帧预设的暗影棚顶栏态，并重置去重键确保初始化完成后首次 emitTone 正常下发。
+    lastToneKey = ''
+  }
   emitDrawerProgress(0)
   generation++
   stop()
+  clearSkipTransition()
+  skipCardReveal.value = false
   setImmersiveScrollbar(false)
   cancelAnimationFrame(raf)
   raf = 0
-  visible = continuous = ready.value = false
+  visible = observerReady = continuous = ready.value = false
+  gameOpen.value = canPlay.value = false
   skipRequested = false
   observer?.disconnect()
   sizing?.disconnect()
@@ -504,16 +713,19 @@ function dispose() {
 function fallback() {
   if (window.scrollY > top && window.scrollY < top + range) seek(0)
   failed.value = true
+  emit('failed', true)
 }
 
 async function start() {
-  dispose()
+  // 处于正常启用态初始化 3D 场景时保留暗色首帧顶栏态，避免异步加载 Three.js 期间顶栏闪白。
+  dispose(enabled.value)
   // 每次重建 3D 世界都视为一次全新的片头，自动播放重新待命。
   autoEnabled = true
   autoStarted = false
   autoPending = false
   autoSuspended.value = false
   if (!enabled.value) return
+  emit('failed', false)
   // 打开/刷新页面时浏览器会恢复上次的滚动位置，可能直接落在动画中段；
   // 这里统一回到文档顶部，保证初始位置停在「动画尚未开始」的状态。
   // 仅在文档首次加载时执行一次，带锚点的深链与应用内路由跳转不受影响。
@@ -539,6 +751,7 @@ async function start() {
     progress = target
     if (skipRequested) seekToCategoryScene()
     observer = new IntersectionObserver(([entry]) => {
+      observerReady = true
       visible = entry.isIntersecting
       if (!visible) {
         suspendAuto()
@@ -636,6 +849,9 @@ onBeforeUnmount(() => {
             <span v-if="chapterCategoryEntry.count != null" class="pill-count">{{ chapterCategoryEntry.count }} 款</span>
             <el-icon aria-hidden="true"><ArrowRight /></el-icon>
           </router-link>
+          <button v-if="canPlay && ready" type="button" class="chapter-live-pill game-entry" @click="playGame">
+            试玩游戏壳
+          </button>
         </div>
 
         <div v-if="chapter === 6" class="explore">
@@ -650,7 +866,11 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 第 8 幕破壁通道：全家福向左右散阵让位后，真实「按品类探索」面板直接浮现于 3D 中央空间 -->
-      <div class="corridor-portal" :class="{ 'is-ready': portalInteractive }" :inert="!portalInteractive">
+      <div
+        class="corridor-portal"
+        :class="{ 'is-ready': portalInteractive, 'is-skip-reveal': skipCardReveal }"
+        :inert="!portalInteractive"
+      >
         <div class="corridor-card">
           <div class="corridor-head">
             <h2 id="home-categories" ref="categoryHeading" tabindex="-1">按品类探索</h2>
@@ -661,7 +881,7 @@ onBeforeUnmount(() => {
           </div>
 
           <ul class="corridor-ruler" aria-label="按品类筛选设备">
-            <li v-for="item in stats" :key="item.value">
+            <li v-for="(item, idx) in stats" :key="item.value" :style="{ '--cell-i': idx }">
               <router-link
                 class="corridor-cell"
                 :class="{ 'is-hovered': hoveredCategory === item.value }"
@@ -697,14 +917,26 @@ onBeforeUnmount(() => {
       </nav>
 
       <div class="transport" :inert="chapter === 7 && portalInteractive">
-        <button type="button" class="skip" @click="skip">跳过动画 <span aria-hidden="true">↓</span></button>
+        <button ref="skipButtonRef" type="button" class="skip" @click="skip">跳过动画 <span aria-hidden="true">↓</span></button>
+      </div>
+
+      <!-- 光学水波纹跳过转场层（基于 Stringers touch-ripple-scene-transition，播完自动卸载零常驻开销） -->
+      <div v-if="skipRippleActive" class="skip-ripple-layer" aria-hidden="true">
+        <div class="skip-curtain">
+          <canvas ref="skipCurtainCanvas" class="skip-curtain-canvas" />
+        </div>
+        <div class="skip-wave-ring" />
+        <div class="skip-wave-echo" />
+        <div class="skip-contact-mark" />
       </div>
 
       <div v-if="!ready" class="loading" role="status" aria-label="正在载入模型"></div>
-      <button v-else-if="chapter === 0 && !playing && showDown" type="button" class="down" @click="requestAutoPlay">
+      <button v-else-if="chapter === 0 && !playing && showDown" type="button" class="down" @click="startAutoPlayFromButton">
         向下滚动 <span aria-hidden="true">↓</span>
       </button>
     </div>
+    <PhoneCaseGame v-if="gameOpen" :render-shell="world.renderGameShell" @exit="closeGame" />
+    <JourneyScrollbar v-if="desktop" @seek="takeover" />
   </section>
   <button v-else-if="motion && !failed" type="button" class="enter-mobile" @click="optedIn = true">
     播放 3D 一镜到底漫游 ▷
@@ -887,6 +1119,14 @@ button,
   transform: translateX(3px);
 }
 
+.game-entry {
+  background: var(--accent);
+  color: #071c18;
+  font-weight: 600;
+}
+
+.game-entry:hover { background: #bcffe5; }
+
 .pill-count {
   font-family: "JetBrains Mono Variable", ui-monospace, monospace;
   font-size: 0.78rem;
@@ -979,6 +1219,149 @@ button,
 
 .corridor-portal.is-ready {
   pointer-events: auto;
+}
+
+.corridor-portal.is-skip-reveal .corridor-card {
+  animation: skip-card-settle 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.corridor-portal.is-skip-reveal .corridor-ruler li {
+  animation: skip-cell-rise 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(150ms + var(--cell-i, 0) * 28ms);
+}
+
+@keyframes skip-card-settle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.95);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes skip-cell-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* ==================== 触控水波纹光学跳过转场（Stringers touch-ripple-scene-transition） ==================== */
+.skip-ripple-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.skip-curtain {
+  position: absolute;
+  inset: 0;
+  opacity: var(--ripple-curtain-alpha, 1);
+  -webkit-mask-image: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent var(--ripple-inner, 0px),
+    rgb(0 0 0 / 52%) var(--ripple-r, 0px),
+    #000 var(--ripple-outer, 42px)
+  );
+  mask-image: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent var(--ripple-inner, 0px),
+    rgb(0 0 0 / 52%) var(--ripple-r, 0px),
+    #000 var(--ripple-outer, 42px)
+  );
+  will-change: opacity, mask-image;
+}
+
+.skip-curtain-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 主折射波峰：沿扩散半径施加局部光学折射模糊与冰蓝焦散高光 */
+.skip-wave-ring {
+  position: absolute;
+  inset: 0;
+  opacity: var(--ripple-fade, 0);
+  backdrop-filter: blur(5px) saturate(148%) brightness(1.06);
+  -webkit-backdrop-filter: blur(5px) saturate(148%) brightness(1.06);
+  background: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent calc(var(--ripple-r, 0px) - 34px),
+    rgb(191 235 255 / 34%) calc(var(--ripple-r, 0px) - 6px),
+    rgb(255 255 255 / 58%) var(--ripple-r, 0px),
+    rgb(191 235 255 / 24%) calc(var(--ripple-r, 0px) + 12px),
+    transparent calc(var(--ripple-r, 0px) + 34px)
+  );
+  -webkit-mask-image: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent calc(var(--ripple-r, 0px) - 44px),
+    #000 var(--ripple-r, 0px),
+    transparent calc(var(--ripple-r, 0px) + 36px)
+  );
+  mask-image: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent calc(var(--ripple-r, 0px) - 44px),
+    #000 var(--ripple-r, 0px),
+    transparent calc(var(--ripple-r, 0px) + 36px)
+  );
+  will-change: opacity;
+}
+
+.cinema.is-dark-theme .skip-wave-ring {
+  backdrop-filter: blur(5px) saturate(140%) brightness(1.14);
+  -webkit-backdrop-filter: blur(5px) saturate(140%) brightness(1.14);
+  background: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent calc(var(--ripple-r, 0px) - 34px),
+    rgb(147 197 253 / 28%) calc(var(--ripple-r, 0px) - 6px),
+    rgb(224 242 254 / 42%) var(--ripple-r, 0px),
+    rgb(147 197 253 / 18%) calc(var(--ripple-r, 0px) + 12px),
+    transparent calc(var(--ripple-r, 0px) + 34px)
+  );
+}
+
+/* 跟随主波峰的次级水波余韵 */
+.skip-wave-echo {
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--ripple-fade, 0) * 0.65);
+  background: radial-gradient(
+    circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+    transparent calc(var(--ripple-echo, 0px) - 18px),
+    rgb(191 235 255 / 26%) var(--ripple-echo, 0px),
+    transparent calc(var(--ripple-echo, 0px) + 18px)
+  );
+}
+
+/* 起波瞬间在点击按钮处绽放的触控光环与核心光点 */
+.skip-contact-mark {
+  position: absolute;
+  inset: 0;
+  opacity: var(--ripple-contact, 0);
+  background:
+    radial-gradient(
+      circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+      rgb(230 245 255 / 55%) 0px,
+      rgb(191 235 255 / 20%) 22px,
+      transparent 44px
+    ),
+    radial-gradient(
+      circle at var(--ripple-cx, 90%) var(--ripple-cy, 90%),
+      transparent calc(var(--ripple-contact-r, 16px) - 5px),
+      rgb(230 245 255 / 62%) var(--ripple-contact-r, 16px),
+      transparent calc(var(--ripple-contact-r, 16px) + 6px)
+    );
 }
 
 .corridor-card {

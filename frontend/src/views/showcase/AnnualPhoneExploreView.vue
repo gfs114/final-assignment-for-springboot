@@ -1,7 +1,7 @@
 <script setup>
 import { useRouter } from 'vue-router'
 import { Back, Moon, Sunny } from '@element-plus/icons-vue'
-import { theme, toggleTheme } from '../../utils/theme.js'
+import { theme, toggleTheme } from '../../utils/core/theme.js'
 import GlassSurface from '../../components/layout/GlassSurface.vue'
 import harmonyLicense from '../../assets/harmonyos-sans/LICENSE.txt?url'
 

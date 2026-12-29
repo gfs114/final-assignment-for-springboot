@@ -3,9 +3,9 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { addFavorite, removeFavorite } from '../../api/favorite.js'
-import { isLoggedIn } from '../../utils/auth.js'
-import { addCompareBatch, compareIds, parseCompareIds, syncCompareUrl, undoCompareBatch } from '../../utils/compare.js'
-import { getFavoriteMutationVersion, setCachedFavorite } from '../../utils/favorite.js'
+import { isLoggedIn } from '../../utils/core/auth.js'
+import { addCompareBatch, compareIds, parseCompareIds, syncCompareUrl, undoCompareBatch } from '../../utils/compare/compare.js'
+import { getFavoriteMutationVersion, setCachedFavorite } from '../../utils/user/favorite.js'
 
 const props = defineProps({
   action: {

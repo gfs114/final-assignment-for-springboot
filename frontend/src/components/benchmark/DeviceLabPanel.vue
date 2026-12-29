@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight } from '@element-plus/icons-vue'
 import { getDeviceLabProfile } from '../../api/benchmark.js'
-import { parseQualityFlags } from '../../utils/benchmarkColors.js'
+import { parseQualityFlags } from '../../utils/benchmark/benchmarkColors.js'
 import BenchmarkCurveChart from './BenchmarkCurveChart.vue'
 import BenchmarkQualityTag from './BenchmarkQualityTag.vue'
 

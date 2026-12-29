@@ -11,7 +11,7 @@ const apps = [
   ['phone'], ['safari'], ['messages'], ['music']
 ]
 
-const sources = import.meta.glob('../assets/iphone-duo/*.png', {
+const sources = import.meta.glob('../../../assets/iphone-duo/*.png', {
   eager: true, import: 'default', query: '?inline'
 })
 let iconCache

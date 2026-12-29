@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { ArrowRight } from '@element-plus/icons-vue'
-import { ARTICLE_CATEGORY_MAP, normalizeAssetUrl } from '../../utils/format.js'
+import { ARTICLE_CATEGORY_MAP, normalizeAssetUrl } from '../../utils/core/format.js'
 
 const props = defineProps({
   article: { type: Object, required: true },

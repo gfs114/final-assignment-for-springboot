@@ -8,12 +8,12 @@ import {
   reviewArticle
 } from '../../api/admin.js'
 import ArticleContent from '../article/ArticleContent.vue'
-import { formatRoleLabel, getUserInfo } from '../../utils/auth.js'
+import { formatRoleLabel, getUserInfo } from '../../utils/core/auth.js'
 import {
   ARTICLE_CATEGORY_MAP,
   formatDateTime,
   normalizeAssetUrl
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const props = defineProps({
   // review：待审核投稿队列；audit：投稿审核日志

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUp } from '@element-plus/icons-vue'
-import { compareList } from '../../utils/compare.js'
+import { compareList } from '../../utils/compare/compare.js'
 import GlassSurface from './GlassSurface.vue'
 
 const route = useRoute()

@@ -1,9 +1,9 @@
 import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Raycaster, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { applyAnnualModelDetails } from './annualModelDetails.js'
-import { createMateXtDisplay } from './mateXtDisplay.js'
-import { createFoldDisplay } from './foldDisplay.js'
-import { createPhoneDisplay } from './phoneDisplay.js'
+import { createMateXtDisplay } from './display/mateXtDisplay.js'
+import { createFoldDisplay } from './display/foldDisplay.js'
+import { createPhoneDisplay } from './display/phoneDisplay.js'
 
 // 横向大折叠的左页和竖向小折叠的上盖可拖动，另一半保留给整机旋转。
 async function createPairControls(scene, phone) {

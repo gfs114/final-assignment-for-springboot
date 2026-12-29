@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { CircleCheck } from '@element-plus/icons-vue'
 import { getDeviceLabBatch } from '../../api/benchmark.js'
-import { parseQualityFlags } from '../../utils/benchmarkColors.js'
+import { parseQualityFlags } from '../../utils/benchmark/benchmarkColors.js'
 import BenchmarkCurveChart from '../benchmark/BenchmarkCurveChart.vue'
 import BenchmarkQualityTag from '../benchmark/BenchmarkQualityTag.vue'
 
@@ -32,12 +32,27 @@ const curveCharts = computed(() => {
     if (!p?.curves?.length) continue
     for (const c of p.curves) {
       const slug = c.series?.chart
-      if (!slug) continue
+      const sid = c.series?.id
+      if (!slug || !sid) continue
       if (!grouped.has(slug)) grouped.set(slug, [])
-      // 同设备同图表只保留首条主力曲线（避免把多核/大中小核全部叠加变乱）
       const bucket = grouped.get(slug)
+      // 同芯手机共享同一条芯片参考曲线（相同 series.id）时自动合并为一条并标注共用的机型名，避免 ECharts 序列 ID 重复与曲线完全重叠。
+      const sameSeries = bucket.find((x) => x.series?.id === sid)
+      if (sameSeries) {
+        if (!sameSeries._sharedDevices.includes(d.name)) {
+          sameSeries._sharedDevices.push(d.name)
+        }
+        continue
+      }
+      // 同设备同图表只保留首条主力曲线（避免把多核/大中小核全部叠加变乱）
       if (!bucket.some((x) => Number(x._deviceId) === Number(d.id))) {
-        bucket.push({ ...c, _deviceId: d.id, modelName: d.name })
+        bucket.push({
+          ...c,
+          _deviceId: d.id,
+          _sharedDevices: [d.name],
+          _baseModelName: c.modelName || d.name,
+          modelName: d.name
+        })
       }
     }
   }
@@ -50,7 +65,16 @@ const curveCharts = computed(() => {
   }
   return [...grouped.entries()]
     .filter(([, list]) => list.length > 0)
-    .map(([slug, curves]) => ({ slug, label: labels[slug] || slug, curves }))
+    .map(([slug, list]) => ({
+      slug,
+      label: labels[slug] || slug,
+      curves: list.map((item) => ({
+        ...item,
+        modelName: item._sharedDevices.length > 1
+          ? `${item._baseModelName}（${item._sharedDevices.length} 台同芯）`
+          : item.modelName
+      }))
+    }))
 })
 
 const currentCurveGroup = computed(() => (

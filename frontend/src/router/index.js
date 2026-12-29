@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession } from '../api/auth.js'
-import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/auth.js'
+import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/core/auth.js'
 
 const whitePass = ['/', '/home_backup', '/home_test', '/devices', '/category', '/device', '/compare', '/chip-map', '/lab-2026', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 

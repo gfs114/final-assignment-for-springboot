@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CATEGORY_MAP } from './format.js'
+import { CATEGORY_MAP } from '../core/format.js'
 
 function readCompareList() {
   const value = sessionStorage.getItem('compare_devices')

@@ -1,5 +1,5 @@
 <script setup>
-import { CATEGORY_MAP, formatPrice, normalizeAssetUrl } from '../../utils/format.js'
+import { CATEGORY_MAP, formatPrice, normalizeAssetUrl } from '../../utils/core/format.js'
 
 defineProps({
   cards: {

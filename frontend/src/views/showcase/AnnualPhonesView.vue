@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import gsap from 'gsap'
-import { theme, toggleTheme } from '../../utils/theme.js'
+import { theme, toggleTheme } from '../../utils/core/theme.js'
 import { ArrowDown, ArrowRight, ArrowUp, Back, Close, Grid, Moon, RefreshRight, Sunny } from '@element-plus/icons-vue'
 import GlassSurface from '../../components/layout/GlassSurface.vue'
 import { annualPhones2026 } from '../../data/annualPhones2026.js'

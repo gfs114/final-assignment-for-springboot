@@ -527,7 +527,7 @@ onBeforeUnmount(() => {
 .chart-tab-btn.active {
   border-color: var(--color-primary);
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 
 .ranking-filters {
@@ -562,7 +562,7 @@ onBeforeUnmount(() => {
 .seg-btn.active {
   background: var(--bg-surface);
   color: var(--color-primary);
-  box-shadow: 0 1px 4px rgb(15 23 42 / 10%);
+  box-shadow: var(--shadow-sm);
 }
 
 .seg-btn:disabled {
@@ -613,7 +613,7 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 999px;
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
   font: inherit;
   font-size: 0.78rem;
   font-weight: 600;
@@ -667,7 +667,7 @@ onBeforeUnmount(() => {
 }
 
 .ranking-state.is-error {
-  color: #be123c;
+  color: var(--color-danger);
 }
 
 .ranking-list {
@@ -754,14 +754,15 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
+/* 涨跌与基准三种状态色统一走站点语义令牌，不再使用组件自带的固定色值 */
 .diff-pill.is-pos {
-  color: #047857;
-  background: rgb(16 185 129 / 14%);
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
 }
 
 .diff-pill.is-neg {
-  color: #be123c;
-  background: rgb(225 29 72 / 12%);
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 }
 
 .diff-pill.is-base {
@@ -932,7 +933,7 @@ onBeforeUnmount(() => {
   min-block-size: 2.25rem;
   border-radius: 999px;
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-size: 0.82rem;
   font-weight: 600;
   text-decoration: none;

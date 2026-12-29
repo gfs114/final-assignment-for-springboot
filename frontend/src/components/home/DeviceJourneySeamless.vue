@@ -30,6 +30,11 @@ const CATEGORY_ICON_MAP = {
 
 const HOVER_KEYS = ['phones', 'tablets', 'headphones', 'laptops', 'mobile-socs', 'cpus', 'gpus']
 
+// 自动播放期间挂到 <html> 上的沉浸式滚动条开关类（样式见 style.css）。
+const IMMERSIVE_ROOT_CLASS = 'is-journey-playing'
+// 文档级标记：只在首次打开/刷新页面时纠正一次浏览器自带的滚动位置恢复。
+const BOOT_RESET_KEY = '__journeyBootReset'
+
 // 悬停不同品类时的柔和光学环境微光，让 7 个品类都具备一致的视觉与空间反馈。
 const CATEGORY_GLOW_MAP = {
   phones: 'rgb(59 130 246 / 16%)',
@@ -65,6 +70,10 @@ const optedIn = ref(false)
 const failed = ref(false)
 const enabled = computed(() => props.motion && !failed.value && (props.desktop || optedIn.value))
 const playing = ref(false)
+// 标签页切到后台或舞台离开视口时暂停自动播放，回到前台后继续。
+const autoSuspended = ref(false)
+// 自动播放（含后台挂起）期间彻底隐藏原生滚动条，动画播完或用户接管后再露出。
+const immersiveScrollbar = computed(() => playing.value || autoSuspended.value)
 const showDown = ref(true)
 const ready = ref(false)
 const linksReady = ref(false)
@@ -82,11 +91,17 @@ const hoverWeights = Object.fromEntries(HOVER_KEYS.map((key) => [key, 0]))
 
 let world, observer, sizing, raf, generation = 0
 let last = 0, progress = 0, target = 0, range = 1, top = 0
+// 片头（progress = 0）锚定的滚动位置：轨道顶部被负 margin 拉到文档顶部之上时仍取 0，
+// 保证打开页面时停在「动画尚未开始」的位置；span 为片头到终点的滚动跨度。
+let span = 1
 let coverTravel = 0, coverProgress = 0, coverTarget = 0
 let px = 0, py = 0, aimX = 0, aimY = 0
 let visible = false, continuous = false
 let lastToneKey = ''
 let lastDrawerProgress = -1
+// 自动播放：模型就绪且仍停在片头时自动开播；用户滚动/触摸/按键或手动暂停后即交还控制权。
+let autoEnabled = true
+let autoStarted = false
 
 function emitDrawerProgress(val) {
   const clamped = Math.max(0, Math.min(1, Number(val) || 0))
@@ -168,28 +183,60 @@ function emitTone(active, dark) {
 }
 
 function interrupt(event) {
-  if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) stop()
+  if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) takeover()
 }
 
 function stop() {
   playing.value = false
 }
 
+// 自动播放期间彻底隐藏原生滚动条（含滚动槽），动画播完或用户接管后恢复。
+function setImmersiveScrollbar(on) {
+  document.documentElement.classList.toggle(IMMERSIVE_ROOT_CLASS, Boolean(on))
+}
+
+// 用户主动接管（滚轮、触摸、翻页键、点章节、跳过）后不再自动播放，把漫游控制权交还给滚动。
+function takeover() {
+  autoEnabled = false
+  autoSuspended.value = false
+  stop()
+}
+
+// 标签页切后台或舞台离开视口时仅暂停自动播放，回到前台后继续。
+function suspendAuto() {
+  if (autoEnabled && playing.value) autoSuspended.value = true
+  stop()
+}
+
+function resumeAuto() {
+  if (!autoSuspended.value) return
+  autoSuspended.value = false
+  if (!autoEnabled || !world || !ready.value || !visible || document.hidden) return
+  playing.value = true
+  last = 0
+  schedule()
+}
+
 function schedule() {
   if (!raf && visible && world && !document.hidden) raf = requestAnimationFrame(tick)
 }
 
+// 片头锚点：轨道顶部在文档顶部之上（负 margin）时取 0，保证页面顶部就是「动画尚未开始」。
+function startY() {
+  return Math.max(0, top)
+}
+
 function seek(u, behavior = 'instant') {
-  window.scrollTo({ top: top + (u / journeyEndMark()) * range, behavior })
+  window.scrollTo({ top: startY() + (u / journeyEndMark()) * span, behavior })
 }
 
 function jump(i) {
-  stop()
+  takeover()
   seek(navChapters[i].mark, 'smooth')
 }
 
 function enterCorridor() {
-  stop()
+  takeover()
   seek(PARTING_SETTLE, 'smooth')
 }
 
@@ -199,7 +246,6 @@ function applyExitedStageVisuals() {
   const targetBg = props.darkMode ? '#0a0b0e' : '#f2f3f5'
   const targetAccent = props.darkMode ? '#60a5fa' : '#1d4ed8'
   const style = panel.style
-  style.setProperty('--progress', '100%')
   style.setProperty('--ink', '0')
   style.setProperty('--field', '0')
   style.setProperty('--portal-alpha', '0')
@@ -221,7 +267,7 @@ function applyExitedStageVisuals() {
 }
 
 function scrollBelowStage(category = 'all', targetId = '') {
-  stop()
+  takeover()
   if (category) emit('select-hot-category', category)
   const resolvedId = targetId || (category && category !== 'all' ? 'home-hot' : props.nextTargetId)
   const next = document.getElementById(resolvedId)?.closest('section') || track.value?.nextElementSibling
@@ -256,22 +302,15 @@ function replay() {
     optedIn.value = true
     return
   }
+  // 重播等同于回到片头重新自动播放。
+  autoEnabled = true
+  autoStarted = false
+  autoSuspended.value = false
   stop()
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 defineExpose({ replay, enterCorridor })
-
-function play() {
-  if (!world) return
-  if (progress >= 99.5) {
-    progress = 0
-    seek(0)
-  }
-  playing.value = !playing.value
-  last = 0
-  schedule()
-}
 
 function pointer(event) {
   if (event.pointerType !== 'mouse') return
@@ -293,8 +332,12 @@ function onHoverCategory(cat) {
 
 function scroll() {
   const endMark = journeyEndMark()
-  const ratio = (window.scrollY - top) / range
+  const ratio = (window.scrollY - startY()) / span
   target = Math.max(0, Math.min(endMark, ratio * endMark))
+  // 自动播放期间若滚动位置明显偏离播放进度（拖动滚动条等），视为用户接管。
+  if (playing.value && autoEnabled && Math.abs(target - progress) > 2) {
+    takeover()
+  }
   if (coverTravel > 0) {
     const past = window.scrollY - (top + range)
     coverTarget = Math.max(0, Math.min(1, past / coverTravel))
@@ -310,14 +353,16 @@ function scroll() {
 function resize() {
   const panel = stage.value
   if (!world || !panel) return
-  const oldRange = range
+  const oldSpan = span
   top = window.scrollY + track.value.getBoundingClientRect().top
   // 上拉抽屉模式预留末尾整屏（100svh）给下一页抽屉直接向上拉升覆盖钉住的第 8 幕，桌面与移动端激活 3D 后统一生效。
   coverTravel = props.drawerCover ? panel.offsetHeight : 0
   range = Math.max(1, track.value.offsetHeight - panel.offsetHeight - coverTravel)
+  // 片头锚在文档顶部、终点仍落在轨道末尾（top + range），滚动跨度随之收窄一个顶栏高度。
+  span = Math.max(1, top + range - startY())
   world.resize(panel.clientWidth, panel.clientHeight)
   const endMark = journeyEndMark()
-  if (visible && ready.value && oldRange !== range && target > 0 && target < endMark) seek(target)
+  if (visible && ready.value && oldSpan !== span && target > 0 && target < endMark) seek(target)
   scroll()
 }
 
@@ -331,7 +376,7 @@ function tick(now) {
     // 自动播放完成 7 幕后在全家福平滑停驻，保留用户自主向下探索第 8 幕破壁走廊的掌控权。
     progress = Math.min(100, progress + dt / 400)
     seek(progress)
-    if (progress >= 100) stop()
+    if (progress >= 100) takeover()
   } else {
     progress += (target - progress) * (1 - Math.exp(-dt / 86))
     if (Math.abs(progress - target) < .008) progress = target
@@ -365,7 +410,6 @@ function tick(now) {
   linksReady.value = progress >= 97.5 && progress < 103.5
   showDown.value = progress < 9
 
-  const endMark = journeyEndMark()
   const partBgMix = ease(progress, 100.8, 112.5)
   const portalEnter = ease(progress, 106.8, 113.2)
   const exitMix = props.drawerCover ? coverProgress : ease(progress, PARTING_EXIT_START, PARTING_END)
@@ -376,7 +420,6 @@ function tick(now) {
     : (portalEnter > 0.65)
 
   const style = stage.value.style
-  style.setProperty('--progress', (progress / endMark) * 100 + '%')
   style.setProperty('--ink', String(copyOpacity))
   style.setProperty('--field', String(shot.field))
   if (props.drawerCover) {
@@ -441,6 +484,13 @@ function tick(now) {
     return
   }
 
+  // 自动播放：模型就绪且仍停在片头（滚动位置仍在轨道最前 3%）时直接开播一次，之后完全交给用户滚动。
+  if (autoEnabled && !autoStarted && ready.value && window.scrollY - startY() < span * 0.03) {
+    autoStarted = true
+    playing.value = true
+    last = 0
+  }
+
   continuous = (playing.value && ready.value)
     || progress !== target
     || Math.abs(coverTarget - coverProgress) > 0.002
@@ -455,6 +505,7 @@ function dispose() {
   emitDrawerProgress(0)
   generation++
   stop()
+  setImmersiveScrollbar(false)
   cancelAnimationFrame(raf)
   raf = 0
   visible = continuous = ready.value = false
@@ -471,7 +522,18 @@ function fallback() {
 
 async function start() {
   dispose()
+  // 每次重建 3D 世界都视为一次全新的片头，自动播放重新待命。
+  autoEnabled = true
+  autoStarted = false
+  autoSuspended.value = false
   if (!enabled.value) return
+  // 打开/刷新页面时浏览器会恢复上次的滚动位置，可能直接落在动画中段；
+  // 这里统一回到文档顶部，保证初始位置停在「动画尚未开始」的状态。
+  // 仅在文档首次加载时执行一次，带锚点的深链与应用内路由跳转不受影响。
+  if (!window[BOOT_RESET_KEY] && !window.location.hash) {
+    window[BOOT_RESET_KEY] = true
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' })
+  }
   const token = generation
   try {
     const { WebGLRenderer } = await import('./heroLabThree.js')
@@ -491,11 +553,12 @@ async function start() {
     observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting
       if (!visible) {
-        stop()
+        suspendAuto()
         world?.setPreloadPaused?.(true)
         emitTone(false, false)
       } else {
         world?.setPreloadPaused?.(false)
+        resumeAuto()
         scroll()
       }
     })
@@ -506,17 +569,21 @@ async function start() {
 }
 
 function visibility() {
-  if (document.hidden) stop()
-  else scroll()
+  if (document.hidden) suspendAuto()
+  else {
+    resumeAuto()
+    scroll()
+  }
 }
 
 watch(enabled, start, { flush: 'post' })
 watch(() => props.darkMode, () => schedule())
+watch(immersiveScrollbar, (on) => setImmersiveScrollbar(on), { immediate: true })
 
 onMounted(() => {
   window.addEventListener('scroll', scroll, { passive: true })
-  window.addEventListener('wheel', stop, { passive: true })
-  window.addEventListener('touchmove', stop, { passive: true })
+  window.addEventListener('wheel', takeover, { passive: true })
+  window.addEventListener('touchmove', takeover, { passive: true })
   window.addEventListener('keydown', interrupt)
   document.addEventListener('visibilitychange', visibility)
   start()
@@ -525,8 +592,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   dispose()
   window.removeEventListener('scroll', scroll)
-  window.removeEventListener('wheel', stop)
-  window.removeEventListener('touchmove', stop)
+  window.removeEventListener('wheel', takeover)
+  window.removeEventListener('touchmove', takeover)
   window.removeEventListener('keydown', interrupt)
   document.removeEventListener('visibilitychange', visibility)
 })
@@ -651,14 +718,6 @@ onBeforeUnmount(() => {
       </nav>
 
       <div class="transport" :inert="chapter === 7 && portalInteractive">
-        <button type="button" class="play" :disabled="!ready" :aria-label="playing ? '暂停漫游' : '播放漫游'" @click="play">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-            <path v-if="playing" d="M6 4h4v16H6zm8 0h4v16h-4z"/>
-            <path v-else d="M7 4 20 12 7 20Z"/>
-          </svg>
-        </button>
-        <span class="count">0{{ chapter + 1 }} <span>/ 08</span></span>
-        <div class="meter" aria-hidden="true"></div>
         <button type="button" class="skip" @click="skip">跳过动画 <span aria-hidden="true">↓</span></button>
       </div>
 
@@ -1114,55 +1173,29 @@ button,
   display: flex;
   gap: clamp(0.7rem, 1.8vw, 2rem);
   align-items: center;
+  justify-content: space-between;
   opacity: var(--transport-alpha);
   transition: opacity 160ms ease;
 }
 
-.play {
-  display: grid;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
-  border-radius: 50%;
-  width: 42px;
-  height: 42px;
-}
-
-.play:hover,
-.skip:hover {
-  color: var(--accent);
-}
-
-.count {
-  font: 0.85rem 'JetBrains Mono Variable', monospace;
-}
-
-.count span {
-  opacity: 0.65;
-}
-
-.meter {
-  flex: 1;
-  height: 2px;
-  background: color-mix(in srgb, currentColor 20%, transparent);
-}
-
-.meter::before {
-  content: '';
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform-origin: left;
-  scale: var(--progress, 0%) 1;
-  background: var(--accent);
-}
-
+/* 跳过动画按钮固定在底栏右侧 */
 .skip {
-  font-size: 0.86rem;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   min-height: 42px;
+  padding: 0.5rem 1.15rem;
+  font-size: 0.86rem;
+  border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  border-radius: 999px;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 
-.skip span {
-  margin-left: 0.4rem;
+.skip:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
 }
 
 .enter-mobile {

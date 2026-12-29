@@ -73,7 +73,7 @@ const latestDevices = computed(() => {
   return (distinct.length >= 4 ? distinct : latestPool.value).slice(0, 8)
 })
 const featurePreviewDevices = computed(() => [...hotDevices.value, ...latestPool.value])
-// /home_test2 将「热门榜单」与「最新机型」合并为同一区块内的双视图切换，避免重复商品卡墙堆叠。
+// 首页（unifiedShowcase）将「热门榜单」与「最新机型」合并为同一区块内的双视图切换，避免重复商品卡墙堆叠。
 const shelfMode = ref('hot')
 
 const heroIndex = ref(0)

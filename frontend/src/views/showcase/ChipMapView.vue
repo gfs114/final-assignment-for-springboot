@@ -6,7 +6,6 @@ import { ArrowRight, Check, Cpu, Picture, Search, Switch } from '@element-plus/i
 import { theme } from '../../utils/theme.js'
 import { getChipGraph } from '../../api/decision.js'
 import { CATEGORY_MAP, formatPrice, normalizeAssetUrl } from '../../utils/format.js'
-import '../../assets/technical-theme.css'
 
 // 按需懒加载天梯与 ECharts 能效工作台，保证仅浏览芯片谱系时不拉取图表分包。
 const ChipRankingBoard = defineAsyncComponent(() => import('../../components/chip/ChipRankingBoard.vue'))
@@ -468,7 +467,7 @@ onMounted(loadGraph)
 </script>
 
 <template>
-  <div class="technical-page chipmap-shell page-enter" :class="{ 'is-dark': theme === 'dark' }">
+  <div class="chipmap-shell page-enter" :class="{ 'is-dark': theme === 'dark' }">
     <div class="chipmap-container">
       <header class="chipmap-head" data-enter>
         <div class="head-left">
@@ -846,9 +845,82 @@ onMounted(loadGraph)
 </template>
 
 <style scoped>
+/* 芯片图谱三个视图（谱系 / 天梯 / 能效）统一沿用首页与顶栏的蓝灰配色令牌，子组件通过继承拿到同一套变量。 */
 .chipmap-shell {
+  --font-mono: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --bg-page: #f2f3f5;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #e8eaee;
+  --bg-elevated: #ffffff;
+  --bg-image-stage: #ffffff;
+  --border-color: #c8cdd8;
+  --border-subtle: #e1e4ea;
+  --text-primary: #000;
+  --text-secondary: #000;
+  --text-muted: #000;
+  --color-primary: #1d4ed8;
+  --color-primary-hover: #1e40af;
+  --color-primary-soft: #eff4ff;
+  --color-primary-ink: #000;
+  --color-on-primary: #eaf8ff;
+  /* 站点没有统一警示色，沿用质量标签组件的琥珀色，保证文字与标签同色 */
+  --color-warn: #b45309;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 2px 10px rgb(15 17 21 / 5%);
+  /* 页内 Element Plus 控件跟随蓝色主色，避免出现全站默认红色 */
+  --el-color-primary: var(--color-primary);
+  --el-color-primary-light-3: #3b82f6;
+  --el-color-primary-light-5: #60a5fa;
+  --el-color-primary-light-7: #93c5fd;
+  --el-color-primary-light-8: #bfdbfe;
+  --el-color-primary-light-9: var(--color-primary-soft);
+  --el-color-primary-dark-2: var(--color-primary-hover);
+  --el-bg-color: var(--bg-surface);
+  --el-bg-color-overlay: var(--bg-surface);
+  --el-fill-color-blank: var(--bg-surface);
+  --el-fill-color-light: var(--bg-surface-muted);
+  --el-text-color-primary: var(--text-primary);
+  --el-text-color-regular: var(--text-primary);
+  --el-text-color-secondary: var(--text-secondary);
+  --el-text-color-placeholder: var(--text-muted);
+  --el-border-color: var(--border-color);
+  --el-border-color-light: var(--border-subtle);
+  --el-border-color-lighter: var(--border-subtle);
+  --el-border-color-extra-light: var(--border-subtle);
+
   min-block-size: calc(100dvh - var(--header-height));
   padding: 1.75rem clamp(1rem, 3vw, 2rem) 4rem;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  color-scheme: light;
+}
+
+.chipmap-shell.is-dark {
+  --bg-page: #0a0b0e;
+  --bg-surface: #12141a;
+  --bg-surface-muted: #1a1d26;
+  --bg-elevated: #161922;
+  /* 暗色下保留冷银展台，配合 multiply 让白底实拍图自然融合 */
+  --bg-image-stage: #dde2eb;
+  --border-color: #32384b;
+  --border-subtle: #222633;
+  --text-primary: #fff;
+  --text-secondary: #fff;
+  --text-muted: #fff;
+  --color-primary: #3b82f6;
+  --color-primary-hover: #60a5fa;
+  --color-primary-soft: rgba(59, 130, 246, 0.14);
+  --color-primary-ink: #fff;
+  --color-on-primary: #eaf8ff;
+  --color-warn: #fcd34d;
+  --shadow-sm: 0 2px 12px rgb(0 0 0 / 34%);
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #3b82f6;
+  --el-color-primary-light-7: #1d4ed8;
+  --el-color-primary-light-8: #1e3a8a;
+  color-scheme: dark;
 }
 
 .chipmap-container {
@@ -876,7 +948,7 @@ onMounted(loadGraph)
 
 .chipmap-head h1 {
   margin: 0;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   font-size: clamp(1.875rem, 3vw, 2.4rem);
   font-weight: 300;
   letter-spacing: 0;
@@ -887,9 +959,9 @@ onMounted(loadGraph)
   display: inline-flex;
   align-items: center;
   padding: 0.22rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--tech-surface);
+  background: var(--bg-surface);
 }
 
 .view-tab {
@@ -898,7 +970,7 @@ onMounted(loadGraph)
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 0.85rem;
   font-weight: 600;
@@ -907,8 +979,8 @@ onMounted(loadGraph)
 }
 
 .view-tab.is-active {
-  background: var(--accent-blue, #2563eb);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .aside-head-actions {
@@ -921,10 +993,10 @@ onMounted(loadGraph)
 .aside-efficiency-btn {
   height: 1.9rem;
   padding-inline: 0.68rem;
-  border: 1px solid color-mix(in srgb, var(--accent-blue, #2563eb) 36%, var(--tech-rule));
+  border: 1px solid color-mix(in srgb, var(--color-primary) 36%, var(--border-subtle));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-blue, #2563eb) 10%, transparent);
-  color: var(--accent-blue, #2563eb);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  color: var(--color-primary);
   font: inherit;
   font-size: 0.76rem;
   font-weight: 600;
@@ -934,17 +1006,17 @@ onMounted(loadGraph)
 }
 
 .aside-efficiency-btn:hover {
-  background: var(--accent-blue, #2563eb);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .category-tabs {
   display: inline-flex;
   align-items: center;
   padding: 0.2rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
 }
 
 .cat-tab {
@@ -953,7 +1025,7 @@ onMounted(loadGraph)
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
@@ -962,8 +1034,8 @@ onMounted(loadGraph)
 }
 
 .cat-tab.is-active {
-  background: var(--tech-ink);
-  color: var(--tech-page);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .head-stats {
@@ -974,17 +1046,17 @@ onMounted(loadGraph)
 
 .stat-pill {
   padding: 0.25rem 0.75rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--tech-tile);
-  font-family: var(--tech-font-mono);
+  background: var(--bg-surface-muted);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
 }
 
 .stat-pill.is-accent {
-  border-color: color-mix(in srgb, var(--tech-ok) 35%, var(--tech-rule));
-  color: var(--tech-ok);
+  border-color: color-mix(in srgb, var(--color-success) 35%, var(--border-subtle));
+  color: var(--color-success);
 }
 
 .filter-bar {
@@ -992,9 +1064,9 @@ onMounted(loadGraph)
   flex-direction: column;
   gap: 0.625rem;
   padding: 0.875rem 1rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.875rem;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
 }
 
 .brand-pills {
@@ -1006,19 +1078,19 @@ onMounted(loadGraph)
 .filter-pill {
   height: 1.8125rem;
   padding-inline: 0.75rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--tech-surface);
-  color: var(--tech-ink-2);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   font: inherit;
   font-size: 0.8125rem;
   cursor: pointer;
 }
 
 .filter-pill.is-active {
-  border-color: var(--tech-ink);
-  background: var(--tech-ink);
-  color: var(--tech-page);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .filter-controls {
@@ -1033,16 +1105,16 @@ onMounted(loadGraph)
   align-items: center;
   gap: 0.375rem;
   font-size: 0.8125rem;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
 }
 
 .select-wrap select {
   height: 2rem;
   padding-inline: 0.625rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.5rem;
-  background: var(--tech-surface);
-  color: var(--tech-ink);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font: inherit;
   font-size: 0.8125rem;
 }
@@ -1052,7 +1124,7 @@ onMounted(loadGraph)
   align-items: center;
   gap: 0.375rem;
   font-size: 0.8125rem;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
@@ -1065,13 +1137,13 @@ onMounted(loadGraph)
   gap: 0.4rem;
   height: 2rem;
   padding-inline: 0.75rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--tech-surface);
+  background: var(--bg-surface);
 }
 
 .search-icon {
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
   font-size: 0.875rem;
 }
 
@@ -1080,7 +1152,7 @@ onMounted(loadGraph)
   min-inline-size: 0;
   border: 0;
   background: transparent;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   font: inherit;
   font-size: 0.8125rem;
   outline: none;
@@ -1088,9 +1160,9 @@ onMounted(loadGraph)
 
 .result-count {
   margin-inline-start: auto;
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .chipmap-workspace {
@@ -1112,9 +1184,9 @@ onMounted(loadGraph)
   flex-direction: column;
   gap: 0.75rem;
   padding: 1rem 1.125rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.875rem;
-  background: var(--tech-surface);
+  background: var(--bg-surface);
 }
 
 .lane-head {
@@ -1123,23 +1195,23 @@ onMounted(loadGraph)
   justify-content: space-between;
   gap: 0.75rem;
   padding-block-end: 0.5rem;
-  border-block-end: 1px solid var(--tech-rule);
+  border-block-end: 1px solid var(--border-subtle);
 }
 
 .lane-title {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   letter-spacing: 0;
 }
 
 .lane-counts {
   display: flex;
   gap: 0.625rem;
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .chip-grid {
@@ -1153,9 +1225,9 @@ onMounted(loadGraph)
   flex-direction: column;
   gap: 0.45rem;
   padding: 0.75rem 0.875rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.75rem;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
   text-align: left;
   font: inherit;
   cursor: pointer;
@@ -1163,14 +1235,14 @@ onMounted(loadGraph)
 }
 
 .chip-node:hover {
-  border-color: var(--tech-rule-strong);
+  border-color: var(--border-color);
   transform: translateY(-1px);
 }
 
 .chip-node.is-selected {
-  border-color: var(--tech-red);
-  background: color-mix(in srgb, var(--tech-red) 5%, var(--tech-surface));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tech-red) 35%, transparent);
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--bg-surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 35%, transparent);
 }
 
 .node-top {
@@ -1191,40 +1263,40 @@ onMounted(loadGraph)
 .brand-badge {
   padding: 0.1rem 0.45rem;
   border-radius: 0.35rem;
-  background: color-mix(in srgb, var(--tech-ink) 7%, var(--tech-surface));
-  border: 1px solid var(--tech-rule);
+  background: var(--bg-surface-muted);
+  border: 1px solid var(--border-subtle);
   font-size: 0.7rem;
   font-weight: 600;
-  color: var(--tech-ink);
+  color: var(--text-primary);
 }
 
 .process-badge {
   padding: 0.1rem 0.45rem;
   border-radius: 0.35rem;
-  background: var(--tech-surface);
-  border: 1px solid var(--tech-rule);
-  font-family: var(--tech-font-mono);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
   font-size: 0.7rem;
   font-weight: 600;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
 }
 
 .process-badge.is-leading {
-  border-color: color-mix(in srgb, var(--tech-ok) 45%, var(--tech-rule));
-  color: var(--tech-ok);
+  border-color: color-mix(in srgb, var(--color-success) 45%, var(--border-subtle));
+  color: var(--color-success);
 }
 
 .node-year {
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.7rem;
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .node-name {
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.38;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1237,9 +1309,9 @@ onMounted(loadGraph)
   align-items: center;
   gap: 0.45rem;
   min-block-size: 1.125rem;
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
 }
 
 .node-core {
@@ -1247,8 +1319,7 @@ onMounted(loadGraph)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--tech-font-cn);
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .node-foot {
@@ -1257,24 +1328,24 @@ onMounted(loadGraph)
   justify-content: space-between;
   gap: 0.375rem;
   padding-top: 0.35rem;
-  border-top: 1px dashed var(--tech-rule);
+  border-top: 1px dashed var(--border-subtle);
   font-size: 0.75rem;
 }
 
 .linked-badge {
   font-weight: 600;
-  color: var(--tech-ok);
+  color: var(--color-success);
 }
 
 .linked-badge.is-standalone {
   font-weight: 400;
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .node-price-range {
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.7rem;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
 }
 
 .detail-aside {
@@ -1287,9 +1358,9 @@ onMounted(loadGraph)
   flex-direction: column;
   gap: 0.875rem;
   padding: 1.125rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.875rem;
-  background: var(--tech-surface);
+  background: var(--bg-surface);
   max-block-size: calc(100dvh - var(--header-height) - 2rem);
   overflow-y: auto;
 }
@@ -1312,8 +1383,8 @@ onMounted(loadGraph)
   align-self: flex-start;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
-  background: var(--tech-tile);
-  color: var(--tech-ink-2);
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
   font-size: 0.72rem;
   font-weight: 600;
 }
@@ -1322,7 +1393,7 @@ onMounted(loadGraph)
   margin: 0;
   font-size: 1.125rem;
   font-weight: 700;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   letter-spacing: 0;
   line-height: 1.3;
 }
@@ -1333,7 +1404,7 @@ onMounted(loadGraph)
   align-items: center;
   gap: 0.2rem;
   font-size: 0.8125rem;
-  color: var(--tech-red);
+  color: var(--color-primary);
   text-decoration: none;
   font-weight: 500;
 }
@@ -1346,15 +1417,15 @@ onMounted(loadGraph)
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--tech-ink-2);
+  color: var(--text-secondary);
 }
 
 .aside-meta-strip span {
   padding: 0.15rem 0.55rem;
   border-radius: 0.4rem;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
 }
 
 .relation-graph-box {
@@ -1362,9 +1433,9 @@ onMounted(loadGraph)
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.75rem;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
 }
 
 .graph-box-head {
@@ -1376,12 +1447,12 @@ onMounted(loadGraph)
 
 .graph-box-label {
   font-weight: 600;
-  color: var(--tech-ink);
+  color: var(--text-primary);
 }
 
 .graph-box-count {
-  font-family: var(--tech-font-mono);
-  color: var(--tech-ink-3);
+  font-family: var(--font-mono);
+  color: var(--text-muted);
 }
 
 .svg-stage {
@@ -1396,29 +1467,29 @@ onMounted(loadGraph)
 
 .relation-curve {
   fill: none;
-  stroke: var(--tech-rule-strong);
+  stroke: var(--border-color);
   stroke-width: 1.5;
   transition: stroke 140ms ease, stroke-width 140ms ease;
 }
 
 .relation-curve.is-hot {
-  stroke: var(--tech-red);
+  stroke: var(--color-primary);
   stroke-width: 2.25;
 }
 
 .hub-rect {
-  fill: var(--tech-ink);
+  fill: var(--color-primary);
 }
 
 .hub-tag {
-  fill: var(--tech-page);
-  opacity: 0.72;
+  fill: var(--color-on-primary);
+  opacity: 0.78;
   font-size: 10px;
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
 }
 
 .hub-name {
-  fill: var(--tech-page);
+  fill: var(--color-on-primary);
   font-size: 11px;
   font-weight: 600;
 }
@@ -1428,22 +1499,22 @@ onMounted(loadGraph)
 }
 
 .target-rect {
-  fill: var(--tech-surface);
-  stroke: var(--tech-rule);
+  fill: var(--bg-surface);
+  stroke: var(--border-subtle);
   stroke-width: 1;
   transition: stroke 140ms ease;
 }
 
 .target-node.is-hot .target-rect {
-  stroke: var(--tech-red);
+  stroke: var(--color-primary);
 }
 
 .target-dot {
-  fill: var(--tech-red);
+  fill: var(--color-primary);
 }
 
 .target-name {
-  fill: var(--tech-ink);
+  fill: var(--text-primary);
   font-size: 11px;
   font-weight: 500;
 }
@@ -1464,12 +1535,12 @@ onMounted(loadGraph)
 }
 
 .aside-spec-row dt {
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .aside-spec-row dd {
   margin: 0;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   word-break: break-word;
 }
 
@@ -1495,9 +1566,9 @@ onMounted(loadGraph)
 }
 
 .action-btn-primary {
-  border: 1px solid var(--tech-ink);
-  background: var(--tech-ink);
-  color: var(--tech-page);
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .action-btn-primary:hover {
@@ -1505,14 +1576,14 @@ onMounted(loadGraph)
 }
 
 .action-btn-secondary {
-  border: 1px solid var(--tech-rule);
-  background: var(--tech-surface);
-  color: var(--tech-ink);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .action-btn-secondary:hover {
-  border-color: var(--tech-rule-strong);
-  background: var(--tech-tile);
+  border-color: var(--border-color);
+  background: var(--bg-surface-muted);
 }
 
 .linked-section,
@@ -1521,7 +1592,7 @@ onMounted(loadGraph)
   flex-direction: column;
   gap: 0.5rem;
   padding-top: 0.625rem;
-  border-top: 1px solid var(--tech-rule);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .linked-head {
@@ -1535,14 +1606,14 @@ onMounted(loadGraph)
   margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   letter-spacing: 0;
 }
 
 .price-band-pill {
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: var(--tech-ok);
+  color: var(--color-success);
   font-weight: 600;
 }
 
@@ -1561,15 +1632,15 @@ onMounted(loadGraph)
   align-items: center;
   gap: 0.625rem;
   padding: 0.45rem 0.55rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.625rem;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
   text-decoration: none;
   transition: border-color 140ms ease;
 }
 
 .linked-item:hover {
-  border-color: var(--tech-rule-strong);
+  border-color: var(--border-color);
 }
 
 .linked-thumb {
@@ -1580,8 +1651,8 @@ onMounted(loadGraph)
   align-items: center;
   justify-content: center;
   border-radius: 0.45rem;
-  background: #f5f5f7;
-  color: #6f7070;
+  background: var(--bg-image-stage);
+  color: var(--text-secondary);
 }
 
 .linked-thumb img {
@@ -1602,7 +1673,7 @@ onMounted(loadGraph)
 .linked-name {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1612,9 +1683,9 @@ onMounted(loadGraph)
   display: flex;
   justify-content: space-between;
   gap: 0.5rem;
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .peer-item {
@@ -1624,17 +1695,17 @@ onMounted(loadGraph)
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.5rem 0.6875rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.625rem;
-  background: var(--tech-tile);
-  color: var(--tech-ink);
+  background: var(--bg-surface-muted);
+  color: var(--text-primary);
   text-align: left;
   font: inherit;
   cursor: pointer;
 }
 
 .peer-item:hover {
-  border-color: var(--tech-rule-strong);
+  border-color: var(--border-color);
 }
 
 .peer-main {
@@ -1647,22 +1718,22 @@ onMounted(loadGraph)
 .peer-name {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--tech-ink);
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .peer-meta {
-  font-family: var(--tech-font-mono);
+  font-family: var(--font-mono);
   font-size: 0.72rem;
-  color: var(--tech-ink-3);
+  color: var(--text-muted);
 }
 
 .chipmap-skeleton {
   block-size: 28rem;
   border-radius: 0.875rem;
-  background: var(--tech-tile);
+  background: var(--bg-surface-muted);
 }
 
 .chipmap-error,
@@ -1673,10 +1744,10 @@ onMounted(loadGraph)
   justify-content: center;
   gap: 0.75rem;
   padding: 2.5rem 1.5rem;
-  border: 1px solid var(--tech-rule);
+  border: 1px solid var(--border-subtle);
   border-radius: 0.875rem;
-  background: var(--tech-tile);
-  color: var(--tech-ink-2);
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
 }
 
 @media (max-width: 1040px) {

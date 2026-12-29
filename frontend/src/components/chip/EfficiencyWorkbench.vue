@@ -724,7 +724,7 @@ onBeforeUnmount(() => {
 .ew-tab-btn.active {
   border-color: var(--color-primary);
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 
 .ew-seg {
@@ -751,7 +751,7 @@ onBeforeUnmount(() => {
 .ew-seg-btn.active {
   background: var(--bg-surface);
   color: var(--color-primary);
-  box-shadow: 0 1px 4px rgb(15 23 42 / 10%);
+  box-shadow: var(--shadow-sm);
 }
 
 .ew-toggle {
@@ -797,7 +797,7 @@ onBeforeUnmount(() => {
 .ew-primary-btn {
   border: 1px solid var(--color-primary);
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
 }
 
 .ew-guide-bar {
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
   padding: 0.14rem 0.5rem;
   border-radius: 999px;
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
@@ -872,7 +872,7 @@ onBeforeUnmount(() => {
 }
 
 .ew-empty.is-error {
-  color: #be123c;
+  color: var(--color-danger);
 }
 
 .ew-bottom-bar {
@@ -1033,7 +1033,7 @@ onBeforeUnmount(() => {
 }
 
 .reading-note.is-multi {
-  color: #b45309;
+  color: var(--color-warn);
   font-weight: 600;
 }
 

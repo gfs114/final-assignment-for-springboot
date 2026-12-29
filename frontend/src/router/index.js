@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession } from '../api/auth.js'
 import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/auth.js'
 
-const whitePass = ['/', '/home_test', '/home_test1', '/home_test2', '/devices', '/category', '/device', '/compare', '/chip-map', '/lab-2026', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
+const whitePass = ['/', '/home_backup', '/home_test', '/home_test1', '/devices', '/category', '/device', '/compare', '/chip-map', '/lab-2026', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 
 function isWhitePass(path) {
   return whitePass.some((item) => (item === '/' ? path === '/' : path === item || path.startsWith(`${item}/`)))
@@ -13,8 +13,16 @@ const homeView = () => import('../views/showcase/HomeView.vue')
 const routes = [
   {
     path: '/',
+    name: 'home',
     component: homeView,
+    props: { seamlessJourney: true, unifiedShowcase: true },
     meta: { title: '首页' }
+  },
+  {
+    path: '/home_backup',
+    name: 'home_backup',
+    component: homeView,
+    meta: { title: '首页（旧版）' }
   },
   {
     path: '/home_test',
@@ -28,13 +36,6 @@ const routes = [
     name: 'home_test1',
     component: homeView,
     props: { seamlessJourney: true },
-    meta: { title: '首页' }
-  },
-  {
-    path: '/home_test2',
-    name: 'home_test2',
-    component: homeView,
-    props: { seamlessJourney: true, unifiedShowcase: true },
     meta: { title: '首页' }
   },
   {

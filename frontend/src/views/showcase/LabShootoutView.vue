@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Search } from '@element-plus/icons-vue'
-import { theme } from '../../utils/theme.js'
+import { theme } from '../../utils/core/theme.js'
 import {
   getBenchmarkCurvesBatch,
   getBenchmarkSeries,

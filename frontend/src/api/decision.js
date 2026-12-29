@@ -1,5 +1,5 @@
-import http from '../utils/http.js'
-import { getToken } from '../utils/auth.js'
+import http from '../utils/core/http.js'
+import { getToken } from '../utils/core/auth.js'
 
 const apiBase = String(http.defaults.baseURL || '/api').replace(/\/+$/, '')
 

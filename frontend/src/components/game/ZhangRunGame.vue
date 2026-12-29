@@ -9,8 +9,8 @@ import {
   ZHANG_CANVAS_W_DESKTOP,
   ZHANG_CANVAS_W_NARROW,
   createZhangRunEngine
-} from '../../utils/zhangRunEngine.js'
-import { theme } from '../../utils/theme.js'
+} from '../../utils/game/zhangRunEngine.js'
+import { theme } from '../../utils/core/theme.js'
 
 const MUTE_STORAGE_KEY = 'zhang-run-muted'
 

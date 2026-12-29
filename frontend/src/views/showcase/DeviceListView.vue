@@ -1,15 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Grid, List } from '@element-plus/icons-vue'
+import { Close, Grid, List, Search } from '@element-plus/icons-vue'
 import gsap from 'gsap'
 import { Flip } from 'gsap/Flip'
 import { pageDevices } from '../../api/device.js'
 import { getBrandTree } from '../../api/brand.js'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import BrandFilterPanel from '../../components/device/BrandFilterPanel.vue'
-import { CATEGORY_LIST, CATEGORY_MAP, normalizeDeviceKeyword } from '../../utils/format.js'
-import { theme } from '../../utils/theme.js'
+import { CATEGORY_LIST, CATEGORY_MAP, DEVICE_KEYWORD_LIMIT, normalizeDeviceKeyword } from '../../utils/core/format.js'
+import { theme } from '../../utils/core/theme.js'
 import '../../assets/technical-theme.css'
 
 gsap.registerPlugin(Flip)
@@ -47,6 +47,7 @@ const filters = reactive({
   pageSize: 20
 })
 
+const keywordDraft = ref('')
 const minPriceDraft = ref('')
 const maxPriceDraft = ref('')
 const brandTree = ref([])
@@ -141,10 +142,6 @@ const currentTitle = computed(() => (
 const hasActiveFilters = computed(() => (
   activeChips.value.length > 0 || filters.orderBy !== 'released' || filters.isAsc
 ))
-const orderLabel = computed(() => (
-  ORDER_OPTIONS.find((item) => item.value === filters.orderBy)?.label || '发布日期'
-))
-
 function readViewMode() {
   return localStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid'
 }
@@ -275,6 +272,7 @@ function applyRoute() {
   filters.isAsc = query.asc === '1'
   filters.page = Number.isInteger(page) && page > 0 && page <= 2147483647 ? page : 1
   filters.pageSize = PAGE_SIZES.includes(size) ? size : 20
+  keywordDraft.value = filters.keyword
   minPriceDraft.value = filters.minPrice
   maxPriceDraft.value = filters.maxPrice
 }
@@ -408,12 +406,24 @@ function onPriceChange() {
   navigate({ minPrice, maxPrice })
 }
 
-function onSortChange(value) {
-  navigate({ orderBy: value })
+// 点击当前已选排序项原地切换升/降序；切到新排序项时价格默认低到高、日期与收录默认新到旧。
+function selectSort(value) {
+  if (filters.orderBy === value) {
+    navigate({ isAsc: !filters.isAsc })
+    return
+  }
+  navigate({ orderBy: value, isAsc: value === 'priceValue' })
 }
 
-function toggleDirection() {
-  navigate({ isAsc: !filters.isAsc })
+function onKeywordSubmit() {
+  const cleaned = normalizeDeviceKeyword(keywordDraft.value)
+  keywordDraft.value = cleaned
+  if (cleaned !== filters.keyword) navigate({ keyword: cleaned })
+}
+
+function clearKeyword() {
+  keywordDraft.value = ''
+  if (filters.keyword) navigate({ keyword: '' })
 }
 
 function onPageChange(page) {
@@ -701,30 +711,49 @@ onBeforeUnmount(() => {
               <span>筛选</span>
               <span v-if="activeChips.length" class="filter-badge">{{ activeChips.length }}</span>
             </button>
-            <p class="total-text">
-              {{ activeChips.length ? `已筛选 ${activeChips.length} 项 · 共 ${total.toLocaleString()} 款` : `按${orderLabel}${filters.isAsc ? '升序' : '降序'}排列` }}
-            </p>
-            <div class="toolbar-controls">
-              <div class="toolbar-field">
-                <label class="visually-hidden" for="list-order">排序方式</label>
-                <el-select id="list-order" :model-value="filters.orderBy" popper-class="tech-select-popper" @change="onSortChange">
-                  <el-option
-                    v-for="item in ORDER_OPTIONS"
-                    :key="item.value"
-                    :value="item.value"
-                    :label="item.label"
-                  />
-                </el-select>
-              </div>
+            <div class="sort-group" role="group" aria-label="排序方式">
               <button
+                v-for="item in ORDER_OPTIONS"
+                :key="item.value"
                 type="button"
-                class="catalog-btn direction-button"
-                :aria-label="filters.isAsc ? '当前升序，点击切换为降序' : '当前降序，点击切换为升序'"
-                @click="toggleDirection"
+                class="sort-pill"
+                :class="{ active: filters.orderBy === item.value }"
+                :aria-pressed="filters.orderBy === item.value"
+                :title="filters.orderBy === item.value
+                  ? `${item.label}（${filters.isAsc ? '当前升序，点击切为降序' : '当前降序，点击切为升序'}）`
+                  : `按${item.label}排序`"
+                @click="selectSort(item.value)"
               >
-                <span class="direction-arrow" :class="{ asc: filters.isAsc }" aria-hidden="true">↓</span>
-                <span>{{ filters.isAsc ? '升序' : '降序' }}</span>
+                <span>{{ item.label }}</span>
+                <span
+                  v-if="filters.orderBy === item.value"
+                  class="direction-arrow"
+                  :class="{ asc: filters.isAsc }"
+                  aria-hidden="true"
+                >↓</span>
               </button>
+            </div>
+            <form class="toolbar-search" role="search" @submit.prevent="onKeywordSubmit">
+              <label class="visually-hidden" for="list-inline-search">在当前列表中搜索</label>
+              <el-icon class="toolbar-search-icon" aria-hidden="true"><Search /></el-icon>
+              <input
+                id="list-inline-search"
+                v-model="keywordDraft"
+                type="search"
+                :maxlength="DEVICE_KEYWORD_LIMIT"
+                @change="onKeywordSubmit"
+              >
+              <button
+                v-if="keywordDraft"
+                type="button"
+                class="toolbar-search-clear"
+                aria-label="清空搜索关键词"
+                @click="clearKeyword"
+              >
+                <el-icon aria-hidden="true"><Close /></el-icon>
+              </button>
+            </form>
+            <div class="toolbar-controls">
               <div class="view-toggle" role="group" aria-label="显示方式">
                 <span class="view-toggle-thumb" :class="{ 'is-list': viewMode === 'list' }" aria-hidden="true"></span>
                 <button
@@ -1034,6 +1063,8 @@ onBeforeUnmount(() => {
 
 .category-pill:focus-visible,
 .price-preset-btn:focus-visible,
+.sort-pill:focus-visible,
+.toolbar-search-clear:focus-visible,
 .view-toggle-btn:focus-visible,
 .catalog-btn:focus-visible,
 .reset-button:focus-visible,
@@ -1063,8 +1094,7 @@ onBeforeUnmount(() => {
 }
 
 .field-item :deep(.el-input__wrapper),
-.field-item :deep(.el-select__wrapper),
-.toolbar-field :deep(.el-select__wrapper) {
+.field-item :deep(.el-select__wrapper) {
   min-block-size: 2.5rem;
   border: 1px solid var(--tech-rule);
   border-radius: 0.625rem;
@@ -1074,22 +1104,19 @@ onBeforeUnmount(() => {
 }
 
 .field-item :deep(.el-input__wrapper.is-focus),
-.field-item :deep(.el-select__wrapper.is-focused),
-.toolbar-field :deep(.el-select__wrapper.is-focused) {
+.field-item :deep(.el-select__wrapper.is-focused) {
   border-color: var(--tech-ink);
   box-shadow: 0 0 0 1px var(--tech-ink);
 }
 
 .field-item :deep(.el-input__inner),
-.field-item :deep(.el-select__selected-item),
-.toolbar-field :deep(.el-select__selected-item) {
+.field-item :deep(.el-select__selected-item) {
   color: var(--tech-ink);
   font-size: 0.8125rem;
 }
 
 .field-item :deep(.el-input__inner::placeholder),
-.field-item :deep(.el-select__placeholder),
-.toolbar-field :deep(.el-select__placeholder) {
+.field-item :deep(.el-select__placeholder) {
   color: var(--tech-ink-3);
 }
 
@@ -1135,6 +1162,7 @@ onBeforeUnmount(() => {
 .toolbar-controls {
   flex-wrap: wrap;
   gap: 0.5rem;
+  margin-inline-start: auto;
 }
 
 .catalog-btn.filter-open {
@@ -1154,17 +1182,114 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.total-text {
-  margin-inline-end: auto;
-  color: var(--tech-ink-3);
-  font-family: var(--tech-font-mono);
-  font-size: 0.625rem;
-  font-variant-numeric: tabular-nums;
+.sort-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 999px;
+  background: var(--tech-tile);
+  flex: 0 0 auto;
 }
 
-.toolbar-field {
-  inline-size: 7.5rem;
+.sort-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-block-size: 2.1rem;
+  padding: 0 0.82rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tech-ink-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease, transform 100ms ease-out;
+}
+
+.sort-pill:hover:not(.active) {
+  color: var(--tech-ink);
+}
+
+.sort-pill.active {
+  background: var(--tech-ink);
+  color: var(--tech-page);
+}
+
+.sort-pill.active .direction-arrow {
+  color: currentColor;
+  opacity: 0.85;
+}
+
+.sort-pill:active {
+  transform: scale(0.97);
+}
+
+.toolbar-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 13rem;
+  min-inline-size: 10.5rem;
+  max-inline-size: 24rem;
+  min-block-size: 2.5rem;
+  padding-inline: 0.85rem 0.55rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 999px;
+  background: var(--tech-tile);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.toolbar-search:focus-within {
+  border-color: var(--tech-ink);
+  background: var(--tech-surface);
+  box-shadow: 0 0 0 1px var(--tech-ink);
+}
+
+.toolbar-search-icon {
+  flex: none;
+  color: var(--tech-ink-3);
+  font-size: 0.9rem;
+}
+
+.toolbar-search input {
+  flex: 1;
   min-inline-size: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--tech-ink);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.toolbar-search input::placeholder {
+  color: var(--tech-ink-3);
+}
+
+.toolbar-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.toolbar-search-clear {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--tech-ink-3);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.toolbar-search-clear:hover {
+  background: var(--tech-tile-strong);
+  color: var(--tech-ink);
 }
 
 .catalog-btn {
@@ -1566,7 +1691,7 @@ onBeforeUnmount(() => {
 
   .toolbar-controls {
     flex: 1 1 100%;
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
   .view-toggle {
@@ -1616,9 +1741,9 @@ onBeforeUnmount(() => {
 
   .field-item input,
   .field-item select,
-  .toolbar-field input,
-  .toolbar-field select {
-    min-block-size: 2.75rem;
+  .toolbar-search,
+  .sort-pill {
+    min-block-size: 2.5rem;
   }
 }
 

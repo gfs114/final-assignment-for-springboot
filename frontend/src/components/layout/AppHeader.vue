@@ -5,11 +5,11 @@ import {
   ArrowDown, Cellphone, Check, Cpu, EditPen, House, Menu, Moon, Reading, Search as SearchIcon,
   Setting, Sunny, Switch, SwitchButton, Trophy, User
 } from '@element-plus/icons-vue'
-import { authState, isAdmin, isLoggedIn } from '../../utils/auth.js'
-import { headerJourneyTone, theme, toggleTheme } from '../../utils/theme.js'
+import { authState, isAdmin, isLoggedIn } from '../../utils/core/auth.js'
+import { headerJourneyTone, theme, toggleTheme } from '../../utils/core/theme.js'
 import { signOut as signOutSession } from '../../api/auth.js'
 import { pageDevices } from '../../api/device.js'
-import { DEVICE_KEYWORD_LIMIT, normalizeAssetUrl, normalizeDeviceKeyword } from '../../utils/format.js'
+import { DEVICE_KEYWORD_LIMIT, normalizeAssetUrl, normalizeDeviceKeyword } from '../../utils/core/format.js'
 import GlassSurface from './GlassSurface.vue'
 
 const RECENT_SEARCH_KEY = 'recentSearches'
@@ -24,6 +24,7 @@ const navRef = ref(null)
 const navIndicatorRef = ref(null)
 const hoveredNavPath = ref('')
 const focusedNavPath = ref('')
+const toneSyncing = ref(false)
 const searchWrapRef = ref(null)
 const searchInputRef = ref(null)
 const dropdownOpen = ref(false)
@@ -40,11 +41,30 @@ let enterSelectTimer = null
 let suppressShortcutSlash = false
 let justSelectedOnEnter = false
 let suggestSeq = 0
+let allowNavHover = false
+let toneSyncFrameA = null
+let toneSyncFrameB = null
 
 const isHeroRoute = computed(() => ['home', 'home_backup', 'home_test'].includes(route.name))
 const isJourneyDark = computed(() => route.name === 'home' && headerJourneyTone.value === 'dark')
 const isHeaderDark = computed(() => theme.value === 'dark' || isJourneyDark.value)
 const isOverlay = computed(() => isHeroRoute.value && !scrolled.value)
+
+function triggerToneSync() {
+  toneSyncing.value = true
+  if (toneSyncFrameA !== null) cancelAnimationFrame(toneSyncFrameA)
+  if (toneSyncFrameB !== null) cancelAnimationFrame(toneSyncFrameB)
+  toneSyncFrameA = requestAnimationFrame(() => {
+    toneSyncFrameA = null
+    toneSyncFrameB = requestAnimationFrame(() => {
+      toneSyncFrameB = null
+      toneSyncing.value = false
+    })
+  })
+}
+
+// 顶栏深浅态切换瞬间同步关闭子项色值滞后过渡，避免暗玻璃底已生效而文字/搜索框仍停在浅色帧。
+watch(isHeaderDark, triggerToneSync, { flush: 'sync' })
 const trimmedKeyword = computed(() => normalizeDeviceKeyword(keyword.value))
 const isRecentMode = computed(() => !trimmedKeyword.value)
 const showDropdown = computed(() => (
@@ -322,7 +342,22 @@ watch(() => route.query.keyword, (value) => {
 
 watch(() => route.fullPath, () => {
   closeDropdown()
+  hoveredNavPath.value = ''
+  focusedNavPath.value = ''
+  allowNavHover = false
+  onScroll()
+  nextTick(onScroll)
 })
+
+function onNavLinkEnter(path) {
+  if (!allowNavHover) return
+  hoveredNavPath.value = path
+}
+
+function onNavLinkPointerMove(path) {
+  allowNavHover = true
+  if (hoveredNavPath.value !== path) hoveredNavPath.value = path
+}
 
 function onScroll() {
   scrolled.value = window.scrollY > 24
@@ -344,6 +379,14 @@ onBeforeUnmount(() => {
   if (enterSelectTimer !== null) {
     window.clearTimeout(enterSelectTimer)
     enterSelectTimer = null
+  }
+  if (toneSyncFrameA !== null) {
+    cancelAnimationFrame(toneSyncFrameA)
+    toneSyncFrameA = null
+  }
+  if (toneSyncFrameB !== null) {
+    cancelAnimationFrame(toneSyncFrameB)
+    toneSyncFrameB = null
   }
   suggestSeq += 1
   window.removeEventListener('scroll', onScroll)
@@ -507,11 +550,17 @@ function signOut() {
 <template>
   <header
     class="app-header"
-    :class="{ overlay: isOverlay, 'is-lab-home': isHeroRoute, 'is-dark': isHeaderDark, 'is-journey-dark': isJourneyDark }"
+    :class="{
+      overlay: isOverlay,
+      'is-lab-home': isHeroRoute,
+      'is-dark': isHeaderDark,
+      'is-journey-dark': isJourneyDark,
+      'is-tone-syncing': toneSyncing
+    }"
   >
     <a href="#main-content" class="skip-link visually-hidden">跳至主内容</a>
     <div class="header-inner">
-      <GlassSurface wide />
+      <GlassSurface wide :dark="isHeaderDark" />
       <nav
         ref="navRef"
         class="desktop-nav"
@@ -526,7 +575,8 @@ function signOut() {
           :data-nav-path="link.path"
           :class="{ active: link.match(route.path), 'is-featured': link.featured }"
           :aria-current="link.match(route.path) ? 'page' : undefined"
-          @mouseenter="hoveredNavPath = link.path"
+          @mouseenter="onNavLinkEnter(link.path)"
+          @pointermove="onNavLinkPointerMove(link.path)"
           @focus="focusedNavPath = link.path"
           @blur="focusedNavPath = ''"
         >{{ link.label }}</router-link>
@@ -544,7 +594,7 @@ function signOut() {
         </button>
         <template #dropdown>
           <div class="header-panel nav-popup">
-            <GlassSurface panel :radius="7" />
+            <GlassSurface panel :dark="isHeaderDark" :radius="7" />
             <el-dropdown-menu class="panel-list">
               <el-dropdown-item
                 v-for="link in links"
@@ -588,7 +638,7 @@ function signOut() {
           </button>
         </form>
         <div v-if="showDropdown" class="header-panel search-dropdown" @mousedown.prevent>
-          <GlassSurface panel :radius="7" />
+          <GlassSurface panel :dark="isHeaderDark" :radius="7" />
           <div
             id="header-search-listbox"
             class="panel-list"
@@ -681,7 +731,7 @@ function signOut() {
             </button>
             <template #dropdown>
               <div class="header-panel nav-popup account-popup">
-                <GlassSurface panel :radius="7" />
+                <GlassSurface panel :dark="isHeaderDark" :radius="7" />
                 <el-dropdown-menu class="panel-list">
                   <el-dropdown-item :icon="EditPen" @click="router.push('/creator')">
                     创作中心
@@ -748,15 +798,28 @@ function signOut() {
   color: #ffffff;
 }
 
-.app-header.is-journey-dark .search-input,
+.app-header.is-journey-dark .global-search-form input,
 .app-header.is-journey-dark .login-link,
 .app-header.is-journey-dark .icon-button,
+.app-header.is-journey-dark .search-button,
 .app-header.is-journey-dark .user-trigger {
   color: #f5f7fb;
 }
 
-.app-header.is-journey-dark .search-input::placeholder {
+.app-header.is-journey-dark .global-search-form input::placeholder {
   color: rgb(226 232 240 / 62%);
+}
+
+/* 深浅态切换的同步提交帧禁用色彩滞后动画，防止玻璃底已切暗而导航文字/搜索框滞留浅色插值帧。 */
+.app-header.is-tone-syncing,
+.app-header.is-tone-syncing :deep(.glass-surface.liquid-glass),
+.app-header.is-tone-syncing .desktop-nav a,
+.app-header.is-tone-syncing .global-search-form,
+.app-header.is-tone-syncing .search-button,
+.app-header.is-tone-syncing .icon-button,
+.app-header.is-tone-syncing .user-trigger,
+.app-header.is-tone-syncing .guest-links a {
+  transition: none !important;
 }
 
 /* 首页工业精密实验室主题作用域同步，避免与全站其余页面互相干扰 */

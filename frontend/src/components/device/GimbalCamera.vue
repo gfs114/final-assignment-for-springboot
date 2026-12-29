@@ -1,7 +1,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Close } from '@element-plus/icons-vue'
-import { createGimbalOrientation } from '../../utils/gimbalOrientation.js'
+import { createGimbalOrientation } from '../../utils/annual/gimbalOrientation.js'
 
 const props = defineProps({ selfie: Boolean })
 const emit = defineEmits(['close', 'facing', 'orientation'])

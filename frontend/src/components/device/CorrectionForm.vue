@@ -4,8 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { EditPen } from '@element-plus/icons-vue'
 import { getCorrectionFields, submitCorrection } from '../../api/correction.js'
-import { getToken, isLoggedIn } from '../../utils/auth.js'
-import { correctionLabel } from '../../utils/correction.js'
+import { getToken, isLoggedIn } from '../../utils/core/auth.js'
+import { correctionLabel } from '../../utils/content/correction.js'
 
 const props = defineProps({ deviceId: { type: Number, required: true } })
 const emit = defineEmits(['opened'])

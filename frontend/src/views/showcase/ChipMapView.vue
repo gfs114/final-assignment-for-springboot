@@ -3,9 +3,10 @@ import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, Check, Cpu, Picture, Search, Switch } from '@element-plus/icons-vue'
-import { theme } from '../../utils/theme.js'
+import { theme } from '../../utils/core/theme.js'
 import { getChipGraph } from '../../api/decision.js'
-import { CATEGORY_MAP, formatPrice, normalizeAssetUrl } from '../../utils/format.js'
+import { CATEGORY_MAP, formatPrice, normalizeAssetUrl } from '../../utils/core/format.js'
+import '../../assets/technical-theme.css'
 
 // 按需懒加载天梯与 ECharts 能效工作台，保证仅浏览芯片谱系时不拉取图表分包。
 const ChipRankingBoard = defineAsyncComponent(() => import('../../components/chip/ChipRankingBoard.vue'))
@@ -172,8 +173,6 @@ const displayGroups = computed(() => {
     linkedDeviceCount: chips.reduce((sum, item) => sum + (item.linkedDeviceCount || 0), 0)
   }))
 })
-
-const visibleChipCount = computed(() => displayGroups.value.reduce((sum, group) => sum + group.chips.length, 0))
 
 const activeChip = computed(() => {
   if (activeChipSlug.value) {
@@ -467,48 +466,45 @@ onMounted(loadGraph)
 </script>
 
 <template>
-  <div class="chipmap-shell page-enter" :class="{ 'is-dark': theme === 'dark' }">
-    <div class="chipmap-container">
-      <header class="chipmap-head" data-enter>
-        <div class="head-left">
-          <h1>芯片图谱</h1>
-          <div class="view-tabs" role="tablist" aria-label="切换芯片图谱视图">
-            <button
-              v-for="tab in VIEW_TABS"
-              :key="tab.value"
-              type="button"
-              role="tab"
-              class="view-tab"
-              :class="{ 'is-active': activeView === tab.value }"
-              :aria-selected="activeView === tab.value"
-              @click="switchView(tab.value)"
-            >
-              {{ tab.label }}
-            </button>
-          </div>
-          <div v-if="activeView === 'spectrum'" class="category-tabs" role="tablist" aria-label="选择芯片品类">
+  <div class="technical-page chipmap-shell page-enter" :class="{ 'is-dark': theme === 'dark' }">
+    <header class="catalog-hero" data-enter>
+      <div class="catalog-hero-inner">
+        <div class="catalog-title-row">
+          <h1 class="catalog-heading">芯片图谱</h1>
+        </div>
+        <div class="category-rail" role="tablist" aria-label="切换芯片图谱视图与品类">
+          <button
+            v-for="tab in VIEW_TABS"
+            :key="tab.value"
+            type="button"
+            role="tab"
+            class="category-pill"
+            :class="{ selected: activeView === tab.value }"
+            :aria-selected="activeView === tab.value"
+            @click="switchView(tab.value)"
+          >
+            {{ tab.label }}
+          </button>
+          <span v-if="activeView === 'spectrum'" class="rail-divider" aria-hidden="true"></span>
+          <template v-if="activeView === 'spectrum'">
             <button
               v-for="tab in CHIP_CATEGORIES"
               :key="tab.value"
               type="button"
               role="tab"
-              class="cat-tab"
-              :class="{ 'is-active': activeCategory === tab.value }"
+              class="category-pill is-sub"
+              :class="{ selected: activeCategory === tab.value }"
               :aria-selected="activeCategory === tab.value"
               @click="switchCategory(tab.value)"
             >
               {{ tab.label }}
             </button>
-          </div>
+          </template>
         </div>
+      </div>
+    </header>
 
-        <div v-if="activeView === 'spectrum' && graph" class="head-stats">
-          <span class="stat-pill">收录 {{ graph.totalChips }} 款芯片</span>
-          <span v-if="graph.totalLinkedDevices > 0" class="stat-pill is-accent">
-            映射 {{ graph.totalLinkedDevices }} 台次整机
-          </span>
-        </div>
-      </header>
+    <div class="chipmap-container">
 
       <Suspense v-if="activeView === 'ranking'">
         <ChipRankingBoard
@@ -602,8 +598,6 @@ onMounted(loadGraph)
               aria-label="搜索芯片"
             >
           </div>
-
-          <span class="result-count">当前匹配 {{ visibleChipCount }} 款</span>
         </div>
       </section>
 
@@ -630,10 +624,6 @@ onMounted(loadGraph)
           >
             <div class="lane-head">
               <h2 class="lane-title">{{ group.title }}</h2>
-              <div class="lane-counts">
-                <span>{{ group.visibleCount }} 款芯片</span>
-                <span v-if="group.linkedDeviceCount > 0">关联 {{ group.linkedDeviceCount }} 台次</span>
-              </div>
             </div>
 
             <div class="chip-grid">
@@ -845,93 +835,54 @@ onMounted(loadGraph)
 </template>
 
 <style scoped>
-/* 芯片图谱三个视图（谱系 / 天梯 / 能效）统一沿用首页与顶栏的蓝灰配色令牌，子组件通过继承拿到同一套变量。 */
+/* 芯片图谱三个视图（谱系 / 天梯 / 能效）完全对齐「全部机型」的 technical-page 纯白/纯黑极简技术风令牌，子组件直接继承。 */
 .chipmap-shell {
-  --font-mono: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --bg-page: #f2f3f5;
-  --bg-surface: #ffffff;
-  --bg-surface-muted: #e8eaee;
-  --bg-elevated: #ffffff;
-  --bg-image-stage: #ffffff;
-  --border-color: #c8cdd8;
-  --border-subtle: #e1e4ea;
-  --text-primary: #000;
-  --text-secondary: #000;
-  --text-muted: #000;
-  --color-primary: #1d4ed8;
-  --color-primary-hover: #1e40af;
-  --color-primary-soft: #eff4ff;
-  --color-primary-ink: #000;
-  --color-on-primary: #eaf8ff;
-  /* 站点没有统一警示色，沿用质量标签组件的琥珀色，保证文字与标签同色 */
-  --color-warn: #b45309;
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --shadow-sm: 0 2px 10px rgb(15 17 21 / 5%);
-  /* 页内 Element Plus 控件跟随蓝色主色，避免出现全站默认红色 */
-  --el-color-primary: var(--color-primary);
-  --el-color-primary-light-3: #3b82f6;
-  --el-color-primary-light-5: #60a5fa;
-  --el-color-primary-light-7: #93c5fd;
-  --el-color-primary-light-8: #bfdbfe;
-  --el-color-primary-light-9: var(--color-primary-soft);
-  --el-color-primary-dark-2: var(--color-primary-hover);
-  --el-bg-color: var(--bg-surface);
-  --el-bg-color-overlay: var(--bg-surface);
-  --el-fill-color-blank: var(--bg-surface);
-  --el-fill-color-light: var(--bg-surface-muted);
-  --el-text-color-primary: var(--text-primary);
-  --el-text-color-regular: var(--text-primary);
-  --el-text-color-secondary: var(--text-secondary);
-  --el-text-color-placeholder: var(--text-muted);
-  --el-border-color: var(--border-color);
-  --el-border-color-light: var(--border-subtle);
-  --el-border-color-lighter: var(--border-subtle);
-  --el-border-color-extra-light: var(--border-subtle);
-
+  --font-mono: var(--tech-font-mono);
+  --bg-page: var(--tech-page);
+  --bg-surface: var(--tech-surface);
+  --bg-surface-muted: var(--tech-tile);
+  --bg-elevated: var(--tech-surface);
+  --bg-image-stage: var(--tech-tile);
+  --border-color: var(--tech-rule-strong);
+  --border-subtle: var(--tech-rule);
+  --text-primary: var(--tech-ink);
+  --text-secondary: var(--tech-ink-2);
+  --text-muted: var(--tech-ink-3);
+  --color-primary: var(--tech-ink);
+  --color-primary-hover: var(--tech-ink);
+  --color-primary-soft: var(--tech-tile);
+  --color-primary-ink: var(--tech-ink);
+  --color-on-primary: var(--tech-page);
+  --color-success: var(--tech-ok);
+  --color-warn: var(--tech-warn);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 1.125rem;
+  --shadow-sm: 0 2px 10px rgb(0 0 0 / 5%);
   min-block-size: calc(100dvh - var(--header-height));
-  padding: 1.75rem clamp(1rem, 3vw, 2rem) 4rem;
-  background: var(--bg-page);
-  color: var(--text-primary);
-  color-scheme: light;
+  background: var(--tech-page);
+  color: var(--tech-ink);
+  accent-color: var(--tech-ink);
 }
 
 .chipmap-shell.is-dark {
-  --bg-page: #0a0b0e;
-  --bg-surface: #12141a;
-  --bg-surface-muted: #1a1d26;
-  --bg-elevated: #161922;
-  /* 暗色下保留冷银展台，配合 multiply 让白底实拍图自然融合 */
-  --bg-image-stage: #dde2eb;
-  --border-color: #32384b;
-  --border-subtle: #222633;
-  --text-primary: #fff;
-  --text-secondary: #fff;
-  --text-muted: #fff;
-  --color-primary: #3b82f6;
-  --color-primary-hover: #60a5fa;
-  --color-primary-soft: rgba(59, 130, 246, 0.14);
-  --color-primary-ink: #fff;
-  --color-on-primary: #eaf8ff;
-  --color-warn: #fcd34d;
+  --bg-image-stage: #232323;
   --shadow-sm: 0 2px 12px rgb(0 0 0 / 34%);
-  --el-color-primary-light-3: #60a5fa;
-  --el-color-primary-light-5: #3b82f6;
-  --el-color-primary-light-7: #1d4ed8;
-  --el-color-primary-light-8: #1e3a8a;
-  color-scheme: dark;
 }
 
-.chipmap-container {
-  inline-size: min(100%, 82rem);
+/* 与全部机型页完全一致的顶部通栏 Hero + 横向胶囊导航轨 */
+.catalog-hero {
+  border-block-end: 1px solid var(--tech-rule);
+  background: var(--tech-page);
+}
+
+.catalog-hero-inner {
+  inline-size: min(100%, 80rem);
   margin-inline: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1.125rem;
+  padding: 2rem clamp(1rem, 3vw, 2rem) 1.25rem;
 }
 
-.chipmap-head {
+.catalog-title-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -939,48 +890,89 @@ onMounted(loadGraph)
   gap: 1rem;
 }
 
-.head-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem;
-}
-
-.chipmap-head h1 {
+.catalog-heading {
   margin: 0;
-  color: var(--text-primary);
-  font-size: clamp(1.875rem, 3vw, 2.4rem);
+  color: var(--tech-ink);
+  font-size: clamp(1.875rem, 3vw, 2.5rem);
   font-weight: 300;
   letter-spacing: 0;
   line-height: 1.15;
 }
 
-.view-tabs {
-  display: inline-flex;
+.category-rail {
+  display: flex;
   align-items: center;
-  padding: 0.22rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-surface);
+  gap: 0.375rem;
+  margin-block-start: 1.25rem;
+  padding-block: 0.125rem;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.view-tab {
-  height: 2.05rem;
-  padding-inline: 1rem;
-  border: 0;
+.category-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.rail-divider {
+  flex: none;
+  inline-size: 1px;
+  block-size: 1.25rem;
+  margin-inline: 0.35rem;
+  background: var(--tech-rule);
+}
+
+.category-pill {
+  flex: none;
+  min-block-size: 2.5rem;
+  padding: 0 1rem;
+  border: 1px solid var(--tech-rule);
   border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
   font: inherit;
-  font-size: 0.85rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
 }
 
-.view-tab.is-active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+.category-pill:hover:not(.selected) {
+  border-color: var(--tech-rule-strong);
+  color: var(--tech-ink);
+}
+
+.category-pill.selected {
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
+}
+
+.category-pill.is-sub {
+  background: var(--tech-surface);
+}
+
+.category-pill.is-sub.selected {
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
+}
+
+.category-pill:active {
+  transform: scale(0.96);
+}
+
+.chipmap-container {
+  inline-size: min(100%, 80rem);
+  margin-inline: auto;
+  padding: 1.75rem clamp(1rem, 3vw, 2rem) 4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
 }
 
 .aside-head-actions {
@@ -993,80 +985,32 @@ onMounted(loadGraph)
 .aside-efficiency-btn {
   height: 1.9rem;
   padding-inline: 0.68rem;
-  border: 1px solid color-mix(in srgb, var(--color-primary) 36%, var(--border-subtle));
+  border: 1px solid var(--tech-rule-strong);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  color: var(--color-primary);
+  background: var(--tech-tile);
+  color: var(--tech-ink);
   font: inherit;
   font-size: 0.76rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .aside-efficiency-btn:hover {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.category-tabs {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.2rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-surface-muted);
-}
-
-.cat-tab {
-  height: 2rem;
-  padding-inline: 0.9375rem;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-
-.cat-tab.is-active {
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-}
-
-.head-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.stat-pill {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-surface-muted);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.stat-pill.is-accent {
-  border-color: color-mix(in srgb, var(--color-success) 35%, var(--border-subtle));
-  color: var(--color-success);
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .filter-bar {
   display: flex;
   flex-direction: column;
-  gap: 0.625rem;
+  gap: 0.75rem;
   padding: 0.875rem 1rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.875rem;
-  background: var(--bg-surface-muted);
+  border: 1px solid var(--tech-rule);
+  border-radius: 1.125rem;
+  background: var(--tech-surface);
 }
 
 .brand-pills {
@@ -1076,21 +1020,27 @@ onMounted(loadGraph)
 }
 
 .filter-pill {
-  height: 1.8125rem;
-  padding-inline: 0.75rem;
-  border: 1px solid var(--border-subtle);
+  height: 2rem;
+  padding-inline: 0.82rem;
+  border: 1px solid var(--tech-rule);
   border-radius: 999px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
   font: inherit;
   font-size: 0.8125rem;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+.filter-pill:hover:not(.is-active) {
+  border-color: var(--tech-rule-strong);
+  color: var(--tech-ink);
 }
 
 .filter-pill.is-active {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-on-primary);
+  border-color: var(--tech-ink);
+  background: var(--tech-ink);
+  color: var(--tech-page);
 }
 
 .filter-controls {
@@ -1109,11 +1059,11 @@ onMounted(loadGraph)
 }
 
 .select-wrap select {
-  height: 2rem;
-  padding-inline: 0.625rem;
+  height: 2.25rem;
+  padding-inline: 0.68rem;
   border: 1px solid var(--border-subtle);
-  border-radius: 0.5rem;
-  background: var(--bg-surface);
+  border-radius: 0.625rem;
+  background: var(--tech-tile);
   color: var(--text-primary);
   font: inherit;
   font-size: 0.8125rem;
@@ -1135,11 +1085,17 @@ onMounted(loadGraph)
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  height: 2rem;
-  padding-inline: 0.75rem;
+  height: 2.25rem;
+  padding-inline: 0.8rem;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
-  background: var(--bg-surface);
+  background: var(--tech-tile);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.search-box:focus-within {
+  border-color: var(--tech-ink);
+  background: var(--tech-surface);
 }
 
 .search-icon {
@@ -1156,13 +1112,6 @@ onMounted(loadGraph)
   font: inherit;
   font-size: 0.8125rem;
   outline: none;
-}
-
-.result-count {
-  margin-inline-start: auto;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--text-muted);
 }
 
 .chipmap-workspace {
@@ -1185,7 +1134,7 @@ onMounted(loadGraph)
   gap: 0.75rem;
   padding: 1rem 1.125rem;
   border: 1px solid var(--border-subtle);
-  border-radius: 0.875rem;
+  border-radius: 1.125rem;
   background: var(--bg-surface);
 }
 
@@ -1204,14 +1153,6 @@ onMounted(loadGraph)
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: 0;
-}
-
-.lane-counts {
-  display: flex;
-  gap: 0.625rem;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--text-muted);
 }
 
 .chip-grid {
@@ -1483,7 +1424,7 @@ onMounted(loadGraph)
 
 .hub-tag {
   fill: var(--color-on-primary);
-  opacity: 0.78;
+  opacity: 0.85;
   font-size: 10px;
   font-family: var(--font-mono);
 }

@@ -4,20 +4,20 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Cpu, Link, Plus, Remove, Star, StarFilled, Switch } from '@element-plus/icons-vue'
 import GlassSurface from '../../components/layout/GlassSurface.vue'
-import { theme } from '../../utils/theme.js'
+import { theme } from '../../utils/core/theme.js'
 import { getDeviceBySlug } from '../../api/device.js'
 import { addFavorite, checkFavorite, removeFavorite } from '../../api/favorite.js'
-import { isLoggedIn } from '../../utils/auth.js'
-import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
-import { favoriteMutationSeq, resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
-import { addRecentView, clearRecentViews, recentViews } from '../../utils/recentViews.js'
+import { isLoggedIn } from '../../utils/core/auth.js'
+import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare/compare.js'
+import { favoriteMutationSeq, resolveFavorited, setCachedFavorite } from '../../utils/user/favorite.js'
+import { addRecentView, clearRecentViews, recentViews } from '../../utils/user/recentViews.js'
 import {
   ARTICLE_CATEGORY_MAP,
   formatPrice,
   formatSkuLabel,
   formatSkuPrimary,
   normalizeAssetUrl
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 import ContentRail from '../../components/layout/ContentRail.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import SpecsTable from '../../components/device/SpecsTable.vue'

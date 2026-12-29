@@ -10,7 +10,7 @@ import {
   updateBrand,
   uploadFile
 } from '../../api/admin.js'
-import { BRAND_RELATION_MAP, normalizeAssetUrl, validateImageFile } from '../../utils/format.js'
+import { BRAND_RELATION_MAP, normalizeAssetUrl, validateImageFile } from '../../utils/core/format.js'
 
 const route = useRoute()
 const router = useRouter()

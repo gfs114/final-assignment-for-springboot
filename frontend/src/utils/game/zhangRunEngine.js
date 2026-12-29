@@ -1,11 +1,11 @@
-import runnerImgSrc from '../assets/zhang-run/zhang-runner.png'
-import duckImgSrc from '../assets/zhang-run/zhang-duck.png'
-import qiaoleziImgSrc from '../assets/zhang-run/qiaolezi.png'
-import spriteBottleImgSrc from '../assets/zhang-run/sprite-bottle.png'
-import treadmillImgSrc from '../assets/zhang-run/treadmill.png'
-import bgmSrc from '../assets/zhang-run/bgm.m4a'
-import meetRunnerSrc from '../assets/zhang-run/meet_runner.mp3'
-import deathSrc from '../assets/zhang-run/death.mp3'
+import runnerImgSrc from '../../assets/zhang-run/zhang-runner.png'
+import duckImgSrc from '../../assets/zhang-run/zhang-duck.png'
+import qiaoleziImgSrc from '../../assets/zhang-run/qiaolezi.png'
+import spriteBottleImgSrc from '../../assets/zhang-run/sprite-bottle.png'
+import treadmillImgSrc from '../../assets/zhang-run/treadmill.png'
+import bgmSrc from '../../assets/zhang-run/bgm.m4a'
+import meetRunnerSrc from '../../assets/zhang-run/meet_runner.mp3'
+import deathSrc from '../../assets/zhang-run/death.mp3'
 
 export const ZHANG_CANVAS_W_DESKTOP = 1200
 export const ZHANG_CANVAS_W_NARROW = 640

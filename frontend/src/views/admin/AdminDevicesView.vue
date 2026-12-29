@@ -20,7 +20,7 @@ import {
   formatPrice,
   normalizeAssetUrl,
   validateImageFile
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const FIELD_TAB_MAP = {
   name: { tab: 'basic', id: 'device-name' },

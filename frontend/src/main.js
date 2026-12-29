@@ -6,8 +6,8 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import './style.css'
 import router from './router/index.js'
 import App from './App.vue'
-import { httpErrorGuard } from './utils/http.js'
-import { initTheme } from './utils/theme.js'
+import { httpErrorGuard } from './utils/core/http.js'
+import { initTheme } from './utils/core/theme.js'
 
 initTheme()
 

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { cleanupAdminLogs, getAdminLogSummary, listAdminLogs } from '../../api/admin.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime } from '../../utils/core/format.js'
 
 const MODULE_META_MAP = {
   AI_CONFIG: { label: 'AI 配置', type: 'primary' },

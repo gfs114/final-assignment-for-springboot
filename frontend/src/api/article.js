@@ -1,4 +1,4 @@
-import http from '../utils/http.js'
+import http from '../utils/core/http.js'
 
 export function pageArticles(params, config = {}) {
   return http.get('/articles', { params, ...config })

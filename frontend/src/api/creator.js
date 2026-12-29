@@ -1,4 +1,4 @@
-import http from '../utils/http.js'
+import http from '../utils/core/http.js'
 
 // 创作中心接口（全站登录用户均可访问，后端校验本人稿件归属与状态机）
 export function getCreatorStats() {

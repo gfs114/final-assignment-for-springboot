@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import router from '../router/index.js'
+import router from '../../router/index.js'
 import { clearAuth, getToken, updateAuthUserInfo } from './auth.js'
 
 const http = axios.create({

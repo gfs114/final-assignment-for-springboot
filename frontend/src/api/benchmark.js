@@ -1,4 +1,4 @@
-import http from '../utils/http.js'
+import http from '../utils/core/http.js'
 
 /** 获取全部 14 张基准测试图表元数据。 */
 export function getBenchmarkCharts() {

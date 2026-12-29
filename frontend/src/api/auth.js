@@ -1,6 +1,6 @@
 import { ElMessage } from 'element-plus'
-import http from '../utils/http.js'
-import { clearAuth, getToken, getUserInfo, updateAuthUserInfo } from '../utils/auth.js'
+import http from '../utils/core/http.js'
+import { clearAuth, getToken, getUserInfo, updateAuthUserInfo } from '../utils/core/auth.js'
 
 export function register(data) {
   return http.post('/auth/register', data)

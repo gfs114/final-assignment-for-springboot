@@ -3,10 +3,10 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Check, CircleCheck, Close, Download, Link, Picture, Plus, Search } from '@element-plus/icons-vue'
-import { theme } from '../../utils/theme.js'
-import { downloadComparison } from '../../utils/comparisonImage.js'
-import { buildAlignedDetailGroups } from '../../utils/compareDetailSpecs.js'
-import { evaluateBestForSpecRow } from '../../utils/compareBestMetric.js'
+import { theme } from '../../utils/core/theme.js'
+import { downloadComparison } from '../../utils/compare/comparisonImage.js'
+import { buildAlignedDetailGroups } from '../../utils/compare/compareDetailSpecs.js'
+import { evaluateBestForSpecRow } from '../../utils/compare/compareBestMetric.js'
 import CompareVerdictPanel from '../../components/compare/CompareVerdictPanel.vue'
 import UpgradeCheckPanel from '../../components/compare/UpgradeCheckPanel.vue'
 
@@ -22,7 +22,7 @@ import {
   parseCompareIds,
   removeFromCompare,
   syncCompareUrl
-} from '../../utils/compare.js'
+} from '../../utils/compare/compare.js'
 import {
   CATEGORY_LIST,
   CATEGORY_MAP,
@@ -31,7 +31,7 @@ import {
   formatSkuLabel,
   normalizeAssetUrl,
   normalizeDeviceKeyword
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const HIGHLIGHT_BEST_KEY = 'compareHighlightBest'
 const SHOW_DETAIL_SPECS_KEY = 'compareShowDetailSpecs'

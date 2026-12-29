@@ -4,11 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Star, StarFilled } from '@element-plus/icons-vue'
 import { addFavorite, removeFavorite } from '../../api/favorite.js'
-import { getToken, isLoggedIn } from '../../utils/auth.js'
-import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
-import { resolveFavorited, setCachedFavorite } from '../../utils/favorite.js'
-import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
-import { theme } from '../../utils/theme.js'
+import { getToken, isLoggedIn } from '../../utils/core/auth.js'
+import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare/compare.js'
+import { resolveFavorited, setCachedFavorite } from '../../utils/user/favorite.js'
+import { formatPrice, normalizeAssetUrl } from '../../utils/core/format.js'
+import { theme } from '../../utils/core/theme.js'
 
 const props = defineProps({
   device: { type: Object, required: true },

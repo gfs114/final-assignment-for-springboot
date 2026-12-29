@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { ArrowLeft, Loading, Right, Warning } from '@element-plus/icons-vue'
 import { checkUsername, login } from '../../api/auth.js'
-import { setAuth } from '../../utils/auth.js'
+import { setAuth } from '../../utils/core/auth.js'
 import '../../assets/auth-theme.css'
 
 const route = useRoute()

@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { ArrowRight, Cpu, MagicStick, Switch, Trophy } from '@element-plus/icons-vue'
 import { getChipGraph } from '../../api/decision.js'
 import { annualPhones2026 } from '../../data/annualPhones2026.js'
-import { formatPrice, normalizeAssetUrl } from '../../utils/format.js'
+import { formatPrice, normalizeAssetUrl } from '../../utils/core/format.js'
 
 const router = useRouter()
 

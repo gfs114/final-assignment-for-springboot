@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import '@fontsource-variable/jetbrains-mono'
 import {
   ArrowLeft,
@@ -19,9 +19,9 @@ import { pageArticles } from '../../api/article.js'
 import ContentRail from '../../components/layout/ContentRail.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import HeroLabCanvas from '../../components/home/HeroLabCanvas.vue'
-import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
-import { isLoggedIn } from '../../utils/auth.js'
-import { headerJourneyTone, theme } from '../../utils/theme.js'
+import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare/compare.js'
+import { isLoggedIn } from '../../utils/core/auth.js'
+import { headerJourneyTone, theme } from '../../utils/core/theme.js'
 import {
   ARTICLE_CATEGORY_MAP,
   CATEGORY_LIST,
@@ -29,11 +29,18 @@ import {
   formatDateShort,
   formatPrice,
   normalizeAssetUrl
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const props = defineProps({ withJourney: Boolean, seamlessJourney: Boolean, unifiedShowcase: Boolean })
 const DeviceJourney = defineAsyncComponent(() => import('../../components/home/DeviceJourney.vue'))
-const DeviceJourneySeamless = defineAsyncComponent(() => import('../../components/home/DeviceJourneySeamless.vue'))
+// 保持 /home_backup 不下载漫游脚本，同时通过 0 延迟暗色幕布占位保证进入 / 首帧无白底闪动。
+const DeviceJourneySeamless = defineAsyncComponent({
+  loader: () => import('../../components/home/DeviceJourneySeamless.vue'),
+  delay: 0,
+  loadingComponent: {
+    render: () => h('section', { class: 'journey-boot-stage', 'aria-hidden': 'true' })
+  }
+})
 const HomeFeatureMatrix = defineAsyncComponent(() => import('../../components/home/HomeFeatureMatrix.vue'))
 const seamlessJourneyRef = ref(null)
 const HERO_INTERVAL_MS = 6000
@@ -51,6 +58,7 @@ const pageRef = ref(null)
 const billboardRef = ref(null)
 const heroVisible = ref(false)
 const journeyAvailable = ref(false)
+const journeyFailed = ref(false)
 const mobileDrawerProgress = ref(0)
 const heroFocused = ref(false)
 const heroPaused = ref(false)
@@ -94,12 +102,21 @@ const desktop = ref(desktopQuery.matches)
 const desktopMotion = computed(() => desktop.value && !reducedMotion.value)
 // 无缝融合模式启用时由 3D 一镜到底接管首屏，隐藏旧版轮播避免双 WebGL 并存。
 const seamlessActive = computed(() => props.seamlessJourney && journeyAvailable.value)
+// 桌面端正常动效进入无缝 3D 首页且尚未发生降级失败时，首帧即占位 3D 布局，避免异步初始化期间闪现旧轮播与文档高度跳变。
+const seamlessLayoutActive = computed(() => (
+  props.seamlessJourney && (journeyAvailable.value || (desktopMotion.value && !journeyFailed.value))
+))
+// 从其他页面切换至首页顶部时，首帧同步预设暗影棚顶栏态，消除 3D 初始化完成前的白栏闪烁。
+const restoredScrollTop = typeof window !== 'undefined' ? Number(window.history.state?.scroll?.top || 0) : 0
+if (props.seamlessJourney && desktopMotion.value && !window.location.hash && restoredScrollTop < 120) {
+  headerJourneyTone.value = 'dark'
+}
 const mobileDrawerStyle = computed(() => {
   if (desktop.value || !seamlessActive.value || !props.unifiedShowcase) return undefined
   return { '--mobile-drawer-progress': String(mobileDrawerProgress.value) }
 })
 // 原首页独立启用轮播背景，测试页复用漫游的 WebGL 检测结果。
-const heroMotion = computed(() => desktopMotion.value && !seamlessActive.value && (!props.withJourney || journeyAvailable.value))
+const heroMotion = computed(() => desktopMotion.value && !seamlessLayoutActive.value && (!props.withJourney || journeyAvailable.value))
 const heroActive = computed(() => heroVisible.value && !isDocHidden.value)
 const cycleKey = ref(0)
 
@@ -711,7 +728,7 @@ async function refreshShelfMotion() {
         }
       }
 
-      if (!seamlessActive.value && !pending.stats && orderedStats.value.length) {
+      if (!seamlessLayoutActive.value && !pending.stats && orderedStats.value.length) {
         registerOnce('categories', '.category-ruler-section', (sec) => {
           const cells = sec.querySelectorAll('.ruler-cell')
           if (!cells.length) return
@@ -902,8 +919,8 @@ watch(() => heroSlides.value.map(item => item.id).join(','), () => {
 })
 
 watch(heroIndex, animateHeroSlideTransition, { flush: 'post' })
-watch([seamlessActive, desktopMotion, heroActive, () => Boolean(activeHero.value)], () => {
-  if (seamlessActive.value || !desktopMotion.value || !activeHero.value) clearHeroMotion()
+watch([seamlessLayoutActive, desktopMotion, heroActive, () => Boolean(activeHero.value)], () => {
+  if (seamlessLayoutActive.value || !desktopMotion.value || !activeHero.value) clearHeroMotion()
   else if (heroActive.value && !heroGsapCtx) setupHeroMotion()
   else if (!heroActive.value && !heroGsapCtx) motionRequest++
 }, { flush: 'post' })
@@ -980,6 +997,16 @@ onMounted(() => {
   if (desktopMotion.value) refreshShelfMotion()
 })
 
+function onSeamlessAvailable(available) {
+  journeyAvailable.value = Boolean(available)
+  if (available) journeyFailed.value = false
+}
+
+function onSeamlessFailed(failed) {
+  journeyFailed.value = Boolean(failed)
+  if (failed) headerJourneyTone.value = ''
+}
+
 function onSeamlessStageTone({ active, dark }) {
   headerJourneyTone.value = active ? (dark ? 'dark' : 'light') : ''
 }
@@ -1025,13 +1052,14 @@ onBeforeUnmount(() => {
       :next-label="unifiedShowcase ? '探索核心功能' : '进入热门榜单'"
       :next-target-id="unifiedShowcase ? 'home-features' : 'home-hot'"
       :drawer-cover="unifiedShowcase"
-      @available="journeyAvailable = $event"
+      @available="onSeamlessAvailable"
+      @failed="onSeamlessFailed"
       @stage-tone="onSeamlessStageTone"
       @drawer-progress="onDrawerProgress"
       @select-hot-category="onJourneySelectHotCategory"
     />
     <section
-      v-if="!seamlessActive"
+      v-if="!seamlessLayoutActive"
       ref="billboardRef"
       tabindex="-1"
       class="billboard"
@@ -1209,22 +1237,22 @@ onBeforeUnmount(() => {
     <div
       class="shelves-sheet-wrap"
       :class="{
-        'is-seamless-sheet': seamlessActive && !unifiedShowcase,
-        'is-drawer-sheet': seamlessActive && unifiedShowcase
+        'is-seamless-sheet': seamlessLayoutActive && !unifiedShowcase,
+        'is-drawer-sheet': seamlessLayoutActive && unifiedShowcase
       }"
       :style="mobileDrawerStyle"
     >
-      <div v-if="seamlessActive && unifiedShowcase" class="drawer-handle-bar" aria-hidden="true">
+      <div v-if="seamlessLayoutActive && unifiedShowcase" class="drawer-handle-bar" aria-hidden="true">
         <span></span>
       </div>
-      <div class="page-container home-shelves" :class="{ 'is-seamless-follow': seamlessActive }">
+      <div class="page-container home-shelves" :class="{ 'is-seamless-follow': seamlessLayoutActive }">
       <HomeFeatureMatrix
         v-if="unifiedShowcase"
         :devices="featurePreviewDevices"
         :dark-mode="theme === 'dark'"
       />
 
-      <section v-if="!seamlessActive" class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
+      <section v-if="!seamlessLayoutActive" class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
         <div class="section-header">
           <div class="section-heading-group">
             <h2 id="home-categories">按品类探索</h2>
@@ -1785,6 +1813,14 @@ onBeforeUnmount(() => {
 .home-lab-theme.is-dark :deep(.product-stage-img) {
   mix-blend-mode: multiply;
   filter: contrast(1.03);
+}
+
+.journey-boot-stage {
+  position: relative;
+  z-index: 1;
+  height: 990svh;
+  margin-top: calc(-1 * var(--header-height));
+  background: #100e10;
 }
 
 .shelves-sheet-wrap.is-seamless-sheet {

@@ -21,7 +21,7 @@ import {
   formatPrice,
   formatRelativeTime,
   normalizeAssetUrl
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const loading = ref(true)
 const loadFailed = ref(false)

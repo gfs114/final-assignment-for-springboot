@@ -22,7 +22,7 @@ import {
   formatDateTime,
   normalizeAssetUrl,
   validateImageFile
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const route = useRoute()
 const router = useRouter()

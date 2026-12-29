@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { authState } from './auth.js'
+import { authState } from '../core/auth.js'
 
 const LEGACY_RECENT_VIEWS_KEY = 'recentViews'
 const RECENT_VIEWS_PREFIX = 'recentViews:'

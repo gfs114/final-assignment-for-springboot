@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { parseArticleContent } from '../../utils/articleContent.js'
+import { parseArticleContent } from '../../utils/content/articleContent.js'
 
 const props = defineProps({
   content: { type: String, default: '' }

@@ -13,7 +13,7 @@ import {
   toggleKnowledgeDocStatus,
   updateKnowledgeDoc
 } from '../../api/admin.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime } from '../../utils/core/format.js'
 import ArticleContent from '../article/ArticleContent.vue'
 
 const emit = defineEmits(['changed'])

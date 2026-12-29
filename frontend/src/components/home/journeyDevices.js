@@ -55,21 +55,24 @@ export function followPhone(mi, t, focus) {
   }
 }
 
-export function orbitTablet(pad, t, focus) {
+export function orbitTablet(pad, t, focus, showDesktop = false) {
   const s = (a, b) => ease(t, a, b)
   const ring = 1 - s(30.06, 34.95), spread = s(30.6, 35.82)
-  const orbit = spread - s(36.46, 39.85)
-  const retreat = s(36.12, 39.68), flip = s(39.1, 42.43), edge = s(41.8, 43.8)
+  const orbit = spread - s(36.46, showDesktop ? 38.7 : 39.85)
+  const retreat = s(36.12, showDesktop ? 38.6 : 39.68)
+  const flip = showDesktop ? s(38.25, 40.15) : s(39.1, 42.43)
+  const edge = s(showDesktop ? 42.45 : 41.8, 43.8)
+  const front = showDesktop ? flip * (1 - edge) : 0
   // 先让镜组归位，再翻到正面。侧对镜头时同步抬高机位。
-  const frame = 39 + 61 * spread + 52 * s(36.28, 39.1) + 52 * flip
+  const frame = 39 + 61 * spread + 52 * s(36.28, showDesktop ? 38.25 : 39.1) + 52 * flip
   pad.pose(frame, 5.35, 0, 0, 0, 9 * orbit - 32 * edge,
-    -180 + 57 * orbit - 180 * flip, 4 * orbit + roll * s(38.3, 43.8))
+    -180 + 57 * orbit - 180 * flip, 4 * orbit + roll * s(38.3, 43.8) * (1 - front))
   align(pad, 'TabletMotion')
   focus.copy(pad.point('StarRing', 0, .003 + .029 * orbit, .015 * orbit)).lerp(pad.point('TabletMotion'), retreat)
   focus.lerp(pad.point('TabletMotion', .039 * (s(42.1, 47.9) - .5), -.0004, .0974), edge)
   return {
-    zoom: (1 + 1.64 * (1 - retreat)) * 3.02 ** ring * 4.48 ** edge,
-    center: 1 - (.49 * retreat + .42 * orbit) * (1 - edge),
+    zoom: (1 + 1.64 * (1 - retreat)) * 3.02 ** ring * 4.48 ** edge * (1 + .36 * front),
+    center: 1 - (.49 * retreat + .42 * orbit) * (1 - edge) * (1 - front),
     orbit: -.19 * orbit + .26 * Math.sin(Math.PI * flip), rise: .17 * Math.sin(Math.PI * flip)
   }
 }

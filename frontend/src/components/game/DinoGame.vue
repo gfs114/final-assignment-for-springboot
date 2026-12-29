@@ -1,8 +1,8 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { CANVAS_HEIGHT, CANVAS_WIDTH, createDinoEngine } from '../../utils/dinoEngine.js'
-import { createDinoAudio } from '../../utils/dinoAudio.js'
-import { theme } from '../../utils/theme.js'
+import { CANVAS_HEIGHT, CANVAS_WIDTH, createDinoEngine } from '../../utils/game/dinoEngine.js'
+import { createDinoAudio } from '../../utils/game/dinoAudio.js'
+import { theme } from '../../utils/core/theme.js'
 
 const canvasRef = ref(null)
 const gameStatus = ref('idle')

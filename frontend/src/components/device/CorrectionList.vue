@@ -5,9 +5,9 @@ import { Refresh } from '@element-plus/icons-vue'
 import {
   pageCorrections, pageReviewLogs, pageReviewQueue, reviewCorrection, withdrawCorrection
 } from '../../api/correction.js'
-import { correctionLabel } from '../../utils/correction.js'
-import { formatDateTime } from '../../utils/format.js'
-import { getToken, getUserInfo } from '../../utils/auth.js'
+import { correctionLabel } from '../../utils/content/correction.js'
+import { formatDateTime } from '../../utils/core/format.js'
+import { getToken, getUserInfo } from '../../utils/core/auth.js'
 
 const props = defineProps({ mode: { type: String, default: 'mine' } })
 const mine = computed(() => props.mode === 'mine')

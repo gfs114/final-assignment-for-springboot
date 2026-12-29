@@ -1,8 +1,8 @@
 import { ElMessage } from 'element-plus'
 import router from '../router/index.js'
-import http from '../utils/http.js'
-import { CATEGORY_MAP } from '../utils/format.js'
-import { clearAuth, getToken } from '../utils/auth.js'
+import http from '../utils/core/http.js'
+import { CATEGORY_MAP } from '../utils/core/format.js'
+import { clearAuth, getToken } from '../utils/core/auth.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api/').replace(/\/+$/, '')
 const STRUCTURED_EVENTS = new Set(['meta', 'delta', 'cards', 'actions', 'sources', 'done', 'error'])

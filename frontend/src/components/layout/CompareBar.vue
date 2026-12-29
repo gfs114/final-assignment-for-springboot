@@ -2,8 +2,8 @@
 import { computed, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Close, Delete } from '@element-plus/icons-vue'
-import { compareCategoryLabel, compareList, clearCompare, removeFromCompare } from '../../utils/compare.js'
-import { normalizeAssetUrl } from '../../utils/format.js'
+import { compareCategoryLabel, compareList, clearCompare, removeFromCompare } from '../../utils/compare/compare.js'
+import { normalizeAssetUrl } from '../../utils/core/format.js'
 import GlassSurface from './GlassSurface.vue'
 
 const route = useRoute()

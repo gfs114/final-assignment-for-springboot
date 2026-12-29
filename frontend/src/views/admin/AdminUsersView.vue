@@ -2,8 +2,8 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { listUsers, updateUserRole, updateUserStatus } from '../../api/admin.js'
-import { formatRoleLabel, getUserInfo } from '../../utils/auth.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatRoleLabel, getUserInfo } from '../../utils/core/auth.js'
+import { formatDateTime } from '../../utils/core/format.js'
 
 const loading = ref(false)
 const updatingKey = ref('')

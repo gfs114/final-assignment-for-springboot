@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { echarts } from '../../utils/echartsSetup.js'
-import { resolveLineDash, resolveSeriesColor } from '../../utils/benchmarkColors.js'
+import { echarts } from '../../utils/benchmark/echartsSetup.js'
+import { resolveLineDash, resolveSeriesColor } from '../../utils/benchmark/benchmarkColors.js'
 
 const emit = defineEmits(['reference-change', 'reference-commit', 'select-series'])
 
@@ -81,7 +81,7 @@ function buildOption() {
     const name = curveLabel(item)
 
     const base = {
-      id: `bm-${item.series?.id ?? idx}`,
+      id: `bm-${item.series?.id ?? 's'}-${idx}`,
       name,
       type: isScatter ? 'scatter' : 'line',
       data,
@@ -316,8 +316,12 @@ function updateDraggableGraphic() {
 
 function renderChart() {
   if (!chart) return
-  chart.setOption(buildOption(), { notMerge: true })
-  if (!dragging) updateDraggableGraphic()
+  try {
+    chart.setOption(buildOption(), { notMerge: true })
+    if (!dragging) updateDraggableGraphic()
+  } catch (err) {
+    console.warn('[BenchmarkCurveChart] 图表渲染失败，已降级保护路由状态:', err)
+  }
 }
 
 function bindClickHandlers() {

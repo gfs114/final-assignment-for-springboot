@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { QUALITY_FLAG_META } from '../../utils/benchmarkColors.js'
+import { QUALITY_FLAG_META } from '../../utils/benchmark/benchmarkColors.js'
 
 const props = defineProps({
   flag: { type: String, required: true },

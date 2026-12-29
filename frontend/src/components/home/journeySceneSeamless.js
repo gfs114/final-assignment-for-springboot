@@ -6,6 +6,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { followPhone, keyboardEntry, orbitTablet, rail, revealFold, slope } from './journeyDevices.js'
 import { createStudio } from './journeyStudio.js'
+import { createMatePadScreen } from './journeyMatePad.js'
 import { audioPass, clipPivot, headphones, matchArch } from './journeyAudio.js'
 import { lineup, pullbackStart } from './journeyFinale.js'
 import { PARTING_END, PARTING_EXIT_START, PARTING_START, partLineup } from './journeyParting.js'
@@ -218,6 +219,7 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
   let prefetchRunning = false, prefetchPaused = false, gateWarmed = false, waitingForLoad = false
   let idleHandle = 0, idleUsesRic = false
   const actors = {}
+  let padScreen
   const pending = new Set()
   const loadPromises = new Map()
   const warmed = new Set()
@@ -436,7 +438,8 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     for (const actor of Object.values(actors)) actor.mount.visible = false
     const aspect = width / height
     const framing = narrow ? Math.min(.77, aspect * .85) : Math.min(1, aspect / 1.62)
-    const lock = s(41.8, 43.8) - s(46.2, 50.24)
+    // 等桌面展示结束再锁定转场边缘，防止窄屏提前放大裁掉两侧图标。
+    const lock = s(42.45, 43.8) - s(46.2, 50.24)
     const close = .29 * (1 - s(0, 4)) + s(9.4, 13.3) - s(15.3, 19.35) + s(24.9, 29) - s(31, 34.9)
       + lock + s(78, 80.25) - s(81.9, 85.55)
     const arch = matchArch(t, aspect, sweep)
@@ -447,7 +450,7 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     let move
     if (index === 0) move = revealFold(fold, t, focus)
     else if (index === 1) move = followPhone(mi, t, focus)
-    else if (index === 2) move = orbitTablet(pad, t, focus)
+    else if (index === 2) move = orbitTablet(pad, t, focus, true)
     else if (index === 3) {
       const lift = s(51.8, 54.9), seat = s(55, 57.1)
       const draw = s(55.8, waveTiming.written), tip = s(57, waveTiming.written)
@@ -542,6 +545,13 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
         resize(width, height)
       }
     }
+    // 只在平板正面出镜时合成桌面，全家福和跨章节跳转沿用原壁纸。
+    if (first === 2 && t >= 39) {
+      padScreen ??= createMatePadScreen(actors.pad.model)
+      padScreen.draw(t)
+    } else {
+      padScreen?.restore()
+    }
     gate.uniforms.fieldOpacity.value = shot.field
     gate.uniforms.seam.value = rail(slide, width / height)
     studio.light(t)
@@ -556,6 +566,34 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     return true
   }
 
+  // 用装壳首帧生成正视图。背屏和按键按同一相机投影，缩放后仍与模型对齐。
+  function renderGameShell(canvas) {
+    const mi = actors.mi
+    const front = new OrthographicCamera(-.043, .043, .086, -.086, .01, 2)
+    front.position.z = 1
+    const pixel = mi.model.getObjectByName('PixelMode')
+    const clock = mi.model.getObjectByName('Clock')
+    for (const actor of Object.values(actors)) actor.mount.visible = false
+    mi.pose(0, 1)
+    pixel.visible = clock.visible = false
+    try {
+      renderer.setRenderTarget(null)
+      renderer.render(scene, front)
+      canvas.getContext('2d').drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height)
+      function anchor(name) {
+        const point = mi.point(name).project(front)
+        return { left: (1 + point.x) * 50 + '%', top: (1 - point.y) * 50 + '%' }
+      }
+      return {
+        screen: anchor('PixelMode'),
+        keys: Object.fromEntries(['A', 'B', 'X', 'Y'].map(key => [key, anchor('Button_' + key)]))
+      }
+    } finally {
+      pixel.visible = clock.visible = true
+      renderer.render(gate.scene, gate.camera)
+    }
+  }
+
   function dispose() {
     disposed = true
     prefetchPaused = true
@@ -568,6 +606,7 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
       idleHandle = 0
     }
     controller.abort()
+    padScreen?.dispose()
     for (const actor of Object.values(actors)) actor.mixer.stopAllAction()
     release(scene)
     warmTarget.depthTexture?.dispose()
@@ -576,5 +615,5 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     studio.dispose()
     renderer.dispose()
   }
-  return { draw, resize, dispose, setPreloadPaused }
+  return { draw, resize, dispose, setPreloadPaused, renderGameShell }
 }

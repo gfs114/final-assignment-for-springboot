@@ -11,15 +11,15 @@ import {
   unpublishCreatorArticle,
   withdrawCreatorArticle
 } from '../../api/creator.js'
-import { authState, formatRoleLabel } from '../../utils/auth.js'
-import { theme } from '../../utils/theme.js'
+import { authState, formatRoleLabel } from '../../utils/core/auth.js'
+import { theme } from '../../utils/core/theme.js'
 import '../../assets/technical-theme.css'
 import {
   ARTICLE_CATEGORY_MAP,
   ARTICLE_STATUS_MAP,
   formatDateTime,
   normalizeAssetUrl
-} from '../../utils/format.js'
+} from '../../utils/core/format.js'
 
 const route = useRoute()
 const router = useRouter()

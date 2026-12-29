@@ -13,7 +13,7 @@ import {
 } from '../../api/creator.js'
 import { pageDevices } from '../../api/device.js'
 import ArticleContent from '../../components/article/ArticleContent.vue'
-import { authState, formatRoleLabel } from '../../utils/auth.js'
+import { authState, formatRoleLabel } from '../../utils/core/auth.js'
 import {
   ARTICLE_CATEGORY_MAP,
   ARTICLE_STATUS_MAP,
@@ -21,8 +21,8 @@ import {
   formatPrice,
   normalizeAssetUrl,
   validateCreatorImageFile
-} from '../../utils/format.js'
-import { theme, toggleTheme } from '../../utils/theme.js'
+} from '../../utils/core/format.js'
+import { theme, toggleTheme } from '../../utils/core/theme.js'
 
 const route = useRoute()
 const router = useRouter()

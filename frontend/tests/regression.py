@@ -298,25 +298,36 @@ def check_home_entry(page, base):
         expect(page.locator("html.is-journey-playing")).to_have_count(0)
         page.wait_for_timeout(400)
         assert page.evaluate("scrollY") == 0
+        # 页首的滑块不能被横跨舞台的透明顶栏拦截。
+        bar = page.locator(".journey-scrollbar")
+        expect(bar).to_be_visible()
+        assert bar.evaluate("""el => {
+            const rect = el.getBoundingClientRect()
+            return document.documentElement.clientWidth === innerWidth &&
+              document.elementFromPoint(rect.right - 7, rect.top + 12) === el
+        }""")
         # 点击「向下滚动」是启动播放的手势之一。
         down.click()
         expect(page.locator("html.is-journey-playing")).to_have_count(1, timeout=30000)
         page.wait_for_function("scrollY > 30")
+        expect(bar).to_be_hidden()
         # 播放入口已验证；慢速 CI 中不再等待第二次滚轮事件，直接用跳过按钮接管动画。
         page.locator(".journey-seamless .skip").dispatch_event("click")
         portal = page.locator(".corridor-portal")
         expect(portal.get_by_role("heading", name="按品类探索")).to_be_focused()
+        expect(bar).to_be_visible()
         expect(portal.get_by_role("link", name="全部机型")).to_be_in_viewport()
         expect(page.locator('.journey-seamless nav [aria-current="step"]')).to_have_attribute(
             "aria-label", "按品类探索")
         expect(page).to_have_url(base + "/")
         expect(page.locator(".journey-seamless .loading")).to_have_count(1)
-        expect(page.locator(".journey-seamless canvas")).to_have_css("opacity", "0")
+        expect(page.locator(".journey-seamless .cinema > canvas")).to_have_css("opacity", "0")
         assert held_models
         held_models.pop().continue_()
         expect(page.locator(".journey-seamless .loading")).to_have_count(0, timeout=30000)
         portal.get_by_role("link", name="全部机型").click()
         expect(page).to_have_url(base + "/devices", timeout=30000)
+        expect(bar).to_have_count(0)
         # 重新打开首页：不应自动播放，向下的鼠标滚轮才启动。
         page.goto(base + "/", wait_until="domcontentloaded")
         expect(page.locator(".journey-seamless .down")).to_be_visible(timeout=30000)
@@ -324,6 +335,29 @@ def check_home_entry(page, base):
         page.mouse.wheel(0, 120)
         expect(page.locator("html.is-journey-playing")).to_have_count(1, timeout=30000)
         page.wait_for_function("scrollY > 30")
+        # 游戏壳的两轮提示各用完四个键，鼠标和键盘都能完成一轮。
+        page.locator(".journey-seamless nav button").nth(1).click()
+        entry = page.locator(".game-entry")
+        entry.click(timeout=30000)
+        game = page.locator(".case-game[open]")
+        screen = game.locator("output")
+        for use_keyboard in (False, True):
+            prompts = []
+            for _ in range(4):
+                key = screen.inner_text()
+                prompts.append(key)
+                if use_keyboard:
+                    page.keyboard.press(key.lower())
+                else:
+                    game.get_by_role("button", name=key, exact=True).click()
+            assert sorted(prompts) == list("ABXY")
+        expect(screen).to_have_text("8/8")
+        game.locator(".retry").click()
+        page.keyboard.press("b" if screen.inner_text() == "A" else "a")
+        expect(game.locator(".miss")).to_have_count(1)
+        page.keyboard.press("Escape")
+        expect(game).to_have_count(0)
+        expect(entry).to_be_visible()
     print("guest homepage, backup, removed routes, reduced motion and playback checks passed")
 
 
@@ -519,7 +553,7 @@ def check_hot(page, base):
     expect(page.locator(".sub-rank-num")).to_have_text(["近期"] * 6)
     # 同型号多个存储版本对应不同电量时，不给整台设备统一冠以最高容量。
     assert page.evaluate("""async () => {
-        const { evaluateBestForSpecRow } = await import('/src/utils/compareBestMetric.js')
+        const { evaluateBestForSpecRow } = await import('/src/utils/compare/compareBestMetric.js')
         const compare = value => evaluateBestForSpecRow('电池容量',
           [{ id: 1, value }, { id: 2, value: '7000mAh' }])
         return compare('7150mAh（16GB+1TB） / 6850mAh（其他版本）') === null

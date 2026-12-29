@@ -54,7 +54,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register", "/api/auth/check-username", "/error").permitAll()
                         .requestMatchers("/images/**", "/uploads/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/brands/**", "/api/devices/**", "/api/chips/**", "/api/articles/**", "/api/ai/status").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/brands/**", "/api/devices/**", "/api/chips/**", "/api/benchmarks/**", "/api/articles/**", "/api/ai/status").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/devices/page", "/api/devices/compare/verdict", "/api/devices/upgrade-check", "/api/devices/upgrade-check/verdict").permitAll()
                         .requestMatchers("/api/ai/chat/**", "/api/ai/conversations/**").authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

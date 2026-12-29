@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search } from '@element-plus/icons-vue'
+import { ArrowRight, Search } from '@element-plus/icons-vue'
 import { pageArticles } from '../../api/article.js'
 import { theme } from '../../utils/theme.js'
 import ArticleCard from '../../components/article/ArticleCard.vue'
@@ -123,6 +123,23 @@ function onPageChange(value) {
         <h1>评测资讯</h1>
       </header>
 
+      <router-link to="/lab-2026" class="lab-feature-banner" data-enter>
+        <div class="lab-banner-main">
+          <span class="lab-banner-kicker">实验室实测专题</span>
+          <strong class="lab-banner-title">2026 手机实测实验室</strong>
+          <div class="lab-banner-chips">
+            <span>四款重载游戏帧率功耗</span>
+            <span>触控与音频延迟</span>
+            <span>27 款国标 0.2C 锁容</span>
+            <span>RAW 解析力与果冻读出</span>
+          </div>
+        </div>
+        <span class="lab-banner-cta">
+          <span>进入实验室</span>
+          <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+        </span>
+      </router-link>
+
       <section class="article-toolbar" aria-label="文章筛选" data-enter>
         <div class="toolbar-main">
           <div class="category-tabs" role="group" aria-label="文章分类">
@@ -205,6 +222,79 @@ function onPageChange(value) {
 .article-container {
   inline-size: min(100%, 76rem);
   margin-inline: auto;
+}
+
+.lab-feature-banner {
+  margin-bottom: 1.1rem;
+  padding: 1.05rem 1.25rem;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--accent-blue, #2563eb) 28%, var(--tech-rule));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-blue, #2563eb) 9%, var(--tech-surface)) 0%,
+    var(--tech-surface) 62%,
+    color-mix(in srgb, #10b981 7%, var(--tech-surface)) 100%
+  );
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 160ms ease, border-color 160ms ease;
+}
+
+.lab-feature-banner:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-blue, #2563eb);
+}
+
+.lab-banner-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.lab-banner-kicker {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-blue, #2563eb);
+}
+
+.lab-banner-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--tech-ink);
+}
+
+.lab-banner-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.lab-banner-chips span {
+  font-size: 0.74rem;
+  padding: 0.16rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid var(--tech-rule);
+  background: var(--tech-tile);
+  color: var(--tech-ink-2);
+}
+
+.lab-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.48rem 0.95rem;
+  border-radius: 999px;
+  background: var(--accent-blue, #2563eb);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .article-head,

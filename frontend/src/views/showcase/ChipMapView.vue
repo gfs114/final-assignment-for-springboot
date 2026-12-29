@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowRight, Check, Cpu, Picture, Search, Switch } from '@element-plus/icons-vue'
@@ -7,6 +7,16 @@ import { theme } from '../../utils/theme.js'
 import { getChipGraph } from '../../api/decision.js'
 import { CATEGORY_MAP, formatPrice, normalizeAssetUrl } from '../../utils/format.js'
 import '../../assets/technical-theme.css'
+
+// 按需懒加载天梯与 ECharts 能效工作台，保证仅浏览芯片谱系时不拉取图表分包。
+const ChipRankingBoard = defineAsyncComponent(() => import('../../components/chip/ChipRankingBoard.vue'))
+const EfficiencyWorkbench = defineAsyncComponent(() => import('../../components/chip/EfficiencyWorkbench.vue'))
+
+const VIEW_TABS = [
+  { value: 'spectrum', label: '芯片谱系' },
+  { value: 'ranking', label: '性能天梯' },
+  { value: 'efficiency', label: '能效分析' }
+]
 
 const CHIP_CATEGORIES = [
   { value: 'mobile-socs', label: '手机处理器' },
@@ -17,6 +27,13 @@ const CHIP_CATEGORIES = [
 const route = useRoute()
 const router = useRouter()
 
+function normalizeViewMode(raw) {
+  const val = typeof raw === 'string' ? raw.trim() : ''
+  return VIEW_TABS.some((item) => item.value === val) ? val : 'spectrum'
+}
+
+const activeView = ref(normalizeViewMode(route.query.view))
+const efficiencyFocusModel = ref(typeof route.query.model === 'string' ? route.query.model : '')
 const activeCategory = ref(normalizeChipCategory(route.query.category))
 const graph = ref(null)
 const loading = ref(false)
@@ -314,6 +331,32 @@ function resetFilters() {
   keyword.value = ''
 }
 
+function switchView(view) {
+  const normalized = normalizeViewMode(view)
+  if (normalized === activeView.value) return
+  activeView.value = normalized
+  const query = {}
+  if (normalized === 'spectrum') {
+    query.category = activeCategory.value
+    if (activeChipSlug.value) query.focus = activeChipSlug.value
+  } else {
+    query.view = normalized
+    if (normalized === 'efficiency' && efficiencyFocusModel.value) {
+      query.model = efficiencyFocusModel.value
+    }
+  }
+  router.replace({ path: '/chip-map', query })
+}
+
+function openEfficiencyForChip(payload) {
+  const modelName = typeof payload === 'string' ? payload : (payload?.modelName || '')
+  efficiencyFocusModel.value = modelName
+  activeView.value = 'efficiency'
+  const query = { view: 'efficiency' }
+  if (modelName) query.model = modelName
+  router.replace({ path: '/chip-map', query })
+}
+
 function switchCategory(cat) {
   if (cat === activeCategory.value) return
   activeCategory.value = cat
@@ -381,6 +424,25 @@ async function loadGraph() {
 }
 
 watch(
+  () => route.query.view,
+  (val) => {
+    const normalized = normalizeViewMode(val)
+    if (normalized !== activeView.value) {
+      activeView.value = normalized
+    }
+  }
+)
+
+watch(
+  () => route.query.model,
+  (val) => {
+    if (typeof val === 'string' && val !== efficiencyFocusModel.value) {
+      efficiencyFocusModel.value = val
+    }
+  }
+)
+
+watch(
   () => route.query.category,
   (val) => {
     const normalized = normalizeChipCategory(val)
@@ -411,7 +473,21 @@ onMounted(loadGraph)
       <header class="chipmap-head" data-enter>
         <div class="head-left">
           <h1>芯片图谱</h1>
-          <div class="category-tabs" role="tablist" aria-label="选择芯片品类">
+          <div class="view-tabs" role="tablist" aria-label="切换芯片图谱视图">
+            <button
+              v-for="tab in VIEW_TABS"
+              :key="tab.value"
+              type="button"
+              role="tab"
+              class="view-tab"
+              :class="{ 'is-active': activeView === tab.value }"
+              :aria-selected="activeView === tab.value"
+              @click="switchView(tab.value)"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+          <div v-if="activeView === 'spectrum'" class="category-tabs" role="tablist" aria-label="选择芯片品类">
             <button
               v-for="tab in CHIP_CATEGORIES"
               :key="tab.value"
@@ -427,7 +503,7 @@ onMounted(loadGraph)
           </div>
         </div>
 
-        <div v-if="graph" class="head-stats">
+        <div v-if="activeView === 'spectrum' && graph" class="head-stats">
           <span class="stat-pill">收录 {{ graph.totalChips }} 款芯片</span>
           <span v-if="graph.totalLinkedDevices > 0" class="stat-pill is-accent">
             映射 {{ graph.totalLinkedDevices }} 台次整机
@@ -435,6 +511,27 @@ onMounted(loadGraph)
         </div>
       </header>
 
+      <Suspense v-if="activeView === 'ranking'">
+        <ChipRankingBoard
+          :dark-mode="theme === 'dark'"
+          @open-efficiency="openEfficiencyForChip"
+        />
+        <template #fallback>
+          <div class="chipmap-skeleton" aria-hidden="true"></div>
+        </template>
+      </Suspense>
+
+      <Suspense v-else-if="activeView === 'efficiency'">
+        <EfficiencyWorkbench
+          :dark-mode="theme === 'dark'"
+          :initial-focus-model="efficiencyFocusModel"
+        />
+        <template #fallback>
+          <div class="chipmap-skeleton" aria-hidden="true"></div>
+        </template>
+      </Suspense>
+
+      <template v-else>
       <section class="filter-bar" aria-label="筛选芯片谱系" data-enter>
         <div class="filter-row">
           <div class="brand-pills" role="group" aria-label="按厂商筛选">
@@ -585,10 +682,20 @@ onMounted(loadGraph)
                 <span class="aside-brand-pill">{{ activeChip.brand }}</span>
                 <h2 class="aside-title">{{ activeChip.name }}</h2>
               </div>
-              <router-link class="aside-detail-link" :to="`/device/${encodeURIComponent(activeChip.slug)}`">
-                <span>详情</span>
-                <el-icon aria-hidden="true"><ArrowRight /></el-icon>
-              </router-link>
+              <div class="aside-head-actions">
+                <button
+                  v-if="activeCategory === 'mobile-socs' || activeCategory === 'gpus'"
+                  type="button"
+                  class="aside-efficiency-btn"
+                  @click="openEfficiencyForChip(activeChip.name)"
+                >
+                  能效曲线
+                </button>
+                <router-link class="aside-detail-link" :to="`/device/${encodeURIComponent(activeChip.slug)}`">
+                  <span>详情</span>
+                  <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+                </router-link>
+              </div>
             </div>
 
             <div class="aside-meta-strip">
@@ -733,6 +840,7 @@ onMounted(loadGraph)
           </div>
         </aside>
       </div>
+      </template>
     </div>
   </div>
 </template>
@@ -773,6 +881,61 @@ onMounted(loadGraph)
   font-weight: 300;
   letter-spacing: 0;
   line-height: 1.15;
+}
+
+.view-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem;
+  border: 1px solid var(--tech-rule);
+  border-radius: 999px;
+  background: var(--tech-surface);
+}
+
+.view-tab {
+  height: 2.05rem;
+  padding-inline: 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tech-ink-2);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.view-tab.is-active {
+  background: var(--accent-blue, #2563eb);
+  color: #fff;
+}
+
+.aside-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.aside-efficiency-btn {
+  height: 1.9rem;
+  padding-inline: 0.68rem;
+  border: 1px solid color-mix(in srgb, var(--accent-blue, #2563eb) 36%, var(--tech-rule));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-blue, #2563eb) 10%, transparent);
+  color: var(--accent-blue, #2563eb);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.aside-efficiency-btn:hover {
+  background: var(--accent-blue, #2563eb);
+  color: #fff;
 }
 
 .category-tabs {

@@ -8,7 +8,7 @@ import { followPhone, keyboardEntry, orbitTablet, rail, revealFold, slope } from
 import { createStudio } from './journeyStudio.js'
 import { audioPass, clipPivot, headphones, matchArch } from './journeyAudio.js'
 import { lineup, pullbackStart } from './journeyFinale.js'
-import { PARTING_START, partLineup } from './journeyParting.js'
+import { PARTING_END, PARTING_EXIT_START, PARTING_START, partLineup } from './journeyParting.js'
 import { createWave, waveTiming } from './journeyWave.js'
 import { createInk, waveShader } from './journeyInk.js'
 import { ease } from './journeyTimeline.js'
@@ -19,8 +19,23 @@ const assets = {
   clip: 'huawei-freeclip-2', buds: 'huawei-freebuds-pro-5', sony: 'sony-wh-1000xm6'
 }
 const sets = [['fold'], ['mi'], ['pad'], ['keys', 'pen'], ['air', 'clip', 'buds'], ['sony']]
+const PREFETCH_ORDER = ['mi', 'pad', 'keys', 'pen', 'air', 'clip', 'buds', 'sony']
 const rad = MathUtils.degToRad
 const distance = 1 / Math.tan(rad(13))
+
+function collectTextures(root) {
+  const textures = new Set()
+  root.traverse((node) => {
+    if (!node.isMesh) return
+    for (const mat of [node.material].flat()) {
+      if (!mat) continue
+      for (const value of Object.values(mat)) {
+        if (value?.isTexture) textures.add(value)
+      }
+    }
+  })
+  return [...textures]
+}
 
 function makeGate() {
   const scene = new Scene()
@@ -186,38 +201,217 @@ function makeActor(key, gltf) {
 export function createSeamlessJourney(renderer, invalidate, fail) {
   const scene = new Scene()
   const camera = new PerspectiveCamera(26, 1, .02, 12)
+  const warmCamera = new PerspectiveCamera(26, 1, .05, 24)
+  warmCamera.position.set(0, 0, 5)
+  warmCamera.lookAt(0, 0, 0)
+  // 2×2 离屏预热目标与主通道保持一致的 MSAA/Depth 格式，低像素开销完成着色器 PSO 与 VBO 首帧驻留。
+  const warmTarget = new WebGLRenderTarget(2, 2, {
+    colorSpace: SRGBColorSpace, samples: 2, resolveDepthBuffer: false
+  })
+  warmTarget.depthTexture = new DepthTexture(2, 2)
   const gate = makeGate()
   const studio = createStudio(scene, renderer)
   renderer.setClearColor(0, 0)
 
   let width = 1, height = 1, narrow = false, disposed = false
   let economy = false, lateFrames = 0
+  let prefetchRunning = false, prefetchPaused = false, gateWarmed = false, waitingForLoad = false
+  let idleHandle = 0, idleUsesRic = false
   const actors = {}
   const pending = new Set()
+  const loadPromises = new Map()
+  const warmed = new Set()
   const loader = new GLTFLoader()
   const controller = new AbortController()
 
-  async function load(key) {
-    if (actors[key] || pending.has(key)) return
-    pending.add(key)
-    try {
-      const url = import.meta.env.BASE_URL + 'models/home/' + assets[key] + '.glb'
-      const response = await fetch(url, { signal: controller.signal })
-      if (!response.ok) throw new Error(url)
-      const gltf = await loader.parseAsync(await response.arrayBuffer(), '')
-      if (disposed) return release(gltf.scene)
-      studio.finish(gltf.scene)
-      const actor = makeActor(key, gltf)
-      actors[key] = actor
-      scene.add(actor.mount)
-      if (actors.pen && actors.keys && (key === 'pen' || key === 'keys')) {
-        actors.pen.model.getObjectByName('Companion_iPad').visible = false
-        actors.keys.model.getObjectByName('Companion_iPad').add(actors.pen.model)
+  function waitIdle(timeout = 140) {
+    return new Promise((resolve) => {
+      if (disposed) return resolve()
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        idleUsesRic = true
+        idleHandle = window.requestIdleCallback(() => {
+          idleHandle = 0
+          resolve()
+        }, { timeout })
+      } else {
+        idleUsesRic = false
+        idleHandle = setTimeout(() => {
+          idleHandle = 0
+          resolve()
+        }, 20)
       }
+    })
+  }
+
+  function yieldFrame() {
+    return new Promise((resolve) => {
+      if (disposed || document.hidden) return setTimeout(resolve, 16)
+      requestAnimationFrame(() => resolve())
+    })
+  }
+
+  async function warmGate() {
+    if (disposed || gateWarmed) return
+    gateWarmed = true
+    try {
+      // 主合成阶段将 gate.scene 绘制到默认帧缓冲（samples = 0），编译与 1×1 隐形预热必须匹配 null 目标，避免声波首次出现时重编 D3D11 PSO。
+      const prevTarget = renderer.getRenderTarget()
+      renderer.setRenderTarget(null)
+      const compileTask = renderer.compileAsync(gate.scene, gate.camera)
+      renderer.setRenderTarget(prevTarget)
+      await compileTask
+      if (disposed) return
+      await yieldFrame()
+      if (disposed) return
+
+      // 在 1×1 裁剪区保持 WriteMask=RGBA 绘制，确保与真实主通道的 D3D11 Blend/PSO 签名完全一致，随后由下一帧正常覆盖。
+      const prevWave = gate.wave.visible
+      const prevPhase = gate.uniforms.phase.value
+      const prevAperture = gate.uniforms.aperture.value
+      const prevTravel = gate.uniforms.travel.value
+      const prevAutoClear = renderer.autoClear
+      const prevScissor = renderer.getScissorTest()
+      const curTarget = renderer.getRenderTarget()
+
+      gate.wave.visible = true
+      gate.uniforms.phase.value = 0.5
+      gate.uniforms.aperture.value = 0.002
+      gate.uniforms.travel.value = 64.2
+      renderer.autoClear = false
+      renderer.setRenderTarget(null)
+      renderer.setScissorTest(true)
+      renderer.setScissor(0, 0, 1, 1)
+      renderer.render(gate.scene, gate.camera)
+      renderer.setScissorTest(prevScissor)
+      renderer.autoClear = prevAutoClear
+      renderer.setRenderTarget(curTarget)
+      gate.wave.visible = prevWave
+      gate.uniforms.phase.value = prevPhase
+      gate.uniforms.aperture.value = prevAperture
+      gate.uniforms.travel.value = prevTravel
       invalidate()
-    } catch (error) {
-      if (!disposed) fail()
+    } catch {
+      // 预热异常不阻断正常渲染主流程
     }
+  }
+
+  async function warmActor(key) {
+    const actor = actors[key]
+    if (disposed || !actor || warmed.has(key)) return
+    warmed.add(key)
+    try {
+      // 每帧仅预上传 1 张贴图，平滑分散显存上传开销。
+      const textures = collectTextures(actor.model)
+      for (let i = 0; i < textures.length; i++) {
+        if (disposed) return
+        renderer.initTexture(textures[i])
+        await yieldFrame()
+      }
+      if (disposed) return
+      if (key === 'pen') gate.ink.finish(actor.model)
+
+      const targetRoot = key === 'pen' && actors.keys ? actors.keys.mount : actor.mount
+      // 在 warmTarget（与 gate.buffers 同格式）上下文下触发异步并行编译，避免渲染目标切换导致着色器二次重编。
+      const prevCompileTarget = renderer.getRenderTarget()
+      renderer.setRenderTarget(warmTarget)
+      const compileTask = renderer.compileAsync(targetRoot, warmCamera, scene)
+      renderer.setRenderTarget(prevCompileTarget)
+      await compileTask
+      if (disposed) return
+      await yieldFrame()
+      await yieldFrame()
+      if (disposed) return
+
+      const savedVis = new Map()
+      for (const item of Object.values(actors)) {
+        savedVis.set(item.mount, item.mount.visible)
+        item.mount.visible = false
+      }
+      const prevPos = targetRoot.position.clone()
+      const prevRot = targetRoot.rotation.clone()
+      const prevScale = targetRoot.scale.clone()
+      const prevTarget = renderer.getRenderTarget()
+
+      targetRoot.visible = true
+      actor.mixer.setTime(0)
+      targetRoot.position.set(0, 0, 0)
+      targetRoot.rotation.set(0, 0, 0)
+      targetRoot.scale.setScalar(1)
+      renderer.setRenderTarget(warmTarget)
+      renderer.render(scene, warmCamera)
+      renderer.setRenderTarget(prevTarget)
+
+      targetRoot.position.copy(prevPos)
+      targetRoot.rotation.copy(prevRot)
+      targetRoot.scale.copy(prevScale)
+      for (const [mount, vis] of savedVis) mount.visible = vis
+    } catch {
+      // 预热异常不影响正常绘制
+    }
+  }
+
+  async function pumpPrefetch() {
+    if (prefetchRunning || prefetchPaused || disposed) return
+    prefetchRunning = true
+    try {
+      await waitIdle(120)
+      if (!gateWarmed && !prefetchPaused && !disposed) await warmGate()
+      for (const key of PREFETCH_ORDER) {
+        if (disposed || prefetchPaused) break
+        if (!actors[key]) {
+          await waitIdle(140)
+          if (disposed || prefetchPaused) break
+          await load(key)
+        }
+        if (disposed || prefetchPaused) break
+        if (actors[key] && !warmed.has(key)) {
+          await waitIdle(100)
+          if (disposed || prefetchPaused) break
+          await warmActor(key)
+        }
+      }
+    } finally {
+      prefetchRunning = false
+    }
+  }
+
+  function setPreloadPaused(paused) {
+    prefetchPaused = Boolean(paused)
+    if (!prefetchPaused && actors.fold && !disposed) pumpPrefetch()
+  }
+
+  function load(key) {
+    if (actors[key]) return Promise.resolve(actors[key])
+    if (loadPromises.has(key)) return loadPromises.get(key)
+    pending.add(key)
+    const task = (async () => {
+      try {
+        const url = import.meta.env.BASE_URL + 'models/home/' + assets[key] + '.glb'
+        const response = await fetch(url, { signal: controller.signal })
+        if (!response.ok) throw new Error(url)
+        const gltf = await loader.parseAsync(await response.arrayBuffer(), '')
+        if (disposed) return release(gltf.scene)
+        studio.finish(gltf.scene)
+        const actor = makeActor(key, gltf)
+        actor.mount.visible = false
+        actors[key] = actor
+        scene.add(actor.mount)
+        if (actors.pen && actors.keys && (key === 'pen' || key === 'keys')) {
+          actors.pen.model.getObjectByName('Companion_iPad').visible = false
+          actors.keys.model.getObjectByName('Companion_iPad').add(actors.pen.model)
+        }
+        if (waitingForLoad) invalidate()
+        return actor
+      } catch (error) {
+        if (!disposed) fail()
+        return null
+      } finally {
+        pending.delete(key)
+        loadPromises.delete(key)
+      }
+    })()
+    loadPromises.set(key, task)
+    return task
   }
 
   function resize(w, h) {
@@ -279,8 +473,9 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     const settle = s(89.5, 98.7)
     const freedom = (1 - lock) * (1 - arch.lock)
     const partAmount = ease(u, 100.5, 113.5)
-    // 第 8 幕让位展开后适当恢复柔和指针视差，增强两侧真机的立体漂浮感
-    const drift = (1 - .86 * settle) + 0.36 * partAmount
+    const exitAmount = ease(u, PARTING_EXIT_START, PARTING_END)
+    // 第 8 幕让位展开后适当恢复柔和指针视差；进入退场交接尾段时平滑收敛视差，准备过渡至平面正文区
+    const drift = ((1 - .86 * settle) + 0.36 * partAmount) * (1 - 0.72 * exitAmount)
     const orbit = ((move.orbit || 0) + (.095 * Math.sin(t * Math.PI / 12) + px * .24) * drift) * freedom
     const heightAngle = ((move.rise || 0) + (.047 * Math.sin(t * Math.PI / 8) - py * .16) * drift) * freedom
     camera.position.copy(focus).add(new Vector3(orbit / zoom, heightAngle / zoom, 1).normalize().multiplyScalar(depth))
@@ -289,8 +484,11 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     camera.near = Math.max(.015, near)
     camera.far = depth + 14
     const offset = (narrow ? 0 : .18 * (1 - center)) + arch.shift
-    // 第 8 幕退让时将视口垂直偏移回正至视觉中心，与居中的「按品类探索」画布对齐
-    const y = .025 + (narrow ? .089 : .103) * settle * (1 - 0.85 * partAmount) + lock * (gate.uniforms.seam.value - .525)
+    // 横屏第 8 幕退让时将视口垂直偏移回正至视觉中心；竖屏则顺势上托至上半屏 3D 陈列带，平衡上下视觉留白。
+    const portraitLift = MathUtils.clamp((1.15 - aspect) / 0.65, 0.5, 1) * 0.088
+    const y = (narrow
+      ? .025 + .089 * settle + portraitLift * partAmount
+      : .025 + .103 * settle * (1 - 0.88 * partAmount)) + lock * (gate.uniforms.seam.value - .525)
     camera.setViewOffset(width, height, -width * offset, height * y, width, height)
     if (buffer === gate.buffers[0]) {
       const { near: cNear, far: cFar } = camera
@@ -326,9 +524,15 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
     const second = mix > 0 && mix < 1 && from < 5
     const needed = t >= pullbackStart ? sets.flat() : [...sets[first], ...(second ? sets[first + 1] : [])]
     for (const key of needed) load(key)
-    if (needed.some(key => !actors[key])) return false
+    if (needed.some(key => !actors[key])) {
+      waitingForLoad = true
+      return false
+    }
+    waitingForLoad = false
+    for (const key of needed) warmed.add(key)
     if (index < 5) sets[index + 1].forEach(load)
     else if (t > 82) sets.flat().forEach(load)
+    if (!prefetchRunning && !prefetchPaused) pumpPrefetch()
     if (!economy) {
       lateFrames = !dt ? 0 : Math.max(0, lateFrames + (dt > 26 ? 1 : -2))
       if (lateFrames >= 20) {
@@ -354,12 +558,23 @@ export function createSeamlessJourney(renderer, invalidate, fail) {
 
   function dispose() {
     disposed = true
+    prefetchPaused = true
+    if (idleHandle) {
+      if (idleUsesRic && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle)
+      } else {
+        clearTimeout(idleHandle)
+      }
+      idleHandle = 0
+    }
     controller.abort()
     for (const actor of Object.values(actors)) actor.mixer.stopAllAction()
     release(scene)
+    warmTarget.depthTexture?.dispose()
+    warmTarget.dispose()
     gate.dispose()
     studio.dispose()
     renderer.dispose()
   }
-  return { draw, resize, dispose }
+  return { draw, resize, dispose, setPreloadPaused }
 }

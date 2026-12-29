@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import '@fontsource-variable/jetbrains-mono'
 import {
   ArrowLeft,
@@ -20,6 +20,7 @@ import ContentRail from '../../components/layout/ContentRail.vue'
 import DeviceCard from '../../components/device/DeviceCard.vue'
 import HeroLabCanvas from '../../components/home/HeroLabCanvas.vue'
 import { addToCompare, compareCategoryLabel, isCompareCategoryLocked, isInCompare, removeFromCompare } from '../../utils/compare.js'
+import { isLoggedIn } from '../../utils/auth.js'
 import { headerJourneyTone, theme } from '../../utils/theme.js'
 import {
   ARTICLE_CATEGORY_MAP,
@@ -30,9 +31,10 @@ import {
   normalizeAssetUrl
 } from '../../utils/format.js'
 
-const props = defineProps({ withJourney: Boolean, seamlessJourney: Boolean })
+const props = defineProps({ withJourney: Boolean, seamlessJourney: Boolean, unifiedShowcase: Boolean })
 const DeviceJourney = defineAsyncComponent(() => import('../../components/home/DeviceJourney.vue'))
 const DeviceJourneySeamless = defineAsyncComponent(() => import('../../components/home/DeviceJourneySeamless.vue'))
+const HomeFeatureMatrix = defineAsyncComponent(() => import('../../components/home/HomeFeatureMatrix.vue'))
 const seamlessJourneyRef = ref(null)
 const HERO_INTERVAL_MS = 6000
 const CATEGORY_ICON_MAP = {
@@ -49,6 +51,7 @@ const pageRef = ref(null)
 const billboardRef = ref(null)
 const heroVisible = ref(false)
 const journeyAvailable = ref(false)
+const mobileDrawerProgress = ref(0)
 const heroFocused = ref(false)
 const heroPaused = ref(false)
 const keepLatestHero = ref(false)
@@ -69,6 +72,9 @@ const latestDevices = computed(() => {
   const distinct = latestPool.value.filter(item => !hotIds.has(item.id))
   return (distinct.length >= 4 ? distinct : latestPool.value).slice(0, 8)
 })
+const featurePreviewDevices = computed(() => [...hotDevices.value, ...latestPool.value])
+// /home_test2 将「热门榜单」与「最新机型」合并为同一区块内的双视图切换，避免重复商品卡墙堆叠。
+const shelfMode = ref('hot')
 
 const heroIndex = ref(0)
 const slideDirection = ref(1)
@@ -88,6 +94,10 @@ const desktop = ref(desktopQuery.matches)
 const desktopMotion = computed(() => desktop.value && !reducedMotion.value)
 // 无缝融合模式启用时由 3D 一镜到底接管首屏，隐藏旧版轮播避免双 WebGL 并存。
 const seamlessActive = computed(() => props.seamlessJourney && journeyAvailable.value)
+const mobileDrawerStyle = computed(() => {
+  if (desktop.value || !seamlessActive.value || !props.unifiedShowcase) return undefined
+  return { '--mobile-drawer-progress': String(mobileDrawerProgress.value) }
+})
 // 原首页独立启用轮播背景，测试页复用漫游的 WebGL 检测结果。
 const heroMotion = computed(() => desktopMotion.value && !seamlessActive.value && (!props.withJourney || journeyAvailable.value))
 const heroActive = computed(() => heroVisible.value && !isDocHidden.value)
@@ -100,19 +110,41 @@ const hotErrors = reactive(new Set())
 const hotLoading = computed(() => hotPending.has(activeHotCategory.value))
 const hotFailed = computed(() => hotErrors.has(activeHotCategory.value))
 const brandPaused = ref(false)
+const hotTabsRef = ref(null)
+const hotGridRef = ref(null)
+const brandWallRef = ref(null)
+const hotTabIndicator = reactive({ left: 0, top: 0, width: 0, height: 0, ready: false })
+const hotTabIndicatorStyle = computed(() => ({
+  transform: `translate3d(${hotTabIndicator.left}px, ${hotTabIndicator.top}px, 0)`,
+  width: `${hotTabIndicator.width}px`,
+  height: `${hotTabIndicator.height}px`
+}))
 
 const finePointerQuery = window.matchMedia('(hover: hover) and (pointer: fine)')
 
 let heroTimer = null
 let slideStartedAt = 0
 let remainingMs = HERO_INTERVAL_MS
-let gsapCtx = null
+let heroGsapCtx = null
+let shelfGsapCtx = null
+let hotSwitchMotion = null
 let gsap = null
+let ScrollTriggerPlugin = null
+let gsapPromise = null
 let slideMotion = null
 let motionRequest = 0
+let shelfRequest = 0
 let heroIntroPlayed = false
 let quickTiltX = null
 let quickTiltY = null
+let hotTabsObserver = null
+let hasSwitchedHotTab = false
+const revealedShelves = new Set()
+let brandScrollBoost = 0
+let lastBrandScrollY = 0
+let lastBrandScrollTime = 0
+let brandSpeedRaf = 0
+let lastBrandRafTime = 0
 
 const hotCategoryTabs = computed(() => [
   { value: 'all', label: '全部' },
@@ -205,11 +237,24 @@ const hotLeadSpecs = computed(() => {
     .map(([key, value]) => ({ key, value: String(value).trim() }))
 })
 
-const hotMorePath = computed(() => (
-  activeHotCategory.value === 'all'
+const hotMorePath = computed(() => {
+  if (props.unifiedShowcase && shelfMode.value === 'latest') return '/devices'
+  return activeHotCategory.value === 'all'
     ? '/devices'
     : `/category/${encodeURIComponent(activeHotCategory.value)}`
-))
+})
+
+function switchShelfMode(mode) {
+  if (shelfMode.value === mode) return
+  shelfMode.value = mode
+  hasSwitchedHotTab = true
+  if (mode === 'hot') {
+    updateHotTabIndicator()
+    nextTick(animateHotBoardSwitch)
+  } else {
+    nextTick(animateLatestGridSwitch)
+  }
+}
 
 const logoBrands = computed(() => {
   const list = []
@@ -357,9 +402,17 @@ function onStagePointerLeave() {
 }
 
 // 每个品类只允许一个在途请求，迟到的响应只能更新自己的列表与加载状态。
-async function selectHotCategory(category) {
+async function selectHotCategory(category, fromUser = true) {
+  const changed = activeHotCategory.value !== category
   activeHotCategory.value = category
-  if (hotPending.has(category) || categoryHotMap.value[category]) return
+  if (fromUser && changed) hasSwitchedHotTab = true
+  updateHotTabIndicator()
+  if (hotPending.has(category) || categoryHotMap.value[category]) {
+    if (fromUser && changed && !hotPending.has(category)) {
+      nextTick(animateHotBoardSwitch)
+    }
+    return
+  }
   hotPending.add(category)
   hotErrors.delete(category)
   try {
@@ -369,6 +422,82 @@ async function selectHotCategory(category) {
     hotErrors.add(category)
   }
   hotPending.delete(category)
+}
+
+function updateHotTabIndicator() {
+  nextTick(() => {
+    const wrap = hotTabsRef.value
+    if (!wrap) return
+    const activeEl = wrap.querySelector('.hot-tab.active')
+    if (!activeEl) {
+      hotTabIndicator.ready = false
+      return
+    }
+    hotTabIndicator.left = activeEl.offsetLeft
+    hotTabIndicator.top = activeEl.offsetTop
+    hotTabIndicator.width = activeEl.offsetWidth
+    hotTabIndicator.height = activeEl.offsetHeight
+    hotTabIndicator.ready = activeEl.offsetWidth > 0
+  })
+}
+
+function applyBrandMarqueeRate(rate) {
+  const wall = brandWallRef.value
+  if (!wall) return
+  const tracks = wall.querySelectorAll('.marquee-track')
+  tracks.forEach((track) => {
+    for (const anim of track.getAnimations()) {
+      anim.playbackRate = rate
+    }
+  })
+}
+
+function stopBrandSpeedDecay(reset = true) {
+  if (brandSpeedRaf) {
+    cancelAnimationFrame(brandSpeedRaf)
+    brandSpeedRaf = 0
+  }
+  lastBrandRafTime = 0
+  brandScrollBoost = 0
+  if (reset) applyBrandMarqueeRate(1)
+}
+
+function tickBrandMarqueeSpeed(now) {
+  brandSpeedRaf = 0
+  if (!desktopMotion.value || !useBrandMarquee.value || brandPaused.value || isDocHidden.value) {
+    stopBrandSpeedDecay(true)
+    return
+  }
+  const dt = lastBrandRafTime ? Math.min(64, now - lastBrandRafTime) : 16
+  lastBrandRafTime = now
+  brandScrollBoost *= Math.exp(-dt / 190)
+  if (brandScrollBoost < 0.015) {
+    brandScrollBoost = 0
+    applyBrandMarqueeRate(1)
+    lastBrandRafTime = 0
+    return
+  }
+  applyBrandMarqueeRate(1 + brandScrollBoost)
+  brandSpeedRaf = requestAnimationFrame(tickBrandMarqueeSpeed)
+}
+
+function onBrandScrollVelocity() {
+  if (!desktopMotion.value || !useBrandMarquee.value || brandPaused.value || isDocHidden.value) return
+  const now = performance.now()
+  const y = window.scrollY
+  if (lastBrandScrollTime > 0) {
+    const dt = Math.max(8, now - lastBrandScrollTime)
+    const speed = Math.abs(y - lastBrandScrollY) / dt
+    // 仅在有真实滚轮速度时轻度提速，停滚后由阻尼回路平滑回落至匀速。
+    const impulse = Math.min(1.65, speed * 0.55)
+    if (impulse > brandScrollBoost) brandScrollBoost = Math.min(1.85, brandScrollBoost * 0.35 + impulse * 0.85)
+    if (brandScrollBoost > 0.02 && !brandSpeedRaf) {
+      lastBrandRafTime = 0
+      brandSpeedRaf = requestAnimationFrame(tickBrandMarqueeSpeed)
+    }
+  }
+  lastBrandScrollY = y
+  lastBrandScrollTime = now
 }
 
 function toggleHeroCompare() {
@@ -415,31 +544,58 @@ function onCoverError(id) {
   failedCovers.value = next
 }
 
-function clearMotion() {
+async function ensureGsapLoaded() {
+  if (gsap && ScrollTriggerPlugin) return true
+  if (!gsapPromise) {
+    gsapPromise = Promise.all([import('gsap'), import('gsap/ScrollTrigger')])
+      .then(([core, plugin]) => {
+        gsap = core.default
+        ScrollTriggerPlugin = plugin.ScrollTrigger
+        gsap.registerPlugin(ScrollTriggerPlugin)
+        return true
+      })
+      .catch(() => {
+        gsapPromise = null
+        return false
+      })
+  }
+  return gsapPromise
+}
+
+function clearHeroMotion() {
   motionRequest++
   slideMotion?.revert()
   slideMotion = null
-  gsapCtx?.revert()
-  gsapCtx = null
+  heroGsapCtx?.revert()
+  heroGsapCtx = null
   quickTiltX = null
   quickTiltY = null
 }
 
-// 先呈现可操作的内容，再按需加载桌面动效。过期的模块回调不得操作离开的页面。
-async function setupGsapMotion() {
-  clearMotion()
-  if (!desktopMotion.value || !heroActive.value || !activeHero.value) return
+function clearShelfMotion() {
+  shelfRequest++
+  hotSwitchMotion?.revert()
+  hotSwitchMotion = null
+  shelfGsapCtx?.revert()
+  shelfGsapCtx = null
+  revealedShelves.clear()
+}
+
+function clearMotion() {
+  clearHeroMotion()
+  clearShelfMotion()
+}
+
+// 首屏轮播专属动效（倾斜与首屏入场），与下半页滚动编排解耦，避免无缝 3D 模式隐藏旧轮播时误杀下半页动效。
+async function setupHeroMotion() {
+  clearHeroMotion()
+  if (seamlessActive.value || !desktopMotion.value || !heroActive.value || !activeHero.value) return
   const request = motionRequest
   const started = performance.now()
-  try {
-    const [core, plugin] = await Promise.all([import('gsap'), import('gsap/ScrollTrigger')])
-    if (request !== motionRequest || !pageRef.value) return
-    gsap = core.default
-    gsap.registerPlugin(plugin.ScrollTrigger)
-  } catch {
-    return
-  }
-  gsapCtx = gsap.context(() => {
+  if (!(await ensureGsapLoaded())) return
+  if (request !== motionRequest || !pageRef.value || seamlessActive.value || !desktopMotion.value) return
+
+  heroGsapCtx = gsap.context(() => {
     if (heroStageFrameRef.value) {
       quickTiltX = gsap.quickTo(heroStageFrameRef.value, 'rotateX', {
         duration: 0.35,
@@ -464,34 +620,228 @@ async function setupGsapMotion() {
         })
       }
     }
-
-    const revealSections = pageRef.value.querySelectorAll('[data-lab-reveal]')
-    revealSections.forEach((section) => {
-      gsap.fromTo(
-        section,
-        { opacity: 0.72, y: 18 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.48,
-          ease: 'power2.out',
-          immediateRender: false,
-          clearProps: 'transform,opacity',
-          scrollTrigger: {
-            trigger: section,
-            start: 'top 92%',
-            once: true
-          }
-        }
-      )
-    })
   }, pageRef.value)
   heroIntroPlayed = true
 }
 
+// 下半页分层滚动编排：按各板块真实内容就绪情况独立注册一次触发器，只动 transform/opacity，绝不把卡片锁死在不可见态。
+async function refreshShelfMotion() {
+  if (!desktopMotion.value || !pageRef.value) {
+    clearShelfMotion()
+    return
+  }
+  const request = ++shelfRequest
+  if (!(await ensureGsapLoaded())) return
+  if (request !== shelfRequest || !pageRef.value || !desktopMotion.value) return
+
+  nextTick(() => {
+    if (request !== shelfRequest || !pageRef.value || !desktopMotion.value) return
+    if (!shelfGsapCtx) shelfGsapCtx = gsap.context(() => {}, pageRef.value)
+
+    shelfGsapCtx.add(() => {
+      const registerOnce = (key, selector, animateFn) => {
+        if (revealedShelves.has(key)) return
+        const section = pageRef.value?.querySelector(selector)
+        if (!section) return
+        revealedShelves.add(key)
+        ScrollTriggerPlugin.create({
+          trigger: section,
+          start: 'top 90%',
+          once: true,
+          onEnter: () => animateFn(section)
+        })
+      }
+
+      if (props.unifiedShowcase) {
+        const sheetEl = pageRef.value?.querySelector('.shelves-sheet-wrap.is-drawer-sheet')
+        const matrixEl = pageRef.value?.querySelector('[data-feature-matrix]')
+        if (sheetEl && matrixEl && !revealedShelves.has('features-bridge')) {
+          revealedShelves.add('features-bridge')
+          const cards = Array.from(matrixEl.querySelectorAll('[data-bento-card]'))
+          const handleEl = sheetEl.querySelector('.drawer-handle-bar')
+          // 上拉抽屉覆盖阶段：整页抽屉从底边直接拉升覆盖钉住的第 8 幕，顶角圆弧逐渐展平、拉手淡隐，4 张卡片错峰展开。
+          const tl = gsap.timeline({
+            scrollTrigger: {
+              trigger: sheetEl,
+              start: 'top 98%',
+              end: 'top 8%',
+              scrub: 0.45
+            }
+          })
+          tl.fromTo(
+            sheetEl,
+            { borderTopLeftRadius: 32, borderTopRightRadius: 32 },
+            { borderTopLeftRadius: 0, borderTopRightRadius: 0, ease: 'power2.in', duration: 0.9 },
+            0
+          )
+          if (handleEl) {
+            tl.fromTo(
+              handleEl,
+              { opacity: 0.9, scaleX: 1 },
+              { opacity: 0, scaleX: 0.6, ease: 'power2.in', duration: 0.35 },
+              0.55
+            )
+          }
+          if (cards.length) {
+            cards.forEach((card, idx) => {
+              const row = idx < 2 ? 0 : 1
+              const colShift = idx % 2 === 0 ? -10 : 10
+              tl.fromTo(
+                card,
+                {
+                  opacity: row === 0 ? 0.52 : 0.32,
+                  y: row === 0 ? 34 : 56,
+                  x: colShift,
+                  scale: row === 0 ? 0.972 : 0.956,
+                  rotateX: row === 0 ? 2.6 : 3.6
+                },
+                {
+                  opacity: 1,
+                  y: 0,
+                  x: 0,
+                  scale: 1,
+                  rotateX: 0,
+                  ease: 'power3.out',
+                  duration: 0.65
+                },
+                row * 0.14 + (idx % 2) * 0.04
+              )
+            })
+          }
+        }
+      }
+
+      if (!seamlessActive.value && !pending.stats && orderedStats.value.length) {
+        registerOnce('categories', '.category-ruler-section', (sec) => {
+          const cells = sec.querySelectorAll('.ruler-cell')
+          if (!cells.length) return
+          gsap.fromTo(
+            cells,
+            { opacity: 0.16, y: 14 },
+            { opacity: 1, y: 0, duration: 0.44, stagger: 0.035, ease: 'power3.out', clearProps: 'transform,opacity' }
+          )
+        })
+      }
+
+      if (!hotLoading.value && hotLeadEntry.value) {
+        registerOnce('hot', '.hot-board-section', (sec) => {
+          const lead = sec.querySelector('.hot-lead-card')
+          const subs = sec.querySelectorAll('.hot-sub-card')
+          if (lead) {
+            gsap.fromTo(
+              lead,
+              { opacity: 0.14, y: 22, scale: 0.985 },
+              { opacity: 1, y: 0, scale: 1, duration: 0.52, ease: 'power3.out', clearProps: 'transform,opacity' }
+            )
+          }
+          if (subs.length) {
+            gsap.fromTo(
+              subs,
+              { opacity: 0.14, y: 18 },
+              { opacity: 1, y: 0, duration: 0.44, stagger: 0.045, delay: 0.06, ease: 'power2.out', clearProps: 'transform,opacity' }
+            )
+          }
+        })
+      }
+
+      if (!pending.latest && latestDevices.value.length) {
+        registerOnce('latest', '.latest-rail-wrap', (sec) => {
+          const cards = sec.querySelectorAll('.device-rail > li')
+          if (!cards.length) return
+          gsap.fromTo(
+            cards,
+            { opacity: 0.14, x: 20 },
+            { opacity: 1, x: 0, duration: 0.46, stagger: 0.042, ease: 'power3.out', clearProps: 'transform,opacity' }
+          )
+        })
+      }
+
+      if (!pending.brands && logoBrands.value.length) {
+        registerOnce('brands', '.brand-wall-section', (sec) => {
+          const wall = sec.querySelector('.brand-marquee-wall, .brand-fallback-grid')
+          if (!wall) return
+          gsap.fromTo(
+            wall,
+            { opacity: 0.2, y: 18 },
+            { opacity: 1, y: 0, duration: 0.48, ease: 'power2.out', clearProps: 'transform,opacity' }
+          )
+        })
+      }
+
+      if (!pending.articles && featuredArticles.value.length) {
+        registerOnce('editorial', '.editorial-section', (sec) => {
+          const lead = sec.querySelector('.editorial-lead-card')
+          const coverImg = sec.querySelector('.editorial-lead-cover img')
+          const sides = sec.querySelectorAll('.editorial-side-card')
+          if (lead) {
+            gsap.fromTo(
+              lead,
+              { opacity: 0.14, y: 20 },
+              { opacity: 1, y: 0, duration: 0.52, ease: 'power3.out', clearProps: 'transform,opacity' }
+            )
+          }
+          if (coverImg) {
+            gsap.fromTo(
+              coverImg,
+              { scale: 1.055 },
+              { scale: 1, duration: 0.78, ease: 'expo.out', clearProps: 'transform' }
+            )
+          }
+          if (sides.length) {
+            gsap.fromTo(
+              sides,
+              { opacity: 0.14, y: 18 },
+              { opacity: 1, y: 0, duration: 0.46, stagger: 0.08, delay: 0.06, ease: 'power2.out', clearProps: 'transform,opacity' }
+            )
+          }
+        })
+      }
+    })
+    ScrollTriggerPlugin.refresh()
+  })
+}
+
+// 切换热门榜单品类 Tab 时的克制微重排，快速连点时先撤销上一次过渡避免位移叠写。
+function animateHotBoardSwitch() {
+  if (!desktopMotion.value || !gsap || !hotGridRef.value || !hasSwitchedHotTab) return
+  hotSwitchMotion?.revert()
+  hotSwitchMotion = gsap.context(() => {
+    const cards = hotGridRef.value.querySelectorAll('.hot-lead-card, .hot-sub-card')
+    if (!cards.length) return
+    gsap.fromTo(
+      cards,
+      { opacity: 0.28, y: 12 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: 0.26,
+        stagger: 0.026,
+        ease: 'power2.out',
+        clearProps: 'transform,opacity'
+      }
+    )
+  }, hotGridRef.value)
+}
+
+function animateLatestGridSwitch() {
+  if (!desktopMotion.value || !gsap || !pageRef.value) return
+  const grid = pageRef.value.querySelector('.unified-latest-grid')
+  if (!grid) return
+  hotSwitchMotion?.revert()
+  hotSwitchMotion = gsap.context(() => {
+    const cards = grid.querySelectorAll('li')
+    if (!cards.length) return
+    gsap.fromTo(
+      cards,
+      { opacity: 0.24, y: 12 },
+      { opacity: 1, y: 0, duration: 0.28, stagger: 0.03, ease: 'power2.out', clearProps: 'transform,opacity' }
+    )
+  }, grid)
+}
+
 // 快速切换时先取消上一段动画，避免多次写入同一元素的位移。
 function animateHeroSlideTransition() {
-  if (!gsapCtx || !heroActive.value || !desktopMotion.value) return
+  if (!heroGsapCtx || !heroActive.value || !desktopMotion.value) return
   slideMotion?.revert()
   slideMotion = gsap.context(animateCurrentSlide, pageRef.value)
 }
@@ -552,11 +902,46 @@ watch(() => heroSlides.value.map(item => item.id).join(','), () => {
 })
 
 watch(heroIndex, animateHeroSlideTransition, { flush: 'post' })
-watch([desktopMotion, heroActive, () => Boolean(activeHero.value)], () => {
-  if (!desktopMotion.value || !activeHero.value) clearMotion()
-  else if (heroActive.value && !gsapCtx) setupGsapMotion()
-  else if (!heroActive.value && !gsapCtx) motionRequest++
+watch([seamlessActive, desktopMotion, heroActive, () => Boolean(activeHero.value)], () => {
+  if (seamlessActive.value || !desktopMotion.value || !activeHero.value) clearHeroMotion()
+  else if (heroActive.value && !heroGsapCtx) setupHeroMotion()
+  else if (!heroActive.value && !heroGsapCtx) motionRequest++
 }, { flush: 'post' })
+
+watch(
+  [
+    desktopMotion,
+    seamlessActive,
+    () => pending.stats,
+    () => pending.latest,
+    () => pending.brands,
+    () => pending.articles,
+    hotLoading
+  ],
+  ([isDesktopMotion]) => {
+    if (!isDesktopMotion) {
+      clearShelfMotion()
+      stopBrandSpeedDecay(true)
+      return
+    }
+    refreshShelfMotion()
+  },
+  { flush: 'post' }
+)
+
+watch(hotLoading, (loading, prev) => {
+  if (prev && !loading && hasSwitchedHotTab) {
+    nextTick(animateHotBoardSwitch)
+  }
+})
+
+watch([activeHotCategory, hotCategoryTabs], () => {
+  updateHotTabIndicator()
+}, { flush: 'post' })
+
+watch([brandPaused, useBrandMarquee, isDocHidden], ([paused, marquee, hidden]) => {
+  if (paused || !marquee || hidden) stopBrandSpeedDecay(true)
+})
 
 // 分区独立结束加载，一个慢接口不阻塞其他区域。请求失败由统一拦截器提示。
 async function loadSection(key, request, target) {
@@ -573,22 +958,39 @@ onMounted(() => {
   reducedMotionQuery.addEventListener('change', onReducedMotionChange)
   desktopQuery.addEventListener('change', onDesktopChange)
   document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('scroll', onBrandScrollVelocity, { passive: true })
   heroObserver = new IntersectionObserver(([entry]) => {
     heroVisible.value = entry.isIntersecting
   })
   if (billboardRef.value) {
     heroObserver.observe(billboardRef.value)
   }
+  if (hotTabsRef.value && typeof ResizeObserver !== 'undefined') {
+    hotTabsObserver = new ResizeObserver(updateHotTabIndicator)
+    hotTabsObserver.observe(hotTabsRef.value)
+  }
 
-  selectHotCategory('all')
+  selectHotCategory('all', false)
+  updateHotTabIndicator()
+  document.fonts?.ready?.then(updateHotTabIndicator)
   loadSection('stats', getCategoryStats(), stats)
   loadSection('brands', getBrandTree(), brandTree)
   loadSection('latest', pageDevices({ pageNum: 1, pageSize: 16, orderBy: 'released', isAsc: false }), latestPool)
   loadSection('articles', pageArticles({ pageNum: 1, pageSize: 3 }), featuredArticles)
+  if (desktopMotion.value) refreshShelfMotion()
 })
 
 function onSeamlessStageTone({ active, dark }) {
   headerJourneyTone.value = active ? (dark ? 'dark' : 'light') : ''
+}
+
+function onDrawerProgress(value) {
+  mobileDrawerProgress.value = Number(value) || 0
+}
+
+function onJourneySelectHotCategory(category) {
+  if (props.unifiedShowcase) shelfMode.value = 'hot'
+  selectHotCategory(category || 'all', true)
 }
 
 function replaySeamlessJourney() {
@@ -598,7 +1000,10 @@ function replaySeamlessJourney() {
 onBeforeUnmount(() => {
   headerJourneyTone.value = ''
   clearHeroTimer()
+  stopBrandSpeedDecay(false)
   heroObserver?.disconnect()
+  hotTabsObserver?.disconnect()
+  window.removeEventListener('scroll', onBrandScrollVelocity)
   reducedMotionQuery.removeEventListener('change', onReducedMotionChange)
   desktopQuery.removeEventListener('change', onDesktopChange)
   document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -617,8 +1022,13 @@ onBeforeUnmount(() => {
       :dark-mode="theme === 'dark'"
       :stats="orderedStats"
       :total-count="totalDeviceCount"
+      :next-label="unifiedShowcase ? '探索核心功能' : '进入热门榜单'"
+      :next-target-id="unifiedShowcase ? 'home-features' : 'home-hot'"
+      :drawer-cover="unifiedShowcase"
       @available="journeyAvailable = $event"
       @stage-tone="onSeamlessStageTone"
+      @drawer-progress="onDrawerProgress"
+      @select-hot-category="onJourneySelectHotCategory"
     />
     <section
       v-if="!seamlessActive"
@@ -796,12 +1206,23 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="page-container home-shelves" :class="{ 'is-seamless-follow': seamlessActive }">
-      <div v-if="seamlessActive" class="seamless-replay-bar">
-        <button type="button" class="seamless-replay-btn" @click="replaySeamlessJourney">
-          重播 3D 一镜到底漫游 ▷
-        </button>
+    <div
+      class="shelves-sheet-wrap"
+      :class="{
+        'is-seamless-sheet': seamlessActive && !unifiedShowcase,
+        'is-drawer-sheet': seamlessActive && unifiedShowcase
+      }"
+      :style="mobileDrawerStyle"
+    >
+      <div v-if="seamlessActive && unifiedShowcase" class="drawer-handle-bar" aria-hidden="true">
+        <span></span>
       </div>
+      <div class="page-container home-shelves" :class="{ 'is-seamless-follow': seamlessActive }">
+      <HomeFeatureMatrix
+        v-if="unifiedShowcase"
+        :devices="featurePreviewDevices"
+        :dark-mode="theme === 'dark'"
+      />
 
       <section v-if="!seamlessActive" class="home-section category-ruler-section" aria-labelledby="home-categories" data-lab-reveal>
         <div class="section-header">
@@ -834,11 +1255,55 @@ onBeforeUnmount(() => {
       <section class="home-section hot-board-section" aria-labelledby="home-hot" data-lab-reveal>
         <div class="section-header hot-board-header">
           <div class="section-heading-group">
-            <h2 id="home-hot">{{ hotTitle }}</h2>
+            <h2 id="home-hot">{{ unifiedShowcase && shelfMode === 'latest' ? '最新上市' : hotTitle }}</h2>
+            <div v-if="unifiedShowcase" class="shelf-mode-switch" role="tablist" aria-label="切换热门或最新视图">
+              <button
+                type="button"
+                role="tab"
+                class="shelf-mode-btn"
+                :aria-selected="shelfMode === 'hot'"
+                :class="{ active: shelfMode === 'hot' }"
+                @click="switchShelfMode('hot')"
+              >
+                热门榜单
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="shelf-mode-btn"
+                :aria-selected="shelfMode === 'latest'"
+                :class="{ active: shelfMode === 'latest' }"
+                @click="switchShelfMode('latest')"
+              >
+                最新上市
+              </button>
+            </div>
+            <button
+              v-if="seamlessActive && !unifiedShowcase"
+              type="button"
+              class="seamless-replay-btn"
+              @click="replaySeamlessJourney"
+            >
+              重播 3D 漫游 ▷
+            </button>
           </div>
 
           <div class="hot-header-right">
-            <div class="hot-tabs" role="tablist" aria-label="按品类筛选设备" @keydown="moveSelection($event, '.hot-tab', moveHotTab)">
+            <div
+              v-show="!unifiedShowcase || shelfMode === 'hot'"
+              ref="hotTabsRef"
+              class="hot-tabs"
+              :class="{ 'has-indicator': hotTabIndicator.ready }"
+              role="tablist"
+              aria-label="按品类筛选设备"
+              @keydown="moveSelection($event, '.hot-tab', moveHotTab)"
+            >
+              <span
+                class="hot-tab-indicator"
+                :class="{ 'is-ready': hotTabIndicator.ready }"
+                :style="hotTabIndicatorStyle"
+                aria-hidden="true"
+              ></span>
               <button
                 v-for="tab in hotCategoryTabs"
                 :key="tab.value"
@@ -859,7 +1324,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div id="hot-results" role="tabpanel" :aria-labelledby="'hot-tab-' + activeHotCategory" :aria-busy="hotLoading">
+        <div
+          v-if="!unifiedShowcase || shelfMode === 'hot'"
+          id="hot-results"
+          role="tabpanel"
+          :aria-labelledby="'hot-tab-' + activeHotCategory"
+          :aria-busy="hotLoading"
+        >
           <div v-if="hotLoading" class="hot-board-grid" aria-hidden="true">
             <div class="skeleton-block skeleton-hot-lead"></div>
             <div class="hot-sub-grid">
@@ -871,7 +1342,7 @@ onBeforeUnmount(() => {
             热门设备加载失败
             <button type="button" @click="selectHotCategory(activeHotCategory)">重新加载</button>
           </p>
-          <div v-else-if="hotLeadEntry" class="hot-board-grid">
+          <div v-else-if="hotLeadEntry" ref="hotGridRef" class="hot-board-grid">
             <article class="hot-lead-card">
               <div class="hot-lead-head">
                 <span class="rank-pill">{{ hotLeadEntry.rank ? 'NO.' + padTwo(hotLeadEntry.rank) : '近期发布' }}</span>
@@ -980,9 +1451,21 @@ onBeforeUnmount(() => {
 
           <p v-else class="empty-text">当前品类暂无热门设备</p>
         </div>
+
+        <div v-else class="unified-latest-panel" :aria-busy="pending.latest">
+          <ul v-if="pending.latest || latestDevices.length" class="unified-latest-grid">
+            <template v-if="pending.latest">
+              <li v-for="n in 8" :key="n" class="skeleton-block skeleton-device" aria-hidden="true"></li>
+            </template>
+            <template v-else>
+              <DeviceCard v-for="device in latestDevices" :key="device.id" :device="device" />
+            </template>
+          </ul>
+          <p v-else class="empty-text">暂无最新设备数据</p>
+        </div>
       </section>
 
-      <div class="latest-rail-wrap" data-lab-reveal>
+      <div v-if="!unifiedShowcase" class="latest-rail-wrap" data-lab-reveal>
         <ContentRail
           title="最新机型"
           heading-id="home-latest"
@@ -1029,6 +1512,7 @@ onBeforeUnmount(() => {
 
         <div
           v-else-if="useBrandMarquee"
+          ref="brandWallRef"
           class="brand-marquee-wall"
           :class="{ 'is-paused': brandPaused }"
         >
@@ -1147,7 +1631,12 @@ onBeforeUnmount(() => {
           <div class="section-heading-group">
             <h2 id="home-articles">精选评测</h2>
           </div>
-          <router-link to="/articles">查看全部</router-link>
+          <div class="editorial-header-links">
+            <router-link v-if="unifiedShowcase && isLoggedIn" to="/creator/editor" class="creator-entry-link">
+              去创作中心投稿
+            </router-link>
+            <router-link to="/articles">查看全部</router-link>
+          </div>
         </div>
 
         <div v-if="pending.articles" class="editorial-grid" aria-hidden="true">
@@ -1231,6 +1720,7 @@ onBeforeUnmount(() => {
           </ul>
         </div>
       </section>
+      </div>
     </div>
   </div>
 </template>
@@ -1297,36 +1787,114 @@ onBeforeUnmount(() => {
   filter: contrast(1.03);
 }
 
-.home-shelves.is-seamless-follow {
-  padding-block-start: 1.75rem;
-  scroll-margin-top: calc(var(--header-height) + 1.5rem);
+.shelves-sheet-wrap.is-seamless-sheet {
+  position: relative;
+  z-index: 3;
+  /* 扣除居中探索卡固定高度，确保 720p / 900p / 1080p 不同屏幕高度下均稳定保持约 45~55px 紧密衔接且零重叠 */
+  margin-block-start: calc(-1 * clamp(4rem, 70svh - 20rem, 30rem));
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  background: var(--bg-page);
+  box-shadow: 0 -18px 44px rgb(15 23 42 / 7%);
 }
 
-.seamless-replay-bar {
+/* 上拉抽屉覆盖模式：直接从屏幕底缘（-100svh）升起，完整覆盖钉住的第 8 幕舞台 */
+.shelves-sheet-wrap.is-drawer-sheet {
+  position: relative;
+  z-index: 4;
+  margin-block-start: -100svh;
+  min-block-size: 100svh;
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 92%, transparent);
+  border-radius: 2rem 2rem 0 0;
+  background: var(--bg-page);
+  box-shadow: 0 -24px 64px rgb(15 23 42 / 14%);
+  will-change: border-radius;
+}
+
+.home-lab-theme.is-dark .shelves-sheet-wrap.is-seamless-sheet {
+  box-shadow: 0 -20px 48px rgb(0 0 0 / 38%);
+}
+
+.home-lab-theme.is-dark .shelves-sheet-wrap.is-drawer-sheet {
+  border-top-color: rgb(255 255 255 / 12%);
+  box-shadow: 0 -28px 72px rgb(0 0 0 / 60%);
+}
+
+.drawer-handle-bar {
   display: flex;
-  justify-content: flex-end;
-  margin-block-end: 0.875rem;
+  justify-content: center;
+  padding-block: 0.85rem 0.25rem;
+}
+
+.drawer-handle-bar span {
+  display: block;
+  inline-size: 3rem;
+  block-size: 0.28rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border-color) 90%, transparent);
+}
+
+.home-shelves.is-seamless-follow {
+  padding-block-start: 1.5rem;
+  scroll-margin-top: calc(var(--header-height) + 1rem);
+}
+
+.shelves-sheet-wrap.is-drawer-sheet .home-shelves.is-seamless-follow {
+  /* 抽屉吸顶贴齐视口顶部（top = 0）时，为上方固定顶栏预留安全高度，保证卡片区恰好落在顶栏正下方 */
+  padding-block-start: calc(var(--header-height) - 0.5rem);
+}
+
+@media (max-width: 767px) {
+  .shelves-sheet-wrap.is-seamless-sheet {
+    margin-block-start: 0;
+    min-block-size: auto;
+    border-top: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* 移动端仅在用户手动激活 3D 漫游后（seamlessActive 为真才挂载 .is-drawer-sheet）启用轻量上拉抽屉覆盖 */
+  .shelves-sheet-wrap.is-drawer-sheet {
+    margin-block-start: -100svh;
+    min-block-size: 100svh;
+    border-radius: calc(1.5rem * (1 - var(--mobile-drawer-progress, 0))) calc(1.5rem * (1 - var(--mobile-drawer-progress, 0))) 0 0;
+    box-shadow: 0 -18px 42px rgb(15 23 42 / 14%);
+  }
+
+  .home-lab-theme.is-dark .shelves-sheet-wrap.is-drawer-sheet {
+    box-shadow: 0 -22px 48px rgb(0 0 0 / 54%);
+  }
+
+  .shelves-sheet-wrap.is-drawer-sheet .drawer-handle-bar {
+    display: flex;
+    opacity: calc(0.9 * (1 - min(1, var(--mobile-drawer-progress, 0) * 1.45)));
+    transform: scaleX(calc(1 - 0.35 * var(--mobile-drawer-progress, 0)));
+  }
+
+  .shelves-sheet-wrap.is-drawer-sheet .home-shelves.is-seamless-follow {
+    padding-block-start: calc(var(--header-height) - 0.75rem);
+  }
 }
 
 .seamless-replay-btn {
   display: inline-flex;
   align-items: center;
-  height: 2rem;
-  padding-inline: 0.875rem;
-  border: 1px solid var(--border-color);
+  height: 1.75rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border-subtle);
   border-radius: 999px;
   background: var(--bg-surface);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 150ms ease, color 150ms ease;
+  transition: border-color 150ms ease, color 150ms ease, transform 150ms ease;
 }
 
 .seamless-replay-btn:hover {
   border-color: var(--color-primary);
   color: var(--color-primary);
+  transform: translateY(-1px);
 }
 
 /* 首屏轮播 */
@@ -1870,6 +2438,71 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
+.shelf-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-muted);
+}
+
+.shelf-mode-btn {
+  min-block-size: 1.7rem;
+  padding-inline: 0.72rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.shelf-mode-btn.active {
+  background: var(--bg-surface);
+  color: var(--color-primary);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 10%);
+}
+
+.unified-latest-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editorial-header-links {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.creator-entry-link {
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 68rem) {
+  .unified-latest-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .unified-latest-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .hot-header-right {
   display: flex;
   flex-wrap: wrap;
@@ -1878,12 +2511,36 @@ onBeforeUnmount(() => {
 }
 
 .hot-tabs {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
 }
 
+.hot-tab-indicator {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-selection);
+  box-shadow: 0 0 0 3px var(--color-selection-ring);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
+}
+
+.hot-tab-indicator.is-ready {
+  opacity: 1;
+}
+
 .hot-tab {
+  position: relative;
+  z-index: 1;
   min-block-size: 2rem;
   padding: 0.25rem 0.65rem;
   border: 1px solid var(--border-subtle);
@@ -1903,6 +2560,12 @@ onBeforeUnmount(() => {
   background: var(--color-selection);
   box-shadow: 0 0 0 3px var(--color-selection-ring);
   color: var(--color-on-selection);
+}
+
+.hot-tabs.has-indicator .hot-tab.active {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 
 .hot-board-grid {
@@ -2454,9 +3117,17 @@ onBeforeUnmount(() => {
   min-inline-size: 0;
 }
 
+.editorial-lead-card:not(:has(.editorial-lead-cover)) {
+  grid-template-rows: 1fr;
+}
+
+.editorial-lead-card:not(:has(.editorial-lead-cover)) .editorial-lead-body {
+  align-content: space-between;
+}
+
 .editorial-side-card {
   display: grid;
-  grid-template-columns: 8.5rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   block-size: 100%;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -2465,6 +3136,10 @@ onBeforeUnmount(() => {
   transition:
     border-color var(--dur-fast) ease,
     box-shadow var(--dur-fast) ease;
+}
+
+.editorial-side-card:has(.editorial-side-cover) {
+  grid-template-columns: 8.5rem minmax(0, 1fr);
 }
 
 .editorial-side-cover {
@@ -2767,6 +3442,7 @@ onBeforeUnmount(() => {
   }
 
   .ruler-cell::after,
+  .hot-tab-indicator,
   .hot-sub-card,
   .brand-card,
   .editorial-lead-cover img,

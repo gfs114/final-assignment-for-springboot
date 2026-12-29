@@ -2,7 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession } from '../api/auth.js'
 import { getUserInfo, isLoggedIn, syncAuthFromStorage } from '../utils/auth.js'
 
-const whitePass = ['/', '/home_test', '/home_test1', '/devices', '/category', '/device', '/compare', '/chip-map', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
+const whitePass = ['/', '/home_test', '/home_test1', '/home_test2', '/devices', '/category', '/device', '/compare', '/chip-map', '/lab-2026', '/articles', '/article', '/annual-2026', '/login', '/register', '/403']
 
 function isWhitePass(path) {
   return whitePass.some((item) => (item === '/' ? path === '/' : path === item || path.startsWith(`${item}/`)))
@@ -31,6 +31,13 @@ const routes = [
     meta: { title: '首页' }
   },
   {
+    path: '/home_test2',
+    name: 'home_test2',
+    component: homeView,
+    props: { seamlessJourney: true, unifiedShowcase: true },
+    meta: { title: '首页' }
+  },
+  {
     path: '/devices',
     component: () => import('../views/showcase/DeviceListView.vue'),
     meta: { title: '全部机型' }
@@ -54,6 +61,11 @@ const routes = [
     path: '/chip-map',
     component: () => import('../views/showcase/ChipMapView.vue'),
     meta: { title: '芯片图谱' }
+  },
+  {
+    path: '/lab-2026',
+    component: () => import('../views/showcase/LabShootoutView.vue'),
+    meta: { title: '2026 手机实测实验室' }
   },
   {
     path: '/annual-2026',

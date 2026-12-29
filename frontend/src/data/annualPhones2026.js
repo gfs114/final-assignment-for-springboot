@@ -69,70 +69,37 @@ export const annualPhones2026 = [
   },
   {
     rank: 3,
-    award: '年度设计旗舰',
-    showcase: 'design',
-    brand: 'HUAWEI',
-    name: '华为 Mate 90 RS 非凡大师',
-    slug: 'huawei-mate-90-rs-ultimate-design',
-    model: { yaw: -0.7, pitch: 0, fov: 17 },
-    released: '2026.10',
-    price: '¥12,999 起',
-    processor: '华为 麒麟 9050 Pro',
-    display: '6.9 英寸 120Hz',
-    memory: '16GB / 512GB–2TB',
-    battery: '6800mAh',
-    description: '华为 Mate 90 RS 非凡大师用 6.9 英寸 120Hz 屏幕、麒麟 9050 Pro 与 6800mAh 大电池，把 RS 系列一贯的设计锋芒和旗舰堆料融为一体。16GB 内存搭配最高 2TB 存储，面向对质感与性能都不妥协的用户。',
+    award: '年度形态创新',
+    brand: 'HONOR',
+    name: '荣耀 Robot Phone',
+    slug: 'honor-robot-phone',
+    model: { motion: 'gimbal', yaw: 0.29, pitch: 0.045, fov: 25 },
+    released: '2026.08',
+    price: '¥9,999 起',
+    processor: '高通 骁龙 8 Elite Gen5',
+    display: '6.31 英寸 120Hz',
+    memory: '12GB–16GB / 512GB–1TB',
+    battery: '7060mAh / 120W 快充',
+    description: '荣耀 Robot Phone 是 2026 年辨识度最高的形态实验之一，6.31 英寸 120Hz 小屏与骁龙 8 Elite Gen5 让它保持旗舰性能。7060mAh 电池和 120W 快充，则说明它并不只是概念展示。',
     highlights: [
-      { label: '处理器', value: '麒麟 9050 Pro' },
-      { label: '电池容量', value: '6800 mAh' },
-      { label: '运行内存', value: '16 GB' }
+      { label: '屏幕', value: '6.31 英寸' },
+      { label: '电池容量', value: '7060 mAh' },
+      { label: '有线快充', value: '120 W' }
     ],
-    camera: 'octagon',
-    image: 'images/phones/huawei-mate-90-rs-ultimate-design.jpg',
+    camera: 'gimbal',
+    image: 'images/phones/honor-robot-phone.jpg',
     palette: {
-      frame: '#e7e4e0',
-      back: '#a52b38',
-      camera: '#0e0e10',
-      screenA: '#120609',
-      screenB: '#3c0c12',
-      accent: '#d7b26d',
-      ink: '#ffe8d6'
+      frame: '#c9c9cc',
+      back: '#ececec',
+      camera: '#17181b',
+      screenA: '#0b0b0d',
+      screenB: '#2a2c31',
+      accent: '#ffb45c',
+      ink: '#f2efe6'
     }
   },
   {
     rank: 4,
-    award: '年度安卓旗舰',
-    showcase: 'flagship',
-    brand: 'SAMSUNG',
-    name: '三星 Galaxy S26 Ultra',
-    slug: 'samsung-galaxy-s26-ultra',
-    model: { yaw: -0.32, pitch: 0.055, fov: 18 },
-    released: '2026.02',
-    price: '¥9,999 起',
-    processor: '高通 骁龙 8 Elite Gen 5 for Galaxy',
-    display: '6.9 英寸 120Hz',
-    memory: '12GB–16GB / 256GB–1TB',
-    battery: '5000mAh',
-    description: '三星 Galaxy S26 Ultra 搭载骁龙 8 Elite Gen 5 for Galaxy，配合 6.9 英寸 120Hz 屏幕与最高 16GB 内存，构成 2026 年安卓阵营的性能标杆。5000mAh 电池和最高 1TB 存储，让它适合作为长期主力旗舰。',
-    highlights: [
-      { label: '屏幕', value: '6.9 英寸' },
-      { label: '刷新率', value: '120 Hz' },
-      { label: '最高存储', value: '1 TB' }
-    ],
-    camera: 'pill',
-    image: 'images/phones/samsung-galaxy-s26-ultra.jpg',
-    palette: {
-      frame: '#7f8a9e',
-      back: '#7c86a0',
-      camera: '#3b3c45',
-      screenA: '#3b2a6f',
-      screenB: '#b3a4f5',
-      accent: '#b8a7ff',
-      ink: '#f3efff'
-    }
-  },
-  {
-    rank: 5,
     award: '年度大折叠',
     brand: 'SAMSUNG',
     name: '三星 Galaxy Z Fold Wide',
@@ -164,7 +131,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 6,
+    rank: 5,
     award: '年度折叠新物种',
     brand: 'Apple',
     name: 'Apple iPhone Duo',
@@ -196,7 +163,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 7,
+    rank: 6,
     award: '年度均衡折叠',
     brand: 'Xiaomi',
     name: '小米 18 Fold',
@@ -228,38 +195,103 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 8,
-    award: '年度形态创新',
-    brand: 'HONOR',
-    name: '荣耀 Robot Phone',
-    slug: 'honor-robot-phone',
-    model: { motion: 'gimbal', yaw: 0.29, pitch: 0.045, fov: 25 },
-    released: '2026.08',
-    price: '¥9,999 起',
-    processor: '高通 骁龙 8 Elite Gen5',
-    display: '6.31 英寸 120Hz',
-    memory: '12GB–16GB / 512GB–1TB',
-    battery: '7060mAh / 120W 快充',
-    description: '荣耀 Robot Phone 是 2026 年辨识度最高的形态实验之一，6.31 英寸 120Hz 小屏与骁龙 8 Elite Gen5 让它保持旗舰性能。7060mAh 电池和 120W 快充，则说明它并不只是概念展示。',
+    rank: 7,
+    award: '年度最佳小折叠',
+    brand: 'motorola',
+    name: '摩托罗拉 Razr 70 Ultra',
+    slug: 'motorola-razr-70-ultra',
+    model: { motion: 'fold', yaw: Math.PI - 0.1, pitch: 0.035, fov: 23 },
+    released: '2026.05',
+    price: '¥7,499 起',
+    processor: '高通 骁龙 8 Elite Gen4',
+    display: '6.96 英寸 165Hz',
+    memory: '12GB–16GB / 256GB–1TB',
+    battery: '5000mAh / 68W 有线 + 30W 无线',
+    description: '摩托罗拉 Razr 70 Ultra 用 6.96 英寸 165Hz 屏幕和骁龙 8 Elite Gen4 延续小折叠的旗舰定位，5000mAh 电池配合 68W 有线与 30W 无线充电。它是 2026 年竖向折叠阵营里完成度最高的一款。',
     highlights: [
-      { label: '屏幕', value: '6.31 英寸' },
-      { label: '电池容量', value: '7060 mAh' },
-      { label: '有线快充', value: '120 W' }
+      { label: '屏幕', value: '6.96 英寸' },
+      { label: '刷新率', value: '165 Hz' },
+      { label: '有线快充', value: '68 W' }
     ],
-    camera: 'gimbal',
-    image: 'images/phones/honor-robot-phone.jpg',
+    form: { panels: 2, axis: 'y' },
+    camera: 'pill',
+    image: 'images/phones/motorola-razr-70-ultra.jpg',
     palette: {
-      frame: '#c9c9cc',
-      back: '#ececec',
-      camera: '#17181b',
-      screenA: '#0b0b0d',
-      screenB: '#2a2c31',
-      accent: '#ffb45c',
-      ink: '#f2efe6'
+      frame: '#9b7ea0',
+      back: '#7f4c86',
+      camera: '#121014',
+      screenA: '#1a0a22',
+      screenB: '#b067c9',
+      accent: '#efb3ff',
+      ink: '#fff1ff'
+    }
+  },
+  {
+    rank: 8,
+    award: '年度设计旗舰',
+    showcase: 'design',
+    brand: 'HUAWEI',
+    name: '华为 Mate 90 RS 非凡大师',
+    slug: 'huawei-mate-90-rs-ultimate-design',
+    model: { yaw: -0.7, pitch: 0, fov: 17 },
+    released: '2026.10',
+    price: '¥12,999 起',
+    processor: '华为 麒麟 9050 Pro',
+    display: '6.9 英寸 120Hz',
+    memory: '16GB / 512GB–2TB',
+    battery: '6800mAh',
+    description: '华为 Mate 90 RS 非凡大师用 6.9 英寸 120Hz 屏幕、麒麟 9050 Pro 与 6800mAh 大电池，把 RS 系列一贯的设计锋芒和旗舰堆料融为一体。16GB 内存搭配最高 2TB 存储，面向对质感与性能都不妥协的用户。',
+    highlights: [
+      { label: '处理器', value: '麒麟 9050 Pro' },
+      { label: '电池容量', value: '6800 mAh' },
+      { label: '运行内存', value: '16 GB' }
+    ],
+    camera: 'octagon',
+    image: 'images/phones/huawei-mate-90-rs-ultimate-design.jpg',
+    palette: {
+      frame: '#e7e4e0',
+      back: '#a52b38',
+      camera: '#0e0e10',
+      screenA: '#120609',
+      screenB: '#3c0c12',
+      accent: '#d7b26d',
+      ink: '#ffe8d6'
     }
   },
   {
     rank: 9,
+    award: '年度安卓旗舰',
+    showcase: 'flagship',
+    brand: 'SAMSUNG',
+    name: '三星 Galaxy S26 Ultra',
+    slug: 'samsung-galaxy-s26-ultra',
+    model: { yaw: -0.32, pitch: 0.055, fov: 18 },
+    released: '2026.02',
+    price: '¥9,999 起',
+    processor: '高通 骁龙 8 Elite Gen 5 for Galaxy',
+    display: '6.9 英寸 120Hz',
+    memory: '12GB–16GB / 256GB–1TB',
+    battery: '5000mAh',
+    description: '三星 Galaxy S26 Ultra 搭载骁龙 8 Elite Gen 5 for Galaxy，配合 6.9 英寸 120Hz 屏幕与最高 16GB 内存，构成 2026 年安卓阵营的性能标杆。5000mAh 电池和最高 1TB 存储，让它适合作为长期主力旗舰。',
+    highlights: [
+      { label: '屏幕', value: '6.9 英寸' },
+      { label: '刷新率', value: '120 Hz' },
+      { label: '最高存储', value: '1 TB' }
+    ],
+    camera: 'pill',
+    image: 'images/phones/samsung-galaxy-s26-ultra.jpg',
+    palette: {
+      frame: '#7f8a9e',
+      back: '#7c86a0',
+      camera: '#3b3c45',
+      screenA: '#3b2a6f',
+      screenB: '#b3a4f5',
+      accent: '#b8a7ff',
+      ink: '#f3efff'
+    }
+  },
+  {
+    rank: 10,
     award: '年度影像旗舰',
     showcase: 'camera',
     brand: 'OPPO',
@@ -297,7 +329,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 10,
+    rank: 11,
     award: '年度影像创作旗舰',
     showcase: 'camera',
     brand: 'vivo',
@@ -329,7 +361,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 11,
+    rank: 12,
     award: '年度性能旗舰',
     showcase: 'speed',
     brand: 'Xiaomi',
@@ -361,7 +393,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 12,
+    rank: 13,
     award: '年度续航旗舰',
     showcase: 'battery',
     brand: 'vivo',
@@ -393,7 +425,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 13,
+    rank: 14,
     award: '年度性能性价比',
     showcase: 'speed',
     brand: 'OnePlus',
@@ -431,7 +463,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 14,
+    rank: 15,
     award: '年度电竞旗舰',
     showcase: 'gaming',
     brand: 'iQOO',
@@ -463,7 +495,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 15,
+    rank: 16,
     award: '年度硬核游戏手机',
     showcase: 'gaming',
     brand: 'REDMAGIC',
@@ -495,7 +527,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 16,
+    rank: 17,
     award: '年度续航怪兽',
     showcase: 'battery',
     brand: 'HONOR',
@@ -533,7 +565,7 @@ export const annualPhones2026 = [
     }
   },
   {
-    rank: 17,
+    rank: 18,
     award: '年度 AI 旗舰',
     showcase: 'ai',
     brand: 'Google',
@@ -562,38 +594,6 @@ export const annualPhones2026 = [
       screenB: '#8c9a95',
       accent: '#d4ded8',
       ink: '#f1f7f5'
-    }
-  },
-  {
-    rank: 18,
-    award: '年度最佳小折叠',
-    brand: 'motorola',
-    name: '摩托罗拉 Razr 70 Ultra',
-    slug: 'motorola-razr-70-ultra',
-    model: { motion: 'fold', yaw: Math.PI - 0.1, pitch: 0.035, fov: 23 },
-    released: '2026.05',
-    price: '¥7,499 起',
-    processor: '高通 骁龙 8 Elite Gen4',
-    display: '6.96 英寸 165Hz',
-    memory: '12GB–16GB / 256GB–1TB',
-    battery: '5000mAh / 68W 有线 + 30W 无线',
-    description: '摩托罗拉 Razr 70 Ultra 用 6.96 英寸 165Hz 屏幕和骁龙 8 Elite Gen4 延续小折叠的旗舰定位，5000mAh 电池配合 68W 有线与 30W 无线充电。它是 2026 年竖向折叠阵营里完成度最高的一款。',
-    highlights: [
-      { label: '屏幕', value: '6.96 英寸' },
-      { label: '刷新率', value: '165 Hz' },
-      { label: '有线快充', value: '68 W' }
-    ],
-    form: { panels: 2, axis: 'y' },
-    camera: 'pill',
-    image: 'images/phones/motorola-razr-70-ultra.jpg',
-    palette: {
-      frame: '#9b7ea0',
-      back: '#7f4c86',
-      camera: '#121014',
-      screenA: '#1a0a22',
-      screenB: '#b067c9',
-      accent: '#efb3ff',
-      ink: '#fff1ff'
     }
   },
   {

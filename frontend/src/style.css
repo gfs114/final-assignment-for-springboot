@@ -685,3 +685,15 @@ html.dark .product-stage-img {
     animation: none;
   }
 }
+
+/* 首页 3D 漫游自动播放期间彻底隐藏原生滚动条（滑块 + 滚动槽占位一并去掉），动画播完或用户接管后再露出。
+   播放时舞台由 3D 场景自己推进滚动，滚动条反而打断沉浸感；隐藏后视口会宽出约 15px，
+   由组件的 ResizeObserver 走 resize() 重新适配 3D 相机，不会错位。 */
+html.is-journey-playing {
+  scrollbar-width: none;
+}
+
+html.is-journey-playing::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

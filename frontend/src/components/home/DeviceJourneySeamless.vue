@@ -1,16 +1,21 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowRight, Box, Cpu, Headset, Iphone, Monitor, Platform, Switch } from '@element-plus/icons-vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ArrowDown, ArrowRight, Box, Cpu, Headset, Iphone, Monitor, Platform } from '@element-plus/icons-vue'
+import { getDeviceBySlug } from '../../api/device.js'
+import { formatPrice } from '../../utils/format.js'
 import { chapters as baseChapters, ease, passage } from './journeyTimeline.js'
-import { PARTING_END } from './journeyParting.js'
+import { PARTING_END, PARTING_EXIT_START, PARTING_SETTLE } from './journeyParting.js'
 
-const emit = defineEmits(['available', 'stage-tone'])
+const emit = defineEmits(['available', 'stage-tone', 'select-hot-category', 'drawer-progress'])
 const props = defineProps({
   desktop: Boolean,
   motion: Boolean,
   darkMode: Boolean,
   stats: { type: Array, default: () => [] },
-  totalCount: { type: Number, default: 0 }
+  totalCount: { type: Number, default: 0 },
+  nextLabel: { type: String, default: '进入热门榜单' },
+  nextTargetId: { type: String, default: 'home-hot' },
+  drawerCover: Boolean
 })
 
 const CATEGORY_ICON_MAP = {
@@ -23,19 +28,34 @@ const CATEGORY_ICON_MAP = {
   gpus: Box
 }
 
-// 将 1~6 幕与站内真实设备品类绑定，形成「观影即真实数据入口」的极简导览胶囊。
-const CHAPTER_CATEGORY_MAP = {
-  0: { value: 'phones', label: '手机' },
-  1: { value: 'phones', label: '手机' },
-  2: { value: 'tablets', label: '平板电脑' },
-  3: { value: 'tablets', label: '平板电脑' },
-  4: { value: 'headphones', label: '耳机' },
-  5: { value: 'headphones', label: '耳机' }
+const HOVER_KEYS = ['phones', 'tablets', 'headphones', 'laptops', 'mobile-socs', 'cpus', 'gpus']
+
+// 悬停不同品类时的柔和光学环境微光，让 7 个品类都具备一致的视觉与空间反馈。
+const CATEGORY_GLOW_MAP = {
+  phones: 'rgb(59 130 246 / 16%)',
+  tablets: 'rgb(14 165 233 / 16%)',
+  laptops: 'rgb(99 102 241 / 16%)',
+  headphones: 'rgb(16 185 129 / 15%)',
+  'mobile-socs': 'rgb(6 182 212 / 16%)',
+  cpus: 'rgb(37 99 235 / 17%)',
+  gpus: 'rgb(124 58 237 / 16%)'
+}
+
+// 按 1~6 幕及子幕标题精确映射真实库内机型 slug，查到实库数据则展示真机直达，否则自动回退至品类胶囊。
+const SHOWCASE_MATCH_MAP = {
+  '数码硬件图鉴': { slug: 'huawei-pura-x-max', category: 'phones', label: '手机' },
+  '小米 17 Pro Max': { slug: 'xiaomi-17-pro-max', category: 'phones', label: '手机' },
+  'MatePad Pro Max': { slug: 'huawei-matepad-pro-max', category: 'tablets', label: '平板电脑' },
+  'iPad Pro': { slug: 'apple-ipad-pro-13-2025', category: 'tablets', label: '平板电脑' },
+  'AirPods Pro 3': { slug: 'apple-airpods-pro-3', category: 'headphones', label: '耳机' },
+  'FreeBuds Pro 5': { slug: 'huawei-freebuds-pro-5', category: 'headphones', label: '耳机' },
+  'FreeClip 2': { slug: 'huawei-freeclip-2', category: 'headphones', label: '耳机' },
+  'WH-1000XM6': { slug: 'sony-wh-1000xm6', category: 'headphones', label: '耳机' }
 }
 
 const navChapters = [
   ...baseChapters.map((item) => ({ title: item.title, mark: item.mark })),
-  { title: '按品类探索', mark: 115 }
+  { title: '按品类探索', mark: PARTING_SETTLE }
 ]
 
 const track = ref(null)
@@ -54,23 +74,80 @@ const daylight = ref(false)
 const title = ref(baseChapters[0].title)
 const hoveredCategory = ref('')
 
-const hoverWeights = { phones: 0, tablets: 0, headphones: 0 }
+// 动态缓存 1~6 幕在库内查到的真实机型（不存在时记为 null，避免重复请求）。
+const matchedDevices = reactive({})
+const inflightSlugs = new Set()
+
+const hoverWeights = Object.fromEntries(HOVER_KEYS.map((key) => [key, 0]))
 
 let world, observer, sizing, raf, generation = 0
 let last = 0, progress = 0, target = 0, range = 1, top = 0
+let coverTravel = 0, coverProgress = 0, coverTarget = 0
 let px = 0, py = 0, aimX = 0, aimY = 0
 let visible = false, continuous = false
 let lastToneKey = ''
+let lastDrawerProgress = -1
+
+function emitDrawerProgress(val) {
+  const clamped = Math.max(0, Math.min(1, Number(val) || 0))
+  if (Math.abs(clamped - lastDrawerProgress) < 0.004 && clamped !== 0 && clamped !== 1) return
+  if (clamped === lastDrawerProgress) return
+  lastDrawerProgress = clamped
+  emit('drawer-progress', clamped)
+}
+
+function journeyEndMark() {
+  return props.drawerCover ? PARTING_SETTLE : PARTING_END
+}
+
+const activeShowcaseMeta = computed(() => {
+  if (chapter.value >= 6) return null
+  return SHOWCASE_MATCH_MAP[title.value] || null
+})
+
+async function ensureShowcaseDevice(slug) {
+  if (!slug || !enabled.value || Object.hasOwn(matchedDevices, slug) || inflightSlugs.has(slug)) return
+  inflightSlugs.add(slug)
+  try {
+    const data = await getDeviceBySlug(slug)
+    matchedDevices[slug] = data?.slug ? data : null
+  } catch {
+    matchedDevices[slug] = null
+  } finally {
+    inflightSlugs.delete(slug)
+  }
+}
+
+watch(
+  [enabled, () => activeShowcaseMeta.value?.slug],
+  ([isOn, slug]) => {
+    if (isOn && slug) ensureShowcaseDevice(slug)
+  },
+  { immediate: true }
+)
 
 const chapterCategoryEntry = computed(() => {
-  const mapping = CHAPTER_CATEGORY_MAP[chapter.value]
-  if (!mapping) return null
-  const found = (props.stats || []).find((item) => item.value === mapping.value)
+  const meta = activeShowcaseMeta.value
+  if (!meta) return null
+  const found = (props.stats || []).find((item) => item.value === meta.category)
+  const device = matchedDevices[meta.slug] || null
   return {
-    value: mapping.value,
-    label: found?.label || mapping.label,
-    count: found?.count ?? null
+    value: meta.category,
+    label: found?.label || meta.label,
+    count: found?.count ?? null,
+    device: device
+      ? {
+          name: device.name,
+          slug: device.slug,
+          priceText: formatPrice(device.price, device.priceValue)
+        }
+      : null
   }
+})
+
+const lastHoverGlow = ref(CATEGORY_GLOW_MAP.phones)
+watch(hoveredCategory, (cat) => {
+  if (CATEGORY_GLOW_MAP[cat]) lastHoverGlow.value = CATEGORY_GLOW_MAP[cat]
 })
 
 function categoryIcon(value) {
@@ -103,7 +180,7 @@ function schedule() {
 }
 
 function seek(u, behavior = 'instant') {
-  window.scrollTo({ top: top + (u / PARTING_END) * range, behavior })
+  window.scrollTo({ top: top + (u / journeyEndMark()) * range, behavior })
 }
 
 function jump(i) {
@@ -113,17 +190,61 @@ function jump(i) {
 
 function enterCorridor() {
   stop()
-  seek(115, 'smooth')
+  seek(PARTING_SETTLE, 'smooth')
 }
 
-function scrollBelowStage() {
+function applyExitedStageVisuals() {
+  const panel = stage.value
+  if (!panel) return
+  const targetBg = props.darkMode ? '#0a0b0e' : '#f2f3f5'
+  const targetAccent = props.darkMode ? '#60a5fa' : '#1d4ed8'
+  const style = panel.style
+  style.setProperty('--progress', '100%')
+  style.setProperty('--ink', '0')
+  style.setProperty('--field', '0')
+  style.setProperty('--portal-alpha', '0')
+  style.setProperty('--portal-shift', '-26px')
+  style.setProperty('--portal-scale', '0.92')
+  style.setProperty('--canvas-alpha', '0')
+  style.setProperty('--cover-dim', '1')
+  style.setProperty('--exit-mix', '1')
+  style.setProperty('--transport-alpha', '0')
+  style.setProperty('--bg', targetBg)
+  style.setProperty('--glow', 'transparent')
+  style.setProperty('--accent', targetAccent)
+  style.setProperty('--day', props.darkMode ? '0%' : '100%')
+  daylight.value = !props.darkMode
+  chapter.value = 7
+  portalInteractive.value = false
+  linksReady.value = false
+  showDown.value = false
+}
+
+function scrollBelowStage(category = 'all', targetId = '') {
   stop()
-  const next = track.value?.nextElementSibling
+  if (category) emit('select-hot-category', category)
+  const resolvedId = targetId || (category && category !== 'all' ? 'home-hot' : props.nextTargetId)
+  const next = document.getElementById(resolvedId)?.closest('section') || track.value?.nextElementSibling
   if (!next) return
   const headerEl = document.querySelector('.app-header')
   const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 84
-  const dest = window.scrollY + next.getBoundingClientRect().top - headerBottom - 16
-  window.scrollTo({ top: Math.max(0, dest), behavior: 'smooth' })
+  const dest = Math.max(0, window.scrollY + next.getBoundingClientRect().top - headerBottom - 16)
+  // 从 1~6 幕远距直达榜单时即时定位并直接切到纯退场态，避免后台下载剩余 3D 模型阻塞合成帧或把顶栏拉回深色态。
+  const farJump = Math.abs(dest - window.scrollY) > window.innerHeight * 1.6
+  if (farJump) {
+    cancelAnimationFrame(raf)
+    raf = 0
+    continuous = false
+    progress = journeyEndMark()
+    target = journeyEndMark()
+    coverProgress = props.drawerCover ? 1 : 0
+    coverTarget = coverProgress
+    applyExitedStageVisuals()
+    world?.setPreloadPaused?.(true)
+    emitDrawerProgress(props.drawerCover ? 1 : 0)
+    emitTone(false, false)
+  }
+  window.scrollTo({ top: dest, behavior: farJump ? 'instant' : 'smooth' })
 }
 
 function skip() {
@@ -171,9 +292,16 @@ function onHoverCategory(cat) {
 }
 
 function scroll() {
+  const endMark = journeyEndMark()
   const ratio = (window.scrollY - top) / range
-  target = Math.max(0, Math.min(PARTING_END, ratio * PARTING_END))
-  if (!visible || ratio > 1.02) {
+  target = Math.max(0, Math.min(endMark, ratio * endMark))
+  if (coverTravel > 0) {
+    const past = window.scrollY - (top + range)
+    coverTarget = Math.max(0, Math.min(1, past / coverTravel))
+  } else {
+    coverTarget = 0
+  }
+  if (!visible || ratio >= 0.96 || coverTarget > 0.02) {
     emitTone(false, false)
   }
   schedule()
@@ -184,9 +312,12 @@ function resize() {
   if (!world || !panel) return
   const oldRange = range
   top = window.scrollY + track.value.getBoundingClientRect().top
-  range = Math.max(1, track.value.offsetHeight - panel.offsetHeight)
+  // 上拉抽屉模式预留末尾整屏（100svh）给下一页抽屉直接向上拉升覆盖钉住的第 8 幕，桌面与移动端激活 3D 后统一生效。
+  coverTravel = props.drawerCover ? panel.offsetHeight : 0
+  range = Math.max(1, track.value.offsetHeight - panel.offsetHeight - coverTravel)
   world.resize(panel.clientWidth, panel.clientHeight)
-  if (visible && ready.value && oldRange !== range && target > 0 && target < PARTING_END) seek(target)
+  const endMark = journeyEndMark()
+  if (visible && ready.value && oldRange !== range && target > 0 && target < endMark) seek(target)
   scroll()
 }
 
@@ -208,12 +339,15 @@ function tick(now) {
 
   px += (aimX - px) * (1 - Math.exp(-dt / 180))
   py += (aimY - py) * (1 - Math.exp(-dt / 180))
+  coverProgress += (coverTarget - coverProgress) * (1 - Math.exp(-dt / 70))
+  if (Math.abs(coverTarget - coverProgress) < 0.002) coverProgress = coverTarget
 
-  // 品类悬停权重阻尼插值，驱动 3D 对应真机丝滑前探与复位
+  // 全部 7 个品类悬停权重阻尼插值，驱动 3D 对应真机前探或全场聚能呼应
   let hoverMoving = false
   const hoverDecay = 1 - Math.exp(-dt / 130)
-  for (const key of ['phones', 'tablets', 'headphones']) {
-    const goal = hoveredCategory.value === key && progress >= 104 ? 1 : 0
+  for (const key of HOVER_KEYS) {
+    const hoverAllowed = props.drawerCover ? (progress >= 104 && coverProgress < 0.2) : (progress >= 104 && progress < PARTING_EXIT_START + 2.5)
+    const goal = hoveredCategory.value === key && hoverAllowed ? 1 : 0
     hoverWeights[key] += (goal - hoverWeights[key]) * hoverDecay
     if (Math.abs(goal - hoverWeights[key]) > 0.004) hoverMoving = true
     else hoverWeights[key] = goal
@@ -231,18 +365,36 @@ function tick(now) {
   linksReady.value = progress >= 97.5 && progress < 103.5
   showDown.value = progress < 9
 
-  // 第 8 幕破壁走廊参数：先等设备散阵腾出中轴空间（u=106.5），再清晰浮现居中单行品类面板，避免中段穿帮
+  const endMark = journeyEndMark()
   const partBgMix = ease(progress, 100.8, 112.5)
-  const portalAlpha = ease(progress, 106.8, 113.5)
-  const transportAlpha = 1 - ease(progress, 109.5, 114.5)
-  portalInteractive.value = portalAlpha > 0.65
+  const portalEnter = ease(progress, 106.8, 113.2)
+  const exitMix = props.drawerCover ? coverProgress : ease(progress, PARTING_EXIT_START, PARTING_END)
+  const coverEase = coverProgress * coverProgress * (3 - 2 * coverProgress)
+  const transportAlpha = 1 - ease(progress, 109.5, 114.2)
+  portalInteractive.value = props.drawerCover
+    ? (portalEnter > 0.65 && coverProgress < 0.25)
+    : (portalEnter > 0.65)
 
   const style = stage.value.style
-  style.setProperty('--progress', (progress / PARTING_END) * 100 + '%')
+  style.setProperty('--progress', (progress / endMark) * 100 + '%')
   style.setProperty('--ink', String(copyOpacity))
   style.setProperty('--field', String(shot.field))
-  style.setProperty('--portal-alpha', String(portalAlpha))
-  style.setProperty('--portal-shift', `${(1 - portalAlpha) * 28}px`)
+  if (props.drawerCover) {
+    // 上拉抽屉覆盖阶段：钉住的第 8 幕随抽屉向上拉起平滑缩小退远并柔暗，形成真实纵深层次。
+    style.setProperty('--portal-alpha', String(portalEnter * (1 - 0.62 * coverEase)))
+    style.setProperty('--portal-shift', `${(1 - portalEnter) * 28 - coverEase * 36}px`)
+    style.setProperty('--portal-scale', String(1 - 0.08 * coverEase))
+    style.setProperty('--canvas-alpha', String(1 - 0.85 * coverEase))
+    style.setProperty('--cover-dim', String(coverEase))
+    style.setProperty('--exit-mix', String(Math.min(1, coverEase * 2.4)))
+  } else {
+    style.setProperty('--portal-alpha', String(portalEnter))
+    style.setProperty('--portal-shift', `${(1 - portalEnter) * 28 - exitMix * 24}px`)
+    style.setProperty('--portal-scale', String(1 - 0.028 * exitMix))
+    style.setProperty('--canvas-alpha', String(1 - 0.92 * exitMix))
+    style.setProperty('--cover-dim', '0')
+    style.setProperty('--exit-mix', String(exitMix))
+  }
   style.setProperty('--transport-alpha', String(transportAlpha))
   style.setProperty('--finale-shift', `${(1 - finaleFadeOut) * -24}px`)
 
@@ -268,9 +420,19 @@ function tick(now) {
     style.setProperty('--accent', `color-mix(in oklab, ${finaleChapter.accent}, ${targetAccent} ${partBgMix * 100}%)`)
   }
 
-  // 同步通知顶部导航栏当前 3D 舞台处于暗影棚还是亮色/正文区
-  const stageStillInView = visible && progress < 113.5
+  // 同步通知顶部导航栏当前 3D 舞台处于暗影棚还是亮色/正文区（目标已离开第 8 幕或抽屉已拉起时立刻释放顶栏）
+  const stageStillInView = visible && coverTarget < 0.02 && target < PARTING_EXIT_START && progress < 113.5
   emitTone(stageStillInView, stageStillInView && !daylight.value)
+  emitDrawerProgress(props.drawerCover ? coverEase : 0)
+
+  // 已完全被上拉抽屉覆盖或已离开第 8 幕时跳过 WebGL 重绘并暂停后台预取，释放主线程与显存带宽。
+  if ((props.drawerCover && coverProgress >= 0.96 && coverTarget >= 0.96)
+    || (!props.drawerCover && progress >= PARTING_END - 0.02 && target >= PARTING_END - 0.02)) {
+    world?.setPreloadPaused?.(true)
+    continuous = false
+    return
+  }
+  world?.setPreloadPaused?.(false)
 
   try {
     ready.value = world.draw(progress, shot, px, py, continuous ? dt : 0, hoverWeights)
@@ -281,6 +443,7 @@ function tick(now) {
 
   continuous = (playing.value && ready.value)
     || progress !== target
+    || Math.abs(coverTarget - coverProgress) > 0.002
     || Math.abs(aimX - px) + Math.abs(aimY - py) > .001
     || hoverMoving
   if (continuous) schedule()
@@ -289,6 +452,7 @@ function tick(now) {
 function dispose() {
   emit('available', false)
   emitTone(false, false)
+  emitDrawerProgress(0)
   generation++
   stop()
   cancelAnimationFrame(raf)
@@ -328,8 +492,10 @@ async function start() {
       visible = entry.isIntersecting
       if (!visible) {
         stop()
+        world?.setPreloadPaused?.(true)
         emitTone(false, false)
       } else {
+        world?.setPreloadPaused?.(false)
         scroll()
       }
     })
@@ -367,34 +533,64 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="enabled" ref="track" class="journey-seamless" aria-label="数码设备一镜到底漫游">
+  <section
+    v-if="enabled"
+    ref="track"
+    class="journey-seamless"
+    :class="{ 'is-drawer-cover': drawerCover }"
+    aria-label="数码设备一镜到底漫游"
+  >
     <div
       ref="stage"
       class="cinema"
-      :class="{ daylight, finale: chapter === 6, parting: chapter === 7, 'is-dark-theme': darkMode }"
+      :class="{ daylight, finale: chapter === 6, parting: chapter === 7, 'is-dark-theme': darkMode, 'is-drawer-cover': drawerCover }"
+      :style="{ '--hover-glow': lastHoverGlow }"
       @pointermove="pointer"
       @pointerleave="leave"
     >
       <canvas ref="canvas" aria-hidden="true" @webglcontextlost.prevent="fallback"></canvas>
+      <div class="corridor-ambient-glow" :class="{ 'is-active': Boolean(hoveredCategory) }" aria-hidden="true"></div>
+      <div v-if="!drawerCover" class="exit-handoff-veil" aria-hidden="true"></div>
+      <div v-if="drawerCover" class="drawer-cover-scrim" aria-hidden="true"></div>
 
-      <!-- 第 1~7 幕文案与实库品类胶囊 -->
+      <!-- 第 1~7 幕文案与实库真机/品类直达胶囊（第 7 幕全家福不显示标题，直接呈现 4 个主操作按钮） -->
       <div
         v-show="chapter < 7 || !portalInteractive"
         class="copy"
         :class="{ backlit: chapter === 2 }"
         :inert="chapter === 6 && !linksReady"
       >
-        <h2>{{ title }}</h2>
+        <h2 v-if="chapter < 6">{{ title }}</h2>
 
-        <router-link
-          v-if="chapter < 6 && chapterCategoryEntry"
-          class="chapter-live-pill"
-          :to="`/category/${chapterCategoryEntry.value}`"
-        >
-          <span>{{ chapterCategoryEntry.label }}</span>
-          <span v-if="chapterCategoryEntry.count != null" class="pill-count">{{ chapterCategoryEntry.count }} 款</span>
-          <el-icon aria-hidden="true"><ArrowRight /></el-icon>
-        </router-link>
+        <div v-if="chapter < 6 && chapterCategoryEntry" class="chapter-pill-row">
+          <router-link
+            v-if="chapterCategoryEntry.device"
+            class="chapter-live-pill"
+            :to="`/device/${encodeURIComponent(chapterCategoryEntry.device.slug)}`"
+          >
+            <span>{{ chapterCategoryEntry.device.name }}</span>
+            <span v-if="chapterCategoryEntry.device.priceText" class="pill-count">{{ chapterCategoryEntry.device.priceText }}</span>
+            <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+          </router-link>
+          <router-link
+            v-else
+            class="chapter-live-pill"
+            :to="`/category/${chapterCategoryEntry.value}`"
+          >
+            <span>{{ chapterCategoryEntry.label }}</span>
+            <span v-if="chapterCategoryEntry.count != null" class="pill-count">{{ chapterCategoryEntry.count }} 款</span>
+            <el-icon aria-hidden="true"><ArrowRight /></el-icon>
+          </router-link>
+
+          <button
+            type="button"
+            class="chapter-hot-pill"
+            @click="scrollBelowStage(chapterCategoryEntry.value)"
+          >
+            <span>{{ chapterCategoryEntry.label }}热门</span>
+            <el-icon aria-hidden="true"><ArrowDown /></el-icon>
+          </button>
+        </div>
 
         <div v-if="chapter === 6" class="explore">
           <router-link to="/devices">浏览全部机型</router-link>
@@ -411,10 +607,7 @@ onBeforeUnmount(() => {
       <div class="corridor-portal" :class="{ 'is-ready': portalInteractive }" :inert="!portalInteractive">
         <div class="corridor-card">
           <div class="corridor-head">
-            <div class="corridor-title-group">
-              <h2 id="home-categories">按品类探索</h2>
-              <span v-if="totalCount > 0" class="corridor-stat">已收录 {{ totalCount }} 款</span>
-            </div>
+            <h2 id="home-categories">按品类探索</h2>
             <router-link class="corridor-all-link" to="/devices">
               <span>全部机型</span>
               <el-icon aria-hidden="true"><ArrowRight /></el-icon>
@@ -442,27 +635,6 @@ onBeforeUnmount(() => {
               </router-link>
             </li>
           </ul>
-
-          <div class="corridor-foot">
-            <div class="corridor-tools">
-              <router-link class="tool-chip" to="/compare">
-                <el-icon aria-hidden="true"><Switch /></el-icon>
-                <span>AI 场景裁决</span>
-              </router-link>
-              <router-link class="tool-chip" to="/compare?mode=upgrade">
-                <el-icon aria-hidden="true"><Switch /></el-icon>
-                <span>换机体检</span>
-              </router-link>
-              <router-link class="tool-chip" to="/chip-map">
-                <el-icon aria-hidden="true"><Cpu /></el-icon>
-                <span>芯片图谱</span>
-              </router-link>
-            </div>
-            <button type="button" class="corridor-next-btn" @click="scrollBelowStage">
-              <span>进入热门榜单</span>
-              <el-icon aria-hidden="true"><ArrowDown /></el-icon>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -504,19 +676,29 @@ onBeforeUnmount(() => {
 <style scoped>
 .journey-seamless {
   position: relative;
-  height: 920svh;
+  z-index: 1;
+  height: 910svh;
   margin-top: calc(-1 * var(--header-height));
   background: #100e10;
   overflow-anchor: none;
+}
+
+.journey-seamless.is-drawer-cover {
+  height: 990svh;
 }
 
 .cinema {
   --accent: #ffab71;
   --glow: #693620;
   --bg: #100e10;
+  --hover-glow: transparent;
   --ink: 1;
   --portal-alpha: 0;
   --portal-shift: 28px;
+  --portal-scale: 1;
+  --canvas-alpha: 1;
+  --cover-dim: 0;
+  --exit-mix: 0;
   --transport-alpha: 1;
   --finale-shift: 0px;
   position: sticky;
@@ -538,7 +720,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: calc((1 - var(--field, 0)) * (1 - var(--portal-alpha, 0)));
+  opacity: calc((1 - var(--field, 0)) * (1 - var(--portal-alpha, 0)) * (1 - var(--exit-mix, 0)));
   background: linear-gradient(transparent 79%, color-mix(in srgb, rgb(2 8 19 / 46%), rgb(221 239 250 / 65%) var(--day, 0%)));
 }
 
@@ -546,6 +728,47 @@ canvas {
   width: 100%;
   height: 100%;
   display: block;
+  opacity: var(--canvas-alpha, 1);
+}
+
+.corridor-ambient-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse 54% 48% at 50% 50%, var(--hover-glow, transparent), transparent 72%);
+  transition: opacity 260ms ease;
+}
+
+.corridor-ambient-glow.is-active {
+  opacity: calc(var(--portal-alpha, 0) * (1 - var(--exit-mix, 0)));
+}
+
+.exit-handoff-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: var(--exit-mix, 0);
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, #f2f3f5 76%, transparent) 55%, #f2f3f5 100%);
+}
+
+.cinema.is-dark-theme .exit-handoff-veil {
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, #0a0b0e 76%, transparent) 55%, #0a0b0e 100%);
+}
+
+.drawer-cover-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: var(--cover-dim, 0);
+  background: rgb(15 23 42 / 14%);
+}
+
+.cinema.is-dark-theme .drawer-cover-scrim {
+  background: rgb(0 0 0 / 50%);
 }
 
 .chapter-dots,
@@ -592,8 +815,17 @@ button,
   text-shadow: 0 2px 14px rgb(7 26 53 / 62%);
 }
 
-.chapter-live-pill {
+.chapter-pill-row {
   margin-top: 1.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
+.chapter-live-pill,
+.chapter-hot-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -604,11 +836,17 @@ button,
   backdrop-filter: blur(12px);
   font-size: 0.84rem;
   font-weight: 500;
-  pointer-events: auto;
   transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.chapter-live-pill:hover {
+.chapter-hot-pill {
+  border-color: color-mix(in srgb, currentColor 20%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 0.8rem;
+}
+
+.chapter-live-pill:hover,
+.chapter-hot-pill:hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   transform: translateX(3px);
@@ -622,15 +860,10 @@ button,
 
 .finale .copy,
 .parting .copy {
-  top: 79%;
+  top: 76.5%;
   left: 10%;
   width: 80%;
   text-align: center;
-}
-
-.finale .copy h2,
-.parting .copy h2 {
-  font-size: clamp(1.5rem, 4.4svh, 3.35rem);
 }
 
 .explore {
@@ -638,7 +871,7 @@ button,
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.7rem;
-  margin-top: 1.8svh;
+  margin-top: 0;
   pointer-events: auto;
 }
 
@@ -696,10 +929,17 @@ button,
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--header-height) + 1.5rem) clamp(1rem, 4vw, 3rem) 2.5rem;
+  padding: calc(var(--header-height) + 1rem) clamp(1rem, 4vw, 3rem) clamp(5.5rem, 15svh, 10rem);
   opacity: var(--portal-alpha);
-  transform: translateY(var(--portal-shift));
+  transform: translate3d(0, var(--portal-shift), 0) scale(var(--portal-scale, 1));
+  transform-origin: center top;
   pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.cinema.is-drawer-cover .corridor-portal {
+  padding: calc(var(--header-height) + 0.75rem) clamp(1rem, 4vw, 3rem) calc(var(--header-height) - 0.5rem);
+  transform-origin: center center;
 }
 
 .corridor-portal.is-ready {
@@ -707,11 +947,11 @@ button,
 }
 
 .corridor-card {
-  inline-size: min(100%, 49rem);
+  inline-size: min(calc(100% - 1.5rem), clamp(34rem, 57vw, 45rem));
   display: flex;
   flex-direction: column;
   gap: 0.9375rem;
-  padding: clamp(1.125rem, 2.2vw, 1.5rem) clamp(1.125rem, 2.4vw, 1.625rem);
+  padding: clamp(1.1rem, 2.1vw, 1.45rem) clamp(1.1rem, 2.2vw, 1.55rem);
   border-radius: 1.25rem;
   border: 1px solid rgb(15 23 42 / 11%);
   background: rgb(255 255 255 / 84%);
@@ -735,33 +975,12 @@ button,
   gap: 0.75rem;
 }
 
-.corridor-title-group {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
 .corridor-head h2 {
   margin: 0;
   font-size: clamp(1.375rem, 2.2vw, 1.875rem);
   font-weight: 600;
   letter-spacing: 0;
   line-height: 1.2;
-}
-
-.corridor-stat {
-  padding: 0.2rem 0.6875rem;
-  border-radius: 999px;
-  background: rgb(29 78 216 / 10%);
-  color: #1d4ed8;
-  font-family: "JetBrains Mono Variable", ui-monospace, monospace;
-  font-size: 0.78rem;
-  font-weight: 600;
-}
-
-.is-dark-theme .corridor-stat {
-  background: rgb(96 165 250 / 16%);
-  color: #93c5fd;
 }
 
 .corridor-all-link {
@@ -794,8 +1013,8 @@ button,
 .corridor-cell {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem 0.6875rem;
+  gap: 0.45rem;
+  padding: 0.7rem 0.45rem;
   border: 1px solid rgb(15 23 42 / 10%);
   border-radius: 0.75rem;
   background: rgb(255 255 255 / 90%);
@@ -845,85 +1064,11 @@ button,
 }
 
 .cell-label {
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.corridor-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.625rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid rgb(15 23 42 / 9%);
-}
-
-.is-dark-theme .corridor-foot {
-  border-top-color: rgb(255 255 255 / 10%);
-}
-
-.corridor-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.tool-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  height: 2rem;
-  padding-inline: 0.875rem;
-  border-radius: 999px;
-  border: 1px solid rgb(15 23 42 / 14%);
-  background: rgb(255 255 255 / 72%);
-  color: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  text-decoration: none;
-  transition: border-color 150ms ease, background-color 150ms ease;
-}
-
-.is-dark-theme .tool-chip {
-  border-color: rgb(255 255 255 / 16%);
-  background: rgb(255 255 255 / 6%);
-}
-
-.tool-chip:hover {
-  border-color: #1d4ed8;
-  background: rgb(29 78 216 / 10%);
-}
-
-.is-dark-theme .tool-chip:hover {
-  border-color: #60a5fa;
-  background: rgb(96 165 250 / 16%);
-}
-
-.corridor-next-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  height: 2.125rem;
-  padding-inline: 1rem;
-  border-radius: 999px;
-  background: #090b10;
-  color: #ffffff;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  transition: opacity 150ms ease;
-}
-
-.is-dark-theme .corridor-next-btn {
-  background: #f5f7fb;
-  color: #090b10;
-}
-
-.corridor-next-btn:hover {
-  opacity: 0.88;
 }
 
 /* ==================== 章节圆点与电影进度条 ==================== */
@@ -934,6 +1079,8 @@ button,
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
+  opacity: calc(1 - var(--exit-mix, 0));
+  transition: opacity 180ms ease;
 }
 
 .chapter-dots button {
@@ -1033,20 +1180,88 @@ button,
   to { opacity: 1; transform: scaleX(1.4); }
 }
 
+@media (max-width: 1180px) and (min-width: 768px) {
+  .corridor-card {
+    gap: 0.72rem;
+    padding: 0.95rem 1.05rem;
+  }
+
+  .corridor-ruler {
+    gap: 0.375rem;
+  }
+
+  .corridor-cell {
+    padding: 0.56rem 0.36rem;
+    gap: 0.35rem;
+  }
+
+  .cell-icon {
+    font-size: 1rem;
+  }
+
+  .cell-count {
+    font-size: 0.74rem;
+  }
+
+  .cell-label {
+    font-size: 0.72rem;
+  }
+}
+
 @media (max-width: 960px) {
   .corridor-ruler { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (max-aspect-ratio: 6/5), (max-width: 767px) {
   .journey-seamless { height: 740svh; }
+  .journey-seamless.is-drawer-cover { height: 840svh; }
   .copy { top: 15%; text-align: center; left: 5%; width: 90%; }
   .copy h2 { font-size: clamp(1.5rem, 6.8vw, 3rem); }
+  .chapter-pill-row { justify-content: center; }
   .down, .loading { left: 50%; top: 76%; transform: translateX(-50%); }
   .transport { left: 5%; right: 4.8rem; bottom: max(1rem, 4svh); }
   .chapter-dots { right: 0; }
   .chapter-dots button { width: 30px; }
-  .finale .copy, .parting .copy { top: 74%; }
-  .finale .copy h2, .parting .copy h2 { font-size: 1.4rem; }
-  .corridor-ruler { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cinema.parting .chapter-dots { opacity: 0; pointer-events: none; }
+  .finale .copy, .parting .copy { top: 72%; }
+
+  /* 竖屏第 8 幕改为上下分区：上半屏展示 9 台 3D 真机，探索卡紧凑沉底停靠下半屏，互不遮挡 */
+  .corridor-portal,
+  .cinema.is-drawer-cover .corridor-portal {
+    align-items: flex-end;
+    padding: calc(var(--header-height) + 0.5rem) 0.75rem max(2rem, 5svh);
+    transform-origin: center bottom;
+  }
+
+  .corridor-card {
+    inline-size: min(100%, 34rem);
+    gap: 0.72rem;
+    padding: 0.95rem 0.95rem;
+    border-radius: 1.125rem;
+  }
+
+  .corridor-head h2 {
+    font-size: 1.2rem;
+  }
+
+  .corridor-ruler {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.375rem;
+  }
+
+  .corridor-cell {
+    padding: 0.55rem 0.38rem;
+    gap: 0.35rem;
+    border-radius: 0.625rem;
+  }
+
+  .cell-icon {
+    font-size: 0.98rem;
+  }
+
+  .cell-count,
+  .cell-label {
+    font-size: 0.72rem;
+  }
 }
 </style>

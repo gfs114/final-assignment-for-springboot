@@ -174,6 +174,16 @@ async function resolveDeviceParam(param) {
 }
 
 async function hydrateFromRoute() {
+  const painParam = typeof route.query.pain === 'string' ? route.query.pain.trim() : ''
+  if (painParam) {
+    const allowed = new Set(Object.values(PAIN_POINTS_BY_CATEGORY).flat().map((item) => item.key))
+    const picked = painParam
+      .split(',')
+      .map((item) => item.trim())
+      .filter((key) => allowed.has(key))
+      .slice(0, 3)
+    if (picked.length) selectedPainPoints.value = picked
+  }
   const fromParam = route.query.from
   const toParam = route.query.to
   if (!fromParam && !toParam) return

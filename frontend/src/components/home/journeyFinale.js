@@ -21,17 +21,17 @@ export function lineup({ sony, fold, mi, pad, keys, pen, air, clip, buds }, t, f
   sony.mount.rotateY(.85 * settle)
   sony.mount.rotateZ(-.21 * settle)
 
-  // 后排的折叠屏和大平板向中心偏转，避免与前面的手机及磁吸键盘处在同一深度。
-  fold.pose(54, portrait ? 6.25 : 6.84, cx - (portrait ? .76 : 2.36) - 2.17 * left,
-    (portrait ? 1.12 * spread : .59) + (portrait ? 3.6 : .88) * left ** 2, -1.56 - .46 * left, 4, 13 + 34 * left, 9 - 12 * left)
+  // 后排的折叠屏和大平板向中心偏转，拉开折叠屏与前排小米手机的视线轮廓间距，避免视觉重叠。
+  fold.pose(54, portrait ? 6.25 : 6.84, cx - (portrait ? .84 : 2.66) - 2.17 * left,
+    (portrait ? 1.22 * spread : .72) + (portrait ? 3.6 : .88) * left ** 2, -1.56 - .46 * left, 4, 13 + 34 * left, 9 - 12 * left)
   pad.pose(201, portrait ? 3.74 : 4.08, cx + (portrait ? .66 : 1.01) - .5 * right,
     (portrait ? 1.16 * spread : .55) + (portrait ? 4.3 : 1.8) * right ** 2, -1.48, -6, -14 - 22 * right, -8 + 22 * right)
 
   keys.pose(92, portrait ? 3.76 : 4.58, cx - (portrait ? .05 : .27) - 2.9 * center,
     (portrait ? -.26 : -.11) + (portrait ? 3.95 : 1.04) * center ** 2, portrait ? -.82 : -.53, -4 * center, -14 - 26 * center)
   pen.mixer.setTime(0)
-  mi.pose(0, portrait ? 6.13 : 6.92, cx - (portrait ? 1.14 : 1.46) - 2.5 * right,
-    (portrait ? -.01 : .20) - 1.22 * right ** 2, .31, 6, 10 + 26 * right, -8 - 15 * right)
+  mi.pose(0, portrait ? 6.13 : 6.92, cx - (portrait ? 1.12 : 1.38) - 2.5 * right,
+    (portrait ? -.06 : .10) - 1.22 * right ** 2, .31, 6, 10 + 26 * right, -8 - 15 * right)
 
   // 前排掠过画幅下沿后依次减速，夹耳从特写回到原始出盒姿态。
   const blue = 1 - s(90.15, 98.12)

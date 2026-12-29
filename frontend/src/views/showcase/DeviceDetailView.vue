@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, Cpu, Link, Plus, Remove, Star, StarFilled, Switch } from '@element-plus/icons-vue'
@@ -23,6 +23,9 @@ import DeviceCard from '../../components/device/DeviceCard.vue'
 import SpecsTable from '../../components/device/SpecsTable.vue'
 import DetailSpecsPanel from '../../components/device/DetailSpecsPanel.vue'
 import CorrectionForm from '../../components/device/CorrectionForm.vue'
+
+// 懒加载实验室实测面板，避免未命中实测数据的普通设备页提前拉取 ECharts。
+const DeviceLabPanel = defineAsyncComponent(() => import('../../components/benchmark/DeviceLabPanel.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -392,6 +395,15 @@ function onChipImageError(id) {
             :toolbar-target="detailSpecsToolbarTarget"
           />
         </section>
+
+        <DeviceLabPanel
+          v-if="device?.id"
+          :key="`lab-${device.id}`"
+          :device-id="device.id"
+          :device-name="device.name"
+          :device-category="device.category"
+          :dark-mode="theme === 'dark'"
+        />
 
         <section v-if="relatedChips.length" class="detail-section" aria-labelledby="detail-chips">
           <div class="section-head-with-link">

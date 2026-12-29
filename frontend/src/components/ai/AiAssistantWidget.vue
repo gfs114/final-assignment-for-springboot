@@ -443,6 +443,21 @@ function openDrawer() {
   refreshStatus()
 }
 
+// 供首页 AI 能力矩阵等外部入口一键唤醒助手并自动带入提问，同时沿用登录鉴权与流式互斥保护。
+function handleExternalAiAsk(event) {
+  const prompt = typeof event?.detail?.prompt === 'string' ? event.detail.prompt.trim() : ''
+  const autoSend = event?.detail?.autoSend !== false
+  if (!requireLoginForAi()) return
+  drawerOpen.value = true
+  refreshStatus()
+  if (!prompt) return
+  nextTick(() => {
+    if (autoSend && !streaming.value) {
+      sendText(prompt)
+    }
+  })
+}
+
 function closeDrawer() {
   drawerOpen.value = false
 }
@@ -676,6 +691,7 @@ onMounted(() => {
   if (fabPosRatio.value) persistFabPosition(fabPosRatio.value)
   syncSidebarLayoutOffset()
   window.addEventListener('resize', handleViewportResize, { passive: true })
+  window.addEventListener('ai-assistant:ask', handleExternalAiAsk)
 })
 
 onBeforeUnmount(() => {
@@ -684,6 +700,7 @@ onBeforeUnmount(() => {
   cleanupDragListeners()
   cleanupResizeListeners()
   window.removeEventListener('resize', handleViewportResize)
+  window.removeEventListener('ai-assistant:ask', handleExternalAiAsk)
   document.documentElement.style.setProperty('--ai-sidebar-offset', '0px')
 })
 </script>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Check, CircleCheck, Close, Download, Link, Picture, Plus, Search } from '@element-plus/icons-vue'
@@ -9,6 +9,9 @@ import { buildAlignedDetailGroups } from '../../utils/compareDetailSpecs.js'
 import { evaluateBestForSpecRow } from '../../utils/compareBestMetric.js'
 import CompareVerdictPanel from '../../components/compare/CompareVerdictPanel.vue'
 import UpgradeCheckPanel from '../../components/compare/UpgradeCheckPanel.vue'
+
+// 懒加载实验室实测对比面板，仅在多设备具备实测数据时挂载 ECharts 曲线叠加。
+const CompareLabPanel = defineAsyncComponent(() => import('../../components/compare/CompareLabPanel.vue'))
 import '../../assets/technical-theme.css'
 import { compareDevices, getDeviceById, pageDevices } from '../../api/device.js'
 import {
@@ -745,6 +748,12 @@ function onImageError(id) {
             </tbody>
           </table>
         </div>
+
+        <CompareLabPanel
+          v-if="devices.length >= 2"
+          :devices="devices"
+          :dark-mode="theme === 'dark'"
+        />
         </template>
       </template>
       </template>

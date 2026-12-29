@@ -61,6 +61,10 @@ export default defineConfig(({ mode }) => ({
               test: /node_modules[\\/]three/
             },
             {
+              name: 'echarts-vendor',
+              test: /node_modules[\\/](echarts|zrender)/
+            },
+            {
               name: 'gsap-vendor',
               test: /node_modules[\\/]gsap/
             },

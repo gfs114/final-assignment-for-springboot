@@ -195,7 +195,7 @@ function makeActor(key, gltf) {
 }
 
 /**
- * 面向 /home_test1 的延展型一镜到底渲染器：
+ * 面向首页的延展型一镜到底渲染器：
  * 0~100 进度严格复用 V7 运镜与材质，100~116 进度平滑切入第 8 幕「全家福散阵让位 + 品类悬停 3D 呼应」。
  */
 export function createSeamlessJourney(renderer, invalidate, fail) {

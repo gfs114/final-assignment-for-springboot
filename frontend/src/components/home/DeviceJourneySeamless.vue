@@ -261,59 +261,6 @@ function enterCorridor() {
   seek(PARTING_SETTLE, 'smooth')
 }
 
-function applyExitedStageVisuals() {
-  const panel = stage.value
-  if (!panel) return
-  const targetBg = props.darkMode ? '#0a0b0e' : '#f2f3f5'
-  const targetAccent = props.darkMode ? '#60a5fa' : '#1d4ed8'
-  const style = panel.style
-  style.setProperty('--ink', '0')
-  style.setProperty('--field', '0')
-  style.setProperty('--portal-alpha', '0')
-  style.setProperty('--portal-shift', '-26px')
-  style.setProperty('--portal-scale', '0.92')
-  style.setProperty('--canvas-alpha', '0')
-  style.setProperty('--cover-dim', '1')
-  style.setProperty('--exit-mix', '1')
-  style.setProperty('--transport-alpha', '0')
-  style.setProperty('--bg', targetBg)
-  style.setProperty('--glow', 'transparent')
-  style.setProperty('--accent', targetAccent)
-  style.setProperty('--day', props.darkMode ? '0%' : '100%')
-  daylight.value = !props.darkMode
-  chapter.value = 7
-  portalInteractive.value = false
-  linksReady.value = false
-  showDown.value = false
-}
-
-function scrollBelowStage(category = 'all', targetId = '') {
-  takeover()
-  if (category) emit('select-hot-category', category)
-  const resolvedId = targetId || (category && category !== 'all' ? 'home-hot' : props.nextTargetId)
-  const next = document.getElementById(resolvedId)?.closest('section') || track.value?.nextElementSibling
-  if (!next) return
-  const headerEl = document.querySelector('.app-header')
-  const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 84
-  const dest = Math.max(0, window.scrollY + next.getBoundingClientRect().top - headerBottom - 16)
-  // 从 1~6 幕远距直达榜单时即时定位并直接切到纯退场态，避免后台下载剩余 3D 模型阻塞合成帧或把顶栏拉回深色态。
-  const farJump = Math.abs(dest - window.scrollY) > window.innerHeight * 1.6
-  if (farJump) {
-    cancelAnimationFrame(raf)
-    raf = 0
-    continuous = false
-    progress = journeyEndMark()
-    target = journeyEndMark()
-    coverProgress = props.drawerCover ? 1 : 0
-    coverTarget = coverProgress
-    applyExitedStageVisuals()
-    world?.setPreloadPaused?.(true)
-    emitDrawerProgress(props.drawerCover ? 1 : 0)
-    emitTone(false, false)
-  }
-  window.scrollTo({ top: dest, behavior: farJump ? 'instant' : 'smooth' })
-}
-
 function skip() {
   takeover()
   skipRequested = true
@@ -689,15 +636,6 @@ onBeforeUnmount(() => {
             <span v-if="chapterCategoryEntry.count != null" class="pill-count">{{ chapterCategoryEntry.count }} 款</span>
             <el-icon aria-hidden="true"><ArrowRight /></el-icon>
           </router-link>
-
-          <button
-            type="button"
-            class="chapter-hot-pill"
-            @click="scrollBelowStage(chapterCategoryEntry.value)"
-          >
-            <span>{{ chapterCategoryEntry.label }}热门</span>
-            <el-icon aria-hidden="true"><ArrowDown /></el-icon>
-          </button>
         </div>
 
         <div v-if="chapter === 6" class="explore">
@@ -929,8 +867,7 @@ button,
   pointer-events: auto;
 }
 
-.chapter-live-pill,
-.chapter-hot-pill {
+.chapter-live-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -944,14 +881,7 @@ button,
   transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.chapter-hot-pill {
-  border-color: color-mix(in srgb, currentColor 20%, transparent);
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  font-size: 0.8rem;
-}
-
-.chapter-live-pill:hover,
-.chapter-hot-pill:hover {
+.chapter-live-pill:hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   transform: translateX(3px);

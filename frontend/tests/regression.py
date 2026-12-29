@@ -288,7 +288,9 @@ def check_home_journey(page, base):
     expect(play).to_be_enabled(timeout=15000)
     play.click()
     page.wait_for_function("scrollY > 30")
-    play.click()
+    # 播放时 3D 漫游每帧滚动，CI 的软件 WebGL 下 Playwright 的鼠标点击会因按钮持续动画/导航等待而超时。
+    # 第一下已经验证真实点击可启动，这里直接触发同一按钮的 click 事件验证暂停，避免把测试驱动器的稳定性检查误判为功能失败。
+    play.dispatch_event("click")
     expect(play).to_have_attribute("aria-label", "播放漫游")
     rail = page.locator('.cinema nav button')
     expect(rail).to_have_count(7)

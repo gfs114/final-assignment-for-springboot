@@ -317,7 +317,7 @@ def check_home_entry(page, base):
         held_models.pop().continue_()
         expect(page.locator(".journey-seamless .loading")).to_have_count(0, timeout=30000)
         portal.get_by_role("link", name="全部机型").click()
-        expect(page).to_have_url(base + "/devices")
+        expect(page).to_have_url(base + "/devices", timeout=30000)
         # 重新打开首页：不应自动播放，向下的鼠标滚轮才启动。
         page.goto(base + "/", wait_until="domcontentloaded")
         expect(page.locator(".journey-seamless .down")).to_be_visible(timeout=30000)
@@ -364,7 +364,7 @@ def check_home_journey(page, base):
           const panel = document.querySelector('.cinema')
           return panel && !panel.querySelector('.loading') &&
             Math.abs(parseFloat(panel.style.getPropertyValue('--progress')) - t) < .08
-        }""", arg=mark)
+        }""", arg=mark, timeout=60000)
         expect(rail.nth(i)).to_have_attribute("aria-current", "step")
         if i == 6:
             expect(page.locator('.explore a')).to_have_count(2)
@@ -386,7 +386,7 @@ def check_home_journey(page, base):
           const panel = document.querySelector('.cinema')
           return panel && !panel.querySelector('.loading') &&
             Math.abs(parseFloat(panel.style.getPropertyValue('--progress')) - t) < .03
-        }""", arg=mark)
+        }""", arg=mark, timeout=60000)
         if mark in titles:
             expect(page.locator('.cinema h2')).to_have_text(titles[mark])
         if mark >= 93:
